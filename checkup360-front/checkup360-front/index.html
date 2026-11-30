@@ -19,18 +19,18 @@
 
 <!-- ========== EN-TÊTE ========== -->
 <header style="position: sticky; top: 0; z-index: 20; background: rgba(255,255,255,0.92); backdrop-filter: blur(14px); border-bottom: 1px solid #E0E0E0">
-<div style="max-width: 1200px; margin: 0 auto; padding: 0 24px; min-height: 72px; display: flex; align-items: center; gap: 16px; flex-wrap: wrap">
+<div class="hdr" style="max-width: 1200px; margin: 0 auto; padding: 0 24px; min-height: 72px; display: flex; align-items: center; gap: 16px; flex-wrap: wrap">
 <button type="button" onClick="{{goHome}}" aria-label="Accueil des Journées Portes Ouvertes" style="background: none; border: 0; padding: 4px 0; cursor: pointer; text-align: left; color: #000000; border-radius: 8px">
-<span style="display: flex; align-items: center; gap: 14px"><img src="assets/img/logo-dc-knowing.png" alt="DC-KNOWING — The bespoke partner" style="height: 34px; width: auto; display: block"><span aria-hidden="true" style="width: 1px; height: 40px; background: #E0E0E0"></span><span class="lockup"><span class="script" style="font-size: 28px; margin-bottom: -10px; position: relative; z-index: 1">Journées</span><span class="wm" style="font-size: 15px">PORTES OUVERTES</span><svg viewBox="0 0 300 44" aria-hidden="true" style="width: 92px; height: auto; display: block; margin-top: 2px"><path d="M8 13 C 90 4, 210 2, 294 6 C 297 8, 293 10, 288 10 C 200 11, 100 16, 10 20 C 4 20, 2 15, 8 13 Z" fill="#000000"></path><path d="M64 38 C 120 27, 190 21, 252 18 C 257 18, 257 21, 252 22 C 190 27, 128 34, 68 42 C 60 43, 58 40, 64 38 Z" fill="#000000"></path></svg></span></span>
+<span style="display: flex; align-items: center; gap: 14px"><img src="assets/img/logo-dc-knowing.png" alt="DC-KNOWING — The bespoke partner" style="height: 34px; width: auto; display: block"><span class="hdr-marque" aria-hidden="true" style="width: 1px; height: 40px; background: #E0E0E0"></span><span class="lockup hdr-marque"><span class="script" style="font-size: 28px; margin-bottom: -10px; position: relative; z-index: 1">Journées</span><span class="wm" style="font-size: 15px">PORTES OUVERTES</span><svg viewBox="0 0 300 44" aria-hidden="true" style="width: 92px; height: auto; display: block; margin-top: 2px"><path d="M8 13 C 90 4, 210 2, 294 6 C 297 8, 293 10, 288 10 C 200 11, 100 16, 10 20 C 4 20, 2 15, 8 13 Z" fill="#000000"></path><path d="M64 38 C 120 27, 190 21, 252 18 C 257 18, 257 21, 252 22 C 190 27, 128 34, 68 42 C 60 43, 58 40, 64 38 Z" fill="#000000"></path></svg></span></span>
 </button>
-<nav aria-label="Navigation principale" style="margin-left: auto; display: flex; align-items: center; gap: 6px; flex-wrap: wrap">
-<button type="button" class="navbtn" onClick="{{openProgramme}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="16" rx="2"></rect><path d="M8 3v4M16 3v4M4 10h16"></path></svg>Programme</button>
-<button type="button" class="{{mesCls}}" data-son="{{sonNav}}" onClick="{{openEspace}}" aria-current="{{mesCurrent}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg>Mes diagnostics<sc-if value="{{hasDiags}}" hint-placeholder-val="{{false}}"><span class="cnt">{{diagCount}}</span></sc-if></button>
+<nav class="hdr-nav" aria-label="Navigation principale" style="margin-left: auto; display: flex; align-items: center; gap: 6px; flex-wrap: wrap">
+<button type="button" class="navbtn" onClick="{{openProgramme}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="16" rx="2"></rect><path d="M8 3v4M16 3v4M4 10h16"></path></svg><span class="lib">Programme</span></button>
+<button type="button" class="{{mesCls}}" data-son="{{sonNav}}" onClick="{{openEspace}}" aria-current="{{mesCurrent}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg><span class="lib">Mes diagnostics</span><sc-if value="{{hasDiags}}" hint-placeholder-val="{{false}}"><span class="cnt">{{diagCount}}</span></sc-if></button>
 <button type="button" class="navbtn" role="switch" aria-checked="{{sonCoche}}" aria-label="{{sonLabel}}" title="{{sonLabel}}" onClick="{{toggleSon}}" disabled="{{sonBloque}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z"></path><sc-if value="{{sonActif}}"><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"></path></sc-if><sc-if value="{{sonCoupe}}"><path d="M16 9.5l5 5M21 9.5l-5 5"></path></sc-if></svg></button>
-<sc-if value="{{headerCta}}" hint-placeholder-val="{{true}}"><button type="button" class="btn btn-a btn-sm" onClick="{{start}}" style="margin-left: 6px">Faire mon diagnostic</button></sc-if>
+<sc-if value="{{headerCta}}" hint-placeholder-val="{{true}}"><button type="button" class="btn btn-a btn-sm hdr-cta" onClick="{{start}}" style="margin-left: 6px">Faire mon diagnostic</button></sc-if>
 <sc-if value="{{logged}}" hint-placeholder-val="{{false}}">
-<span style="display: inline-flex; align-items: center; gap: 8px; margin-left: 6px; padding-left: 12px; border-left: 1px solid #E0E0E0"><span class="avatar" aria-hidden="true">{{initials}}</span><span style="font-size: 12px; font-weight: 600; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{userEmail}}</span></span>
-<button type="button" class="btn btn-t btn-sm" onClick="{{askLogout}}">Déconnexion</button>
+<span class="hdr-compte" style="display: inline-flex; align-items: center; gap: 8px; margin-left: 6px; padding-left: 12px; border-left: 1px solid #E0E0E0"><span class="avatar" aria-hidden="true">{{initials}}</span><span style="font-size: 12px; font-weight: 600; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{userEmail}}</span></span>
+<button type="button" class="btn btn-t btn-sm hdr-sortie" onClick="{{askLogout}}"><svg class="i hdr-icone" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"></path></svg><span class="lib">Déconnexion</span></button>
 </sc-if>
 </nav>
 </div>
@@ -44,10 +44,10 @@
 <section style="display: flex; flex-wrap: wrap; gap: 48px; align-items: center" aria-labelledby="h-hero">
 <div class="up" style="flex: 1 1 520px; min-width: 0">
 <p style="font-family: Poppins, sans-serif; font-style: italic; font-size: 17px">Le cabinet DC-KNOWING vous invite aux</p>
-<div class="lockup" aria-hidden="true" style="margin-top: 6px"><span class="script" style="font-size: clamp(4.5rem, 9vw, 7.5rem); margin-bottom: -0.36em; margin-left: 1.2em; position: relative; z-index: 1; width: 447px; height: 153px">Journées</span><span class="wm" style="font-size: clamp(2.6rem, 5.6vw, 4.5rem)">PORTES OUVERTES</span><svg viewBox="0 0 300 44" aria-hidden="true" style="width: 62%; height: auto; display: block; margin-top: 6px"><path d="M8 13 C 90 4, 210 2, 294 6 C 297 8, 293 10, 288 10 C 200 11, 100 16, 10 20 C 4 20, 2 15, 8 13 Z" fill="#000000"></path><path d="M64 38 C 120 27, 190 21, 252 18 C 257 18, 257 21, 252 22 C 190 27, 128 34, 68 42 C 60 43, 58 40, 64 38 Z" fill="#000000"></path></svg></div>
+<div class="lockup" aria-hidden="true" style="margin-top: 6px"><span class="script" style="font-size: clamp(min(4.5rem, 18vw), 9vw, 7.5rem); margin-bottom: -0.36em; margin-left: 1.2em; position: relative; z-index: 1;">Journées</span><span class="wm" style="font-size: clamp(min(2.6rem, 9.2vw), 5.6vw, 4.5rem)">PORTES OUVERTES</span><svg viewBox="0 0 300 44" aria-hidden="true" style="width: 62%; height: auto; display: block; margin-top: 6px"><path d="M8 13 C 90 4, 210 2, 294 6 C 297 8, 293 10, 288 10 C 200 11, 100 16, 10 20 C 4 20, 2 15, 8 13 Z" fill="#000000"></path><path d="M64 38 C 120 27, 190 21, 252 18 C 257 18, 257 21, 252 22 C 190 27, 128 34, 68 42 C 60 43, 58 40, 64 38 Z" fill="#000000"></path></svg></div>
 <h1 id="h-hero" style="font-size: clamp(1.6rem, 2.8vw, 2.2rem); line-height: 1.15; margin-top: 22px; font-family: Poppins, Sora, sans-serif; font-weight: 800">Votre diagnostic Check-up 360 en 10 minutes</h1>
 <p style="font-size: 18px; color: #525252; max-width: 56ch; margin-top: 12px; line-height: 1.55">Déposez vos documents comptables et recevez par e-mail un rapport Word de 4 pages : santé financière, conformité fiscale et sociale, plan d’action priorisé et orientation à 12 mois.</p>
-<div style="display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px">
+<div class="actions" style="display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px">
 <button type="button" class="btn btn-a btn-lg" onClick="{{start}}">Faire mon diagnostic<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"></path></svg></button>
 <a class="btn btn-g btn-lg" href="#etapes">Comment ça marche ?</a>
 </div>
@@ -60,18 +60,40 @@
 </div>
 
 <div class="up d2" style="flex: 1 1 380px; min-width: 0; display: flex; justify-content: center">
-
+<div class="card glass float" style="width: 100%; max-width: 440px; padding: 24px; display: flex; flex-direction: column; gap: 18px">
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
+<span class="micro">Aperçu du rapport · page 1</span>
+<span class="bdg b-acc">Exemple</span>
+</div>
+<div style="display: flex; gap: 20px; align-items: center; flex-wrap: wrap">
+<div style="display: flex; flex-direction: column; align-items: center; gap: 6px"><div class="ring gold anim" style="--sz: 96px; --p: 50" role="img" aria-label="Performance 50 sur 100"><b>50</b></div><span style="font-size: 12px; font-weight: 700">Performance · C</span></div>
+<div style="display: flex; flex-direction: column; align-items: center; gap: 6px"><div class="ring anim" style="--sz: 96px; --p: 75" role="img" aria-label="Conformité 75 sur 100"><b>75</b></div><span style="font-size: 12px; font-weight: 700">Conformité · B</span></div>
+</div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; font-size: 13px">
+<div style="display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid #E0E0E0; border-radius: 12px; background: #FFFFFF"><span class="feu" style="background: #15803D"></span>CA <b class="m" style="margin-left: auto">+5,0 %</b></div>
+<div style="display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid #E0E0E0; border-radius: 12px; background: #FFFFFF"><span class="feu" style="background: #D97706"></span>Marge <b class="m" style="margin-left: auto">32 %</b></div>
+<div style="display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid #E0E0E0; border-radius: 12px; background: #FFFFFF"><span class="feu" style="background: #DC2626"></span>Trésorerie <b class="m" style="margin-left: auto">−12,5 M</b></div>
+<div style="display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid #E0E0E0; border-radius: 12px; background: #FFFFFF"><span class="feu" style="background: #D97706"></span>Clients <b class="m" style="margin-left: auto">78 j</b></div>
+</div>
+<div>
+<p style="font-size: 12px; font-weight: 700; margin-bottom: 6px">Pour 100 FCFA vendus, où va votre argent ?</p>
+<div style="display: flex; height: 14px; border-radius: 999px; overflow: hidden; border: 1px solid #000000">
+<span style="width: 68%; background: #000000"></span><span style="width: 22%; background: #FFD700"></span><span style="width: 6%; background: #525252"></span><span style="width: 4%; background: #FEF9E7"></span>
+</div>
+<p class="hint" style="margin-top: 6px">Achats 68 · Personnel 22 · Autres charges 6 · Reste 4</p>
+</div>
+</div>
 </div>
 </section>
 
 <section style="padding-top: 72px; display: flex; flex-wrap: wrap; gap: 32px; align-items: center; justify-content: space-between" aria-labelledby="h-dates">
 <h2 id="h-dates" class="vh">Dates et lieu</h2>
-<div style="display: flex; gap: 28px; flex-wrap: wrap">
+<div class="jours" style="display: flex; gap: 28px; flex-wrap: wrap">
 <div class="dcard"><span class="dlab">Mercredi</span><span class="dnum dark">16</span><span class="dtime">08H30</span></div>
 <div class="dcard"><span class="dlab">Jeudi</span><span class="dnum light">17</span><span class="dtime">10H30</span></div>
 <div class="dcard"><span class="dlab">Vendredi</span><span class="dnum dark">18</span><span class="dtime">08H30</span></div>
 </div>
-<div style="display: flex; gap: 14px; align-items: center; text-align: right; margin-left: auto">
+<div class="lieu" style="display: flex; gap: 14px; align-items: center; text-align: right; margin-left: auto">
 <div><p style="font-family: Poppins, sans-serif; font-weight: 800; font-style: italic; font-size: 20px">Siège du Cabinet DC KNOWING</p><p style="font-family: Poppins, sans-serif; font-style: italic; font-size: 16px">Cocody Riviera 2, Collège André Malraux</p><p class="muted" style="font-size: 13px; margin-top: 4px">Décembre 2026</p></div>
 <svg viewBox="0 0 24 24" aria-hidden="true" style="width: 48px; height: 48px; flex: none"><path d="M12 2a7 7 0 0 0-7 7c0 5 7 12 7 12s7-7 7-12a7 7 0 0 0-7-7z" fill="#000000"></path><circle cx="12" cy="9" r="2.6" fill="#FFFFFF"></circle></svg>
 </div>
@@ -150,29 +172,7 @@
 </div>
 </div>
 </section>
-<div class="card glass float" style="width: 472px; max-width: 440px; padding: 24px; display: flex; flex-direction: column; gap: 18px; position: absolute; left: 778px; top: 113px; margin: 0px; height: 488px">
-<div style="display: flex; justify-content: space-between; align-items: center; gap: 12px">
-<span class="micro">Aperçu du rapport · page 1</span>
-<span class="bdg b-acc">Exemple</span>
 </div>
-<div style="display: flex; gap: 20px; align-items: center; flex-wrap: wrap">
-<div style="display: flex; flex-direction: column; align-items: center; gap: 6px"><div class="ring gold anim" style="--sz: 96px; --p: 50" role="img" aria-label="Performance 50 sur 100"><b>50</b></div><span style="font-size: 12px; font-weight: 700">Performance · C</span></div>
-<div style="display: flex; flex-direction: column; align-items: center; gap: 6px"><div class="ring anim" style="--sz: 96px; --p: 75" role="img" aria-label="Conformité 75 sur 100"><b>75</b></div><span style="font-size: 12px; font-weight: 700">Conformité · B</span></div>
-</div>
-<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; font-size: 13px">
-<div style="display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid #E0E0E0; border-radius: 12px; background: #FFFFFF"><span class="feu" style="background: #15803D"></span>CA <b class="m" style="margin-left: auto">+5,0 %</b></div>
-<div style="display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid #E0E0E0; border-radius: 12px; background: #FFFFFF"><span class="feu" style="background: #D97706"></span>Marge <b class="m" style="margin-left: auto">32 %</b></div>
-<div style="display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid #E0E0E0; border-radius: 12px; background: #FFFFFF"><span class="feu" style="background: #DC2626"></span>Trésorerie <b class="m" style="margin-left: auto">−12,5 M</b></div>
-<div style="display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid #E0E0E0; border-radius: 12px; background: #FFFFFF"><span class="feu" style="background: #D97706"></span>Clients <b class="m" style="margin-left: auto">78 j</b></div>
-</div>
-<div>
-<p style="font-size: 12px; font-weight: 700; margin-bottom: 6px">Pour 100 FCFA vendus, où va votre argent ?</p>
-<div style="display: flex; height: 14px; border-radius: 999px; overflow: hidden; border: 1px solid #000000">
-<span style="width: 68%; background: #000000"></span><span style="width: 22%; background: #FFD700"></span><span style="width: 6%; background: #525252"></span><span style="width: 4%; background: #FEF9E7"></span>
-</div>
-<p class="hint" style="margin-top: 6px">Achats 68 · Personnel 22 · Autres charges 6 · Reste 4</p>
-</div>
-</div></div>
 </sc-if>
 
 <!-- ========== CONNEXION PAR CODE ========== -->
@@ -228,12 +228,12 @@
 </div>
 
 <nav aria-label="Étapes du diagnostic" style="margin-top: 18px">
-<ol style="list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center">
+<ol class="etapes" style="list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center">
 <sc-for list="{{steps}}" as="s" hint-placeholder-count="6">
 <li style="display: flex; align-items: center; gap: 8px">
 <button type="button" class="stp {{s.cls}}" onClick="{{s.go}}" disabled="{{s.dis}}" aria-current="{{s.ac}}">
 <span class="c"><sc-if value="{{s.done}}" hint-placeholder-val="{{false}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="width: 16px; height: 16px"><path d="M4 12l5 5L20 6"></path></svg></sc-if><sc-if value="{{s.notDone}}" hint-placeholder-val="{{true}}">{{s.n}}</sc-if></span>
-<span>{{s.l}}</span>
+<span class="nom">{{s.l}}</span>
 </button>
 <sc-if value="{{s.sep}}" hint-placeholder-val="{{true}}"><span aria-hidden="true" style="width: 20px; height: 2px; background: {{s.sepColor}}; border-radius: 2px"></span></sc-if>
 </li>
@@ -542,7 +542,7 @@
 <p class="hint" style="margin-top: 12px">Outils concernés par votre plan d’action : démonstration en direct le vendredi 18 décembre à 09h55.</p>
 </section>
 
-<section style="display: flex; gap: 12px; flex-wrap: wrap; align-items: center">
+<section class="actions" style="display: flex; gap: 12px; flex-wrap: wrap; align-items: center">
 <button type="button" class="btn btn-a btn-lg {{dlCls}}" onClick="{{openReport}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"></path><circle cx="12" cy="12" r="3"></circle></svg>Voir le rapport</button>
 <button type="button" class="btn btn-g btn-lg" data-son="clic" onClick="{{download}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v12M6 10l6 6 6-6M4 20h16"></path></svg>Télécharger le rapport</button>
 <button type="button" class="btn btn-p btn-lg" data-son="clic" onClick="{{openSlot}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="16" rx="2"></rect><path d="M8 3v4M16 3v4M4 10h16"></path></svg>{{slotBtn}}</button>
