@@ -158,3 +158,49 @@ a{color:#000000}a:hover{color:#262626}
 .daytab.on{background:#000000;color:#FFFFFF;border-color:#000000}
 .saved{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#15803D;font-weight:700}
 @keyframes shake{20%,60%{transform:translateX(-6px)}40%,80%{transform:translateX(6px)}}
+
+/* ---------- téléphone ---------- */
+.hdr-icone{display:none}
+@media (max-width:640px){
+  .hdr{min-height:56px !important;padding:4px 10px !important;gap:4px !important;flex-wrap:nowrap !important}
+  .hdr-marque,.hdr-cta,.hdr-compte{display:none !important}
+  .hdr img{height:24px !important}
+  .hdr-nav{gap:0 !important;flex-wrap:nowrap !important}
+  .hdr-nav .navbtn,.hdr-nav .hdr-sortie{position:relative;flex-direction:column;justify-content:center;gap:2px;min-width:44px;min-height:48px;margin:0 !important;padding:2px 5px;font-size:10px;line-height:1.1;white-space:nowrap}
+  .hdr-nav .cnt{position:absolute;top:0;right:0;min-width:16px;height:16px;font-size:9px;padding:0 4px}
+  .hdr-icone{display:block}
+  .hdr-sortie .lib{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
+  .jpo .card b.m{white-space:nowrap}
+  .jpo main>div{padding-left:16px !important;padding-right:16px !important}
+  .jpo main>div{padding-top:24px !important}
+  .jpo main .card{padding:18px !important}
+  .jpo main section.dk{padding:20px !important}
+  .jpo .in,.jpo select,.jpo textarea{font-size:16px}  /* en dessous de 16 px, l'iPhone zoome à la saisie */
+  .jpo .btn-sm,.jpo .daytab{min-height:44px}
+  .actions{flex-direction:column;align-items:stretch !important}
+  .actions .btn{width:100%;margin-left:0 !important}
+  .jours{width:100%;gap:8px !important;flex-wrap:nowrap !important}
+  .jours .dcard{width:auto;flex:1;min-width:0}
+  .jours .dlab{font-size:12px}
+  .jours .dnum{height:64px;font-size:40px}
+  .jours .dtime{font-size:13px}
+  .lieu{margin-left:0 !important;text-align:left !important;justify-content:space-between}
+  .etapes{gap:2px !important;flex-wrap:nowrap !important;justify-content:space-between}
+  .etapes li{gap:2px !important}
+  .etapes li>span{display:none}
+  .etapes .stp .c{width:30px;height:30px}
+  .etapes .stp{padding:4px 2px;gap:6px}
+  .etapes .stp:not(.cur) .nom{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
+  .prog{grid-template-columns:46px 12px minmax(0,1fr);gap:0 8px}
+  .prog .bdg{white-space:normal}
+  .jpo .daytab{flex:1 1 0;min-width:0;padding:4px 6px;font-size:12px}
+  .ov{padding:8px}
+  .mdl{max-height:calc(100vh - 16px);max-height:calc(100dvh - 16px);border-radius:20px}
+  .mdl .mh{padding:12px 16px}
+  .mdl .mb{padding:16px}
+  .mdl .mf{padding:12px 16px}
+  .mdl .mf .btn{flex:1 1 auto}
+}
+@media (max-width:359px){
+  .hdr-nav .lib{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
+}
