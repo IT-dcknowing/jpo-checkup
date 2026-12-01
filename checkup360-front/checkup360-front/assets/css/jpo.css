@@ -159,16 +159,33 @@ a{color:#000000}a:hover{color:#262626}
 .saved{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#15803D;font-weight:700}
 @keyframes shake{20%,60%{transform:translateX(-6px)}40%,80%{transform:translateX(6px)}}
 
+/* ---------- inscription à l'événement (Luma) ---------- */
+.inscription{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:14px 18px;border:1.5px solid #000000;border-radius:18px;background:#FFF3B0}
+.inscription b{display:block;font-size:15px}
+.inscription span{display:block;font-size:13px;color:#262626}
+.hdr-inscr{text-decoration:none}
+.hdr-inscr .i{display:none}
+.hdr-inscr .court{display:none}
+a.btn{text-decoration:none}
+a.btn-p,a.btn-p:hover{color:#FFFFFF}
+.lien-inscr{font-weight:700;font-size:14px;color:#000000;text-decoration:underline;text-decoration-color:#FFD700;text-decoration-thickness:3px;display:inline-block;padding:6px 0}
+
 /* ---------- téléphone ---------- */
 .hdr-icone{display:none}
 @media (max-width:640px){
-  .hdr{min-height:56px !important;padding:4px 10px !important;gap:4px !important;flex-wrap:nowrap !important}
+  .hdr{min-height:56px !important;padding:6px 8px 4px !important;gap:2px !important;justify-content:center}
   .hdr-marque,.hdr-cta,.hdr-compte{display:none !important}
   .hdr img{height:24px !important}
-  .hdr-nav{gap:0 !important;flex-wrap:nowrap !important}
+  .hdr-nav{flex:1 0 100%;margin:0 !important;gap:2px !important;flex-wrap:nowrap !important;justify-content:center}
+  .hdr-nav > :not([role=switch]):not(.hdr-sortie){flex:1 1 0}
   .hdr-nav .navbtn,.hdr-nav .hdr-sortie{position:relative;flex-direction:column;justify-content:center;gap:2px;min-width:44px;min-height:48px;margin:0 !important;padding:2px 5px;font-size:10px;line-height:1.1;white-space:nowrap}
   .hdr-nav .cnt{position:absolute;top:0;right:0;min-width:16px;height:16px;font-size:9px;padding:0 4px}
   .hdr-icone{display:block}
+  .hdr .hdr-inscr{flex-direction:column;justify-content:center;gap:2px;min-height:48px;min-width:52px;padding:2px 6px;font-size:10px;line-height:1.1;white-space:nowrap}
+  .hdr .hdr-inscr .i{display:block}
+  .hdr .hdr-inscr .long{display:none}
+  .hdr .hdr-inscr .court{display:inline}
+  .inscription .btn{width:100%}
   .hdr-sortie .lib{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
   .jpo .card b.m{white-space:nowrap}
   .jpo main>div{padding-left:16px !important;padding-right:16px !important}
@@ -200,7 +217,4 @@ a{color:#000000}a:hover{color:#262626}
   .mdl .mb{padding:16px}
   .mdl .mf{padding:12px 16px}
   .mdl .mf .btn{flex:1 1 auto}
-}
-@media (max-width:359px){
-  .hdr-nav .lib{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
 }
