@@ -17,7 +17,6 @@ class Component extends DCLogic {
       TYPE: [['ACTUEL', 'Client actuel'], ['REACTIVER', 'Ancien client'], ['PROSPECT', 'Première fois']],
       JOUR: [['2026-12-16', 'Mer. 16 · 08h30'], ['2026-12-17', 'Jeu. 17 · 10h30'], ['2026-12-18', 'Ven. 18 · 08h30']],
       JOURL: { '2026-12-16': 'Mercredi 16 décembre 2026', '2026-12-17': 'Jeudi 17 décembre 2026', '2026-12-18': 'Vendredi 18 décembre 2026' },
-      INV: { '2026-12-16': ['Mercredi', '16', '08H30', 'dark'], '2026-12-17': ['Jeudi', '17', '10H30', 'light'], '2026-12-18': ['Vendredi', '18', '08H30', 'dark'] },
       REGIME: [['TEE', 'TEE (entreprenant)'], ['RME', 'RME'], ['REEL_SIMPLIFIE', 'Réel simplifié'], ['REEL_NORMAL', 'Réel normal'], ['NE_SAIT_PAS', 'Je ne sais pas']],
       FNE: [['ACTIVE', 'Activée'], ['EN_COURS_ACTIVATION', 'Activation en cours'], ['NON_ACTIVE', 'Non activée'], ['NE_SAIT_PAS', 'Je ne sais pas']],
       STAT: [['A_JOUR', 'À jour'], ['EN_RETARD', 'En retard'], ['NE_SAIT_PAS', 'Ne sait pas']],
@@ -26,7 +25,7 @@ class Component extends DCLogic {
       DOCS: [['balance', 'Balance générale', 'Le plus complet : il suffit souvent à lui seul.', true], ['cr', 'Compte de résultat', 'Chiffre d’affaires, achats, charges et résultat.', false], ['bilan', 'Bilan', 'Actif, passif, trésorerie et dettes.', false], ['autre', 'Autres documents', 'Plusieurs fichiers possibles : journaux de ventes, d’achats, de paie, grand livre…', false]],
       STEPS: [
         ['Entreprise', 'Votre entreprise', 'Ces informations identifient le dossier et choisissent les repères adaptés à votre secteur.'],
-        ['Vous', 'Vous et votre visite', 'Pour vous rappeler si besoin et préparer votre invitation au bon jour.'],
+        ['Vous', 'Vous et votre visite', 'Pour vous rappeler si besoin et préparer votre visite.'],
         ['Fiscalité', 'Votre fiscalité', 'Nous vérifions que votre régime correspond à votre chiffre d’affaires. « Je ne sais pas » est accepté.'],
         ['Obligations', 'Vos obligations déclaratives', 'Une réponse par ligne. Elles alimentent votre score de conformité.'],
         ['Documents', 'Vos documents comptables', 'Jusqu’à 10 fichiers. La balance générale suffit souvent ; à défaut, déposez tous vos journaux et relevés dans « Autres documents ».'],
@@ -368,12 +367,6 @@ class Component extends DCLogic {
     this.clearT(); if (this.unsub) { this.unsub(); this.unsub = null; }
     this.setState((s) => ({ ...this.initial(), user: s.user, diags: s.diags, f: s.screen === 'form' ? s.f : { ...this.emptyForm(), nom: s.f.nom, tel: s.f.tel, jours: s.f.jours } }));
   }
-  qrCells() {
-    const n = 21, out = [];
-    const finder = (r, c) => { const z = [[0, 0], [0, n - 7], [n - 7, 0]].find(([a, b]) => r >= a && r < a + 7 && c >= b && c < b + 7); if (!z) return null; const rr = r - z[0], cc = c - z[1]; return rr === 0 || rr === 6 || cc === 0 || cc === 6 || (rr >= 2 && rr <= 4 && cc >= 2 && cc <= 4); };
-    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) { const fd = finder(r, c); out.push((fd === null ? ((r * 7 + c * 13 + r * c) % 5 < 2) : fd) ? '#000000' : '#FFFFFF'); }
-    return out;
-  }
   openSlotFor(diagId) {
     const rdv = this.monRdv();
     this.setState({ modal: 'slot', slotPick: rdv ? rdv.heure : null, slotDayPick: rdv ? rdv.jour : null, slotDiag: diagId, takenBy: {} });
@@ -459,8 +452,6 @@ class Component extends DCLogic {
       follow: () => this.setState({ screen: 'suivi', job: d.ref, jobId: d.id, stage: 0, logs: [], pct: d.pct || 0, failed: false, done: false }, () => this.follow(d.id)) }));
     const nm = (f.nom || '').trim();
     const firstName = nm ? nm.split(' ')[0] : (userEmail ? userEmail.split('@')[0].split(/[._-]/)[0].replace(/^\w/, (c) => c.toUpperCase()) : '');
-    const invDays = (mine.length ? mine : ['2026-12-16']).map((j) => ({ dayName: K.INV[j][0], dayNum: K.INV[j][1], time: K.INV[j][2], tone: K.INV[j][3] }));
-    const invi = { who: (nm || userEmail || 'Invité') + (f.raison ? ' · ' + f.raison : ''), code: 'JPO-DCK-2026-' + (userEmail.length * 7 % 900 + 100) };
     const DOTS = { diag: 'hl2', panel: 'hl3', pleniere: 'hl4' };
     const progItems = (K.PROG[s.progDay] || []).map(([t, title, d, tag, qui]) => ({ t, title, d, hasD: !!d, mine: tag === 'diag', dot: DOTS[tag] || '', qui: qui || '', hasQui: !!qui }));
     const rdv = this.monRdv();
@@ -485,10 +476,10 @@ class Component extends DCLogic {
 
     return {
       show: { accueil: s.screen === 'accueil', auth: s.screen === 'auth', form: s.screen === 'form', suivi: s.screen === 'suivi', resultat: s.screen === 'resultat', espace: s.screen === 'espace', s1: s.step === 1, s2: s.step === 2, s3: s.step === 3, s4: s.step === 4, s5: s.step === 5, s6: s.step === 6 },
-      jourOpts, formSlots, noDays: !f.jours.length, daysFull: f.jours.length > 0 && !f.jours.some((d) => this.hasFree(d)), slotDays, invDays, venir: mine.includes(s.progDay),
+      jourOpts, formSlots, noDays: !f.jours.length, daysFull: f.jours.length > 0 && !f.jours.some((d) => this.hasFree(d)), slotDays, venir: mine.includes(s.progDay),
       allDays: () => this.setJours(K.JOURS),
-      m: { notice: s.modal === 'notice', quit: s.modal === 'quit', slot: s.modal === 'slot', programme: s.modal === 'programme', invitation: s.modal === 'invitation', logout: s.modal === 'logout', del: s.modal === 'del' },
-      f, err, cls, inv, invi, noErr, on, exempt, notExempt: !exempt, steps, statRows, recap, summary, docSlots, stages, logs, pct, running, slots, toasts, confettiPieces, res,
+      m: { notice: s.modal === 'notice', quit: s.modal === 'quit', slot: s.modal === 'slot', programme: s.modal === 'programme', logout: s.modal === 'logout', del: s.modal === 'del' },
+      f, err, cls, inv, noErr, on, exempt, notExempt: !exempt, steps, statRows, recap, summary, docSlots, stages, logs, pct, running, slots, toasts, confettiPieces, res,
       secteurs: K.SECTEURS, luma: K.LUMA,
       typeOpts: seg('typeClient', K.TYPE), regimeOpts: seg('regime', K.REGIME), fneOpts: seg('fne', K.FNE),
       tvaOpts: seg('tva', [['OUI', 'Oui, exonérée'], ['NON', 'Non']]),
@@ -511,13 +502,13 @@ class Component extends DCLogic {
       logged: !!s.user, headerCta: !s.user && (s.screen === 'accueil'), userEmail, initials: (firstName || userEmail || '?').slice(0, 2).toUpperCase(), firstName: firstName || 'et bienvenue',
       mesCls: s.screen === 'espace' ? 'navbtn on' : 'navbtn', mesCurrent: s.screen === 'espace' ? 'page' : undefined,
       hasDiags: s.diags.length > 0, noDiags: s.diags.length === 0 && !s.diagsLoading, diagsLoading: s.diagsLoading && !s.diags.length, diagCount: s.diags.length, diagCountL: s.diags.length ? s.diags.length + ' diagnostic' + (s.diags.length > 1 ? 's' : '') + ' · conservés 30 jours' : 'Aucun pour l’instant', diagRows,
-      progItems, progDays, qr: this.qrCells(),
+      progItems, progDays,
       auth: a, authEmailStep: a.step === 'email', authCodeStep: a.step === 'code',
       authKicker: intentDiag ? 'Diagnostic Check-up 360 · étape préalable' : 'Mes diagnostics',
       authTitle: intentDiag ? 'D’abord, votre e-mail' : 'Accéder à mes diagnostics',
-      authLead: intentDiag ? 'Votre rapport sera envoyé à cette adresse et rangé dans « Mes diagnostics ». Un code suffit : pas de mot de passe.' : 'Retrouvez vos rapports, votre invitation et le programme. Saisissez l’e-mail utilisé lors de votre diagnostic.',
+      authLead: intentDiag ? 'Votre rapport sera envoyé à cette adresse et rangé dans « Mes diagnostics ». Un code suffit : pas de mot de passe.' : 'Retrouvez vos rapports, le programme et votre entretien. Saisissez l’e-mail utilisé lors de votre diagnostic.',
       authStep3: intentDiag ? 'Votre diagnostic en 6 étapes courtes' : 'Votre espace « Mes diagnostics »',
-      authStep3d: intentDiag ? 'Environ 3 minutes, puis le rapport en 10 minutes maximum.' : 'Rapports, invitation, programme et entretien.',
+      authStep3d: intentDiag ? 'Environ 3 minutes, puis le rapport en 10 minutes maximum.' : 'Rapports, programme et entretien.',
       authBackL: 'Accueil',
       a1bg: a.step === 'email' ? '#FFD700' : '#000000', a1fg: a.step === 'email' ? '#000000' : '#FFFFFF', a2bg: a.step === 'code' ? '#FFD700' : '#FFFFFF', a2fg: a.step === 'code' ? '#000000' : '#525252',
       authMailCls: a.err && a.step === 'email' ? 'in err' : 'in', authMailInv: a.err && a.step === 'email' ? 'true' : 'false',
@@ -529,9 +520,7 @@ class Component extends DCLogic {
       startFromModal: () => { if (s.user) this.newDiag(); else this.goAuth('diag'); },
       openEspace: () => { if (s.user) this.setState({ screen: 'espace', modal: null }); else this.goAuth('espace'); },
       openProgramme: () => this.setState({ modal: 'programme' }),
-      openInvitation: () => this.setState({ modal: 'invitation' }),
-      addCalendar: () => { if (API.config.mock) this.toast('ok', 'Ajouté à votre agenda', 'Fichier JPO-DC-KNOWING.ics (mode démo).'); else API.downloadIcs().then(() => this.toast('ok', 'Invitation téléchargée', 'Ouvrez JPO-DC-KNOWING.ics pour l’ajouter à votre agenda.')).catch((e) => this.fail(e, 'Agenda indisponible')); },
-      sendInvitation: () => { API.sendInvitation().then(() => { this.setState({ modal: null }); this.toast('ok', 'Invitation envoyée', 'Consultez ' + userEmail); }).catch((e) => this.fail(e)); },
+      addCalendar: () => { if (API.config.mock) this.toast('ok', 'Ajouté à votre agenda', 'Fichier JPO-DC-KNOWING.ics (mode démo).'); else API.downloadIcs().then(() => this.toast('ok', 'Agenda téléchargé', 'Ouvrez JPO-DC-KNOWING.ics pour l’ajouter à votre agenda.')).catch((e) => this.fail(e, 'Agenda indisponible')); },
       askLogout: () => this.setState({ modal: 'logout' }),
       logout: () => { API.logout(); this.clearT(); this.setState({ ...this.initial() }); this.toast('info', 'Déconnecté', 'À bientôt aux Journées Portes Ouvertes.'); },
       askDelete: () => this.setState({ modal: 'del' }),
