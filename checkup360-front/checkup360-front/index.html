@@ -287,7 +287,7 @@
 <div role="group" aria-labelledby="l-jour" style="display: grid; gap: 8px"><sc-for list="{{jourOpts}}" as="o" hint-placeholder-count="3"><label class="{{o.cls}}"><input type="checkbox" checked="{{o.checked}}" onChange="{{o.toggle}}"><span><b>{{o.l}}</b><span class="hint">{{o.d}}</span></span></label></sc-for></div>
 <button type="button" class="btn btn-g btn-sm" data-son="clic" onClick="{{allDays}}" style="align-self: flex-start">Je viens les 3 jours</button>
 <sc-if value="{{err.jours}}" hint-placeholder-val="{{false}}"><span class="hint e">{{err.jours}}</span></sc-if>
-<span class="hint">Siège DC-KNOWING, Cocody Riviera 2 · votre invitation liste les jours cochés.</span></div>
+<span class="hint">Siège DC-KNOWING, Cocody Riviera 2 · cocher vos jours ne vaut pas inscription à l’événement.</span></div>
 <div class="fld"><span class="lbl">Votre entretien individuel</span>
 <span class="hint">45 minutes avec un expert, accueil compris. Facultatif : vous pourrez aussi réserver depuis votre résultat. Touchez de nouveau un créneau pour l’annuler.</span>
 <sc-if value="{{noDays}}" hint-placeholder-val="{{false}}"><span class="hint">Cochez d’abord vos jours de visite.</span></sc-if>
@@ -639,26 +639,11 @@
 </div>
 
 <aside style="flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
-<section class="ticket up d1" aria-labelledby="h-inv">
-<div class="wash" style="padding: 20px 20px 18px; display: flex; flex-direction: column; gap: 12px; align-items: center; text-align: center">
-<p class="micro" id="h-inv">Votre invitation</p>
-<img src="assets/img/logo-dc-knowing.png" alt="DC-KNOWING" style="height: 30px; width: auto">
-<span class="lockup"><span class="script" style="font-size: 40px; margin-bottom: -14px; position: relative; z-index: 1">Journées</span><span class="wm" style="font-size: 20px">PORTES OUVERTES</span><svg viewBox="0 0 300 44" aria-hidden="true" style="width: 124; height: auto; display: block; margin-top: 2px"><path d="M8 13 C 90 4, 210 2, 294 6 C 297 8, 293 10, 288 10 C 200 11, 100 16, 10 20 C 4 20, 2 15, 8 13 Z" fill="#000000"></path><path d="M64 38 C 120 27, 190 21, 252 18 C 257 18, 257 21, 252 22 C 190 27, 128 34, 68 42 C 60 43, 58 40, 64 38 Z" fill="#000000"></path></svg></span>
-<div style="display: flex; gap: 8px; align-items: stretch; justify-content: center; flex-wrap: wrap; margin-top: 4px">
-<sc-for list="{{invDays}}" as="v" hint-placeholder-count="1"><div class="dcard" style="width: 84px"><span class="dlab" style="font-size: 11px">{{v.dayName}}</span><span class="dnum {{v.tone}}" style="height: 56px; font-size: 36px">{{v.dayNum}}</span><span class="dtime" style="font-size: 13px">{{v.time}}</span></div></sc-for>
-<div style="text-align: left; display: flex; flex-direction: column; justify-content: center; gap: 2px"><b style="font-family: Poppins, sans-serif; font-style: italic; font-size: 14px">Siège du Cabinet DC KNOWING</b><span style="font-family: Poppins, sans-serif; font-style: italic; font-size: 13px">Cocody Riviera 2, Collège André Malraux</span><span class="hint" style="margin-top: 4px">{{invi.who}}</span></div>
-</div>
-</div>
-<div class="perf" style="padding: 16px 20px; display: flex; gap: 8px; flex-wrap: wrap; justify-content: center">
-<button type="button" class="btn btn-p btn-sm" onClick="{{openInvitation}}">Afficher mon invitation</button>
-<button type="button" class="btn btn-g btn-sm" onClick="{{addCalendar}}">Ajouter à l’agenda</button>
-</div>
-</section>
-
 <section class="card up d2" style="padding: 20px; display: flex; flex-direction: column; gap: 10px" aria-labelledby="h-ent">
 <p class="micro" id="h-ent">Mon entretien</p>
 <sc-if value="{{hasSlot}}" hint-placeholder-val="{{false}}"><p style="font-size: 15px"><b>{{slotL}}</b><br><span class="muted" style="font-size: 13px">45 minutes avec un expert, votre rapport en main.</span></p><button type="button" class="btn btn-g btn-sm" data-son="clic" onClick="{{openSlot}}" style="align-self: flex-start">Changer de créneau</button></sc-if>
 <sc-if value="{{noSlot}}" hint-placeholder-val="{{true}}"><p style="font-size: 14px" class="muted">Réservez 45 minutes avec un expert pour passer votre plan d’action en revue.</p><button type="button" class="btn btn-p btn-sm" data-son="clic" onClick="{{openSlot}}" style="align-self: flex-start" disabled="{{noDoneDiag}}">Réserver un créneau</button></sc-if>
+<button type="button" class="btn btn-g btn-sm" onClick="{{addCalendar}}" style="align-self: flex-start">Ajouter à mon agenda</button>
 </section>
 
 <section class="card up d3 dk" style="padding: 20px; display: flex; flex-direction: column; gap: 8px; background: #000000; color: #FFFFFF; border-color: #000000">
@@ -766,28 +751,6 @@
 </div>
 </sc-if>
 
-<sc-if value="{{m.invitation}}" hint-placeholder-val="{{false}}">
-<div class="ov" onClick="{{ovClick}}" onKeyDown="{{ovKey}}">
-<div class="mdl" role="dialog" aria-modal="true" aria-labelledby="t-inv" style="width: min(440px, 100%); overflow: visible">
-<div class="ticket" style="border: 0; border-radius: 28px">
-<div class="wash" style="padding: 28px 24px 20px; display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; border-radius: 28px 28px 0 0">
-<p style="font-family: Poppins, sans-serif; font-style: italic; font-size: 14px">Le cabinet</p>
-<img src="assets/img/logo-dc-knowing.png" alt="DC-KNOWING — The bespoke partner" style="height: 44px; width: auto; margin-top: -8px">
-<p style="font-family: Poppins, sans-serif; font-style: italic; font-size: 14px; letter-spacing: .4em">vous invite à</p>
-<h2 id="t-inv" style="margin: 0"><span class="lockup"><span class="script" style="font-size: 56px; margin-bottom: -20px; position: relative; z-index: 1">Journées</span><span class="wm" style="font-size: 28px">PORTES OUVERTES</span><svg viewBox="0 0 300 44" aria-hidden="true" style="width: 170; height: auto; display: block; margin-top: 2px"><path d="M8 13 C 90 4, 210 2, 294 6 C 297 8, 293 10, 288 10 C 200 11, 100 16, 10 20 C 4 20, 2 15, 8 13 Z" fill="#000000"></path><path d="M64 38 C 120 27, 190 21, 252 18 C 257 18, 257 21, 252 22 C 190 27, 128 34, 68 42 C 60 43, 58 40, 64 38 Z" fill="#000000"></path></svg></span></h2>
-<div style="display: flex; gap: 8px; justify-content: center; flex-wrap: wrap"><sc-for list="{{invDays}}" as="v" hint-placeholder-count="1"><div class="dcard" style="width: 80px"><span class="dlab" style="font-size: 10px">{{v.dayName}}</span><span class="dnum {{v.tone}}" style="height: 54px; font-size: 34px">{{v.dayNum}}</span><span class="dtime" style="font-size: 12px">{{v.time}}</span></div></sc-for></div>
-<p style="font-family: Poppins, sans-serif; font-weight: 800; font-style: italic">Siège du Cabinet DC KNOWING<br><span style="font-weight: 400">Cocody Riviera 2, Collège André Malraux</span></p>
-</div>
-<div class="perf" style="padding: 20px 24px 24px; display: flex; gap: 16px; align-items: center">
-<div class="qr" style="--q: 112px" role="img" aria-label="Code QR d’accès (aperçu)"><sc-for list="{{qr}}" as="c" hint-placeholder-count="0"><i style="background: {{c}}"></i></sc-for></div>
-<div style="font-size: 13px; display: flex; flex-direction: column; gap: 2px; min-width: 0"><span class="micro muted">Invité</span><b style="overflow-wrap: anywhere">{{invi.who}}</b><span class="m" style="font-size: 12px">{{invi.code}}</span><span class="hint">Présentez ce code à l’accueil.</span></div>
-</div>
-</div>
-<div class="mf" style="border-top: 1px solid #E0E0E0"><button type="button" class="btn btn-g" onClick="{{closeModal}}">Fermer</button><button type="button" class="btn btn-p" onClick="{{sendInvitation}}">Recevoir par e-mail</button></div>
-</div>
-</div>
-</sc-if>
-
 <sc-if value="{{m.logout}}" hint-placeholder-val="{{false}}">
 <div class="ov" onClick="{{ovClick}}" onKeyDown="{{ovKey}}">
 <div class="mdl" role="dialog" aria-modal="true" aria-labelledby="t-out" style="width: min(420px, 100%)">
@@ -802,7 +765,7 @@
 <div class="ov" onClick="{{ovClick}}" onKeyDown="{{ovKey}}">
 <div class="mdl" role="dialog" aria-modal="true" aria-labelledby="t-del" style="width: min(440px, 100%)">
 <div class="mh"><h3 id="t-del" style="font-size: 18px">Supprimer mes données ?</h3></div>
-<div class="mb muted">Vos rapports, votre invitation et votre compte « Mes diagnostics » seront supprimés. Cette action est définitive.</div>
+<div class="mb muted">Vos rapports et votre compte « Mes diagnostics » seront supprimés. Cette action est définitive.</div>
 <div class="mf"><button type="button" class="btn btn-g" onClick="{{closeModal}}">Annuler</button><button type="button" class="btn btn-p" onClick="{{confirmDelete}}" style="background: #DC2626">Supprimer</button></div>
 </div>
 </div>

@@ -247,7 +247,7 @@ Deno.serve(async (req) => {
     await envoyer(destinataire, "Votre diagnostic financier — Journées Portes Ouvertes DC-KNOWING",
       page([`Bonjour ${esc(nom)},`, `Votre diagnostic est prêt : <b>performance ${esc(p)}</b> et <b>conformité ${esc(c)}</b>.`,
         `En bref : ${esc(verdict)}`,
-        `Il est aussi rangé dans ${espace}, avec votre invitation et le programme. Votre conseiller vous attend pour un entretien individuel.`,
+        `Il est aussi rangé dans ${espace}, avec le programme. Votre conseiller vous attend pour un entretien individuel.`,
         pj.length ? "Le rapport Word est joint à cet e-mail." : "Téléchargez votre rapport avec le bouton ci-dessous.",
         `Vous n'êtes pas encore inscrit ? <a href="${INSCRIPTION}" style="color:#000;font-weight:700">Réservez votre place</a>.`],
         ["Télécharger mon rapport", signe.signedUrl],
