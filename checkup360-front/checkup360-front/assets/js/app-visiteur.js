@@ -32,6 +32,7 @@ class Component extends DCLogic {
         ['Documents', 'Vos documents comptables', 'Jusqu’à 10 fichiers. La balance générale suffit souvent ; à défaut, déposez tous vos journaux et relevés dans « Autres documents ».'],
         ['Vérification', 'Vérifiez et lancez', 'Un dernier coup d’œil avant l’analyse. Vous pouvez modifier chaque bloc.']
       ],
+      LUMA: 'https://luma.com/adx35b73', // inscription à l'événement, gérée hors de ce site
       JOURS: ['2026-12-16', '2026-12-17', '2026-12-18'],
       COURT: { '2026-12-16': 'Mer. 16', '2026-12-17': 'Jeu. 17', '2026-12-18': 'Ven. 18' },
       MOYEN: { '2026-12-16': 'Mercredi 16 décembre', '2026-12-17': 'Jeudi 17 décembre', '2026-12-18': 'Vendredi 18 décembre' },
@@ -488,7 +489,7 @@ class Component extends DCLogic {
       allDays: () => this.setJours(K.JOURS),
       m: { notice: s.modal === 'notice', quit: s.modal === 'quit', slot: s.modal === 'slot', programme: s.modal === 'programme', invitation: s.modal === 'invitation', logout: s.modal === 'logout', del: s.modal === 'del' },
       f, err, cls, inv, invi, noErr, on, exempt, notExempt: !exempt, steps, statRows, recap, summary, docSlots, stages, logs, pct, running, slots, toasts, confettiPieces, res,
-      secteurs: K.SECTEURS, demo: API.config.mock,
+      secteurs: K.SECTEURS, luma: K.LUMA,
       typeOpts: seg('typeClient', K.TYPE), regimeOpts: seg('regime', K.REGIME), fneOpts: seg('fne', K.FNE),
       tvaOpts: seg('tva', [['OUI', 'Oui, exonérée'], ['NON', 'Non']]),
       step: s.step, stepTitle: K.STEPS[s.step - 1][1], stepWhy: K.STEPS[s.step - 1][2], remainForm: s.step === 6 ? 'dernière étape' : 'encore environ ' + remainMin + ' min',
@@ -544,16 +545,6 @@ class Component extends DCLogic {
       resend: () => { this.setState({ auth: { ...a, step: 'email' } }, () => this.sendCode()); },
       askQuit: () => this.setState({ modal: 'quit' }),
       confirmQuit: () => this.goHomeNow(),
-      fillSample: () => { this.setState({ f: { ...this.sampleForm(), consent: f.consent }, err: {} }); this.toast('info', 'Exemple chargé', 'Dossier fictif pré-rempli.'); },
-      sampleFiles: () => {
-        const mk = (name, type, size) => { try { return new File([new Uint8Array(Math.min(size, 2048))], name, { type }); } catch (e) { return { name, size }; } };
-        const list = { balance: mk('balance_generale_2025.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 1240000), cr: mk('compte_de_resultat_2025.pdf', 'application/pdf', 820000), bilan: mk('bilan_2025.pdf', 'application/pdf', 980000) };
-        this.fileObjs = list;
-        const sizes = { balance: 1240000, cr: 820000, bilan: 980000 };
-        const files = {}; Object.keys(list).forEach((k) => { files[k] = { name: list[k].name, size: sizes[k], ext: list[k].name.split('.').pop() }; });
-        this.setState((st) => ({ files, err: { ...st.err, files: null } }));
-      },
-      showSampleFiles: API.config.mock,
       allUpToDate: () => this.setState((st) => ({ f: { ...st.f, statuts: { DGI: 'A_JOUR', CNPS: 'A_JOUR', ITS: 'A_JOUR', CMU: 'A_JOUR', DISA: 'A_JOUR' } }, err: { ...st.err, statuts: null } })),
       back: () => this.setState((st) => ({ step: Math.max(1, st.step - 1), err: {} })),
       submitForm: (e) => { e.preventDefault(); this.next(); },

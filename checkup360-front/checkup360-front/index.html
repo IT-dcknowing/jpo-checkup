@@ -25,6 +25,7 @@
 </button>
 <nav class="hdr-nav" aria-label="Navigation principale" style="margin-left: auto; display: flex; align-items: center; gap: 6px; flex-wrap: wrap">
 <button type="button" class="navbtn" onClick="{{openProgramme}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="16" rx="2"></rect><path d="M8 3v4M16 3v4M4 10h16"></path></svg><span class="lib">Programme</span></button>
+<a class="btn btn-p btn-sm hdr-inscr" href="{{luma}}" target="_blank" rel="noopener noreferrer" aria-label="S’inscrire à l’événement"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8a2 2 0 0 0 2-2h12a2 2 0 0 0 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 0-2 2H6a2 2 0 0 0-2-2v-2a2 2 0 0 0 0-4zM9 12l2 2 4-4"></path></svg><span class="lib"><span class="long">S’inscrire à l’événement</span><span class="court">S’inscrire</span></span></a>
 <button type="button" class="{{mesCls}}" data-son="{{sonNav}}" onClick="{{openEspace}}" aria-current="{{mesCurrent}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg><span class="lib">Mes diagnostics</span><sc-if value="{{hasDiags}}" hint-placeholder-val="{{false}}"><span class="cnt">{{diagCount}}</span></sc-if></button>
 <button type="button" class="navbtn" role="switch" aria-checked="{{sonCoche}}" aria-label="{{sonLabel}}" title="{{sonLabel}}" onClick="{{toggleSon}}" disabled="{{sonBloque}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9z"></path><sc-if value="{{sonActif}}"><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"></path></sc-if><sc-if value="{{sonCoupe}}"><path d="M16 9.5l5 5M21 9.5l-5 5"></path></sc-if></svg></button>
 <sc-if value="{{headerCta}}" hint-placeholder-val="{{true}}"><button type="button" class="btn btn-a btn-sm hdr-cta" onClick="{{start}}" style="margin-left: 6px">Faire mon diagnostic</button></sc-if>
@@ -49,6 +50,7 @@
 <p style="font-size: 18px; color: #525252; max-width: 56ch; margin-top: 12px; line-height: 1.55">Déposez vos documents comptables et recevez par e-mail un rapport Word de 4 pages : santé financière, conformité fiscale et sociale, plan d’action priorisé et orientation à 12 mois.</p>
 <div class="actions" style="display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px">
 <button type="button" class="btn btn-a btn-lg" onClick="{{start}}">Faire mon diagnostic<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"></path></svg></button>
+<a class="btn btn-p btn-lg" href="{{luma}}" target="_blank" rel="noopener noreferrer">S’inscrire à l’événement<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8a2 2 0 0 0 2-2h12a2 2 0 0 0 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 0-2 2H6a2 2 0 0 0-2-2v-2a2 2 0 0 0 0-4zM9 12l2 2 4-4"></path></svg></a>
 <a class="btn btn-g btn-lg" href="#etapes">Comment ça marche ?</a>
 </div>
 <p style="margin-top: 14px; font-size: 14px">Déjà fait votre diagnostic ? <button type="button" class="btn btn-t btn-sm" onClick="{{openEspace}}" style="text-decoration: underline; text-decoration-color: #FFD700; text-decoration-thickness: 2px; padding: 0 6px">Retrouver mes diagnostics</button></p>
@@ -123,27 +125,34 @@
 
 <section style="padding-top: 72px" aria-labelledby="h-contenu">
 <p class="micro">Ce que vous recevez</p>
-<h2 id="h-contenu" style="font-size: 28px; margin-top: 8px">Un rapport de 3 pages, prêt pour l’entretien</h2>
+<h2 id="h-contenu" style="font-size: 28px; margin-top: 8px">Un rapport de 4 pages, prêt pour l’entretien</h2>
 <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin-top: 24px">
 <article class="card" style="padding: 24px">
 <span class="bdg b-acc">Page 1</span>
 <h3 style="font-size: 18px; margin-top: 12px">Synthèse</h3>
 <ul style="margin: 10px 0 0; padding-left: 18px; font-size: 14px; color: #525252; display: grid; gap: 4px">
-<li>Score de performance et score de conformité sur 100</li><li>8 indicateurs clés avec feux vert, orange, rouge</li><li>Ce qui va bien, ce qui doit être traité</li>
+<li>Score de performance et score de conformité sur 100</li><li>8 indicateurs clés avec feux vert, orange, rouge</li><li>Ce qu’il faut retenir</li>
 </ul>
 </article>
 <article class="card" style="padding: 24px">
 <span class="bdg b-acc">Page 2</span>
 <h3 style="font-size: 18px; margin-top: 12px">Santé financière</h3>
 <ul style="margin: 10px 0 0; padding-left: 18px; font-size: 14px; color: #525252; display: grid; gap: 4px">
-<li>Du chiffre d’affaires au résultat net</li><li>Délais clients et fournisseurs, BFR</li><li>Structure du bilan et 7 ratios commentés</li>
+<li>Votre entreprise vue sous quatre angles</li><li>Du chiffre d’affaires au résultat net</li><li>Ce que cela veut dire pour vous</li>
 </ul>
 </article>
 <article class="card" style="padding: 24px">
 <span class="bdg b-acc">Page 3</span>
-<h3 style="font-size: 18px; margin-top: 12px">Conformité &amp; plan d’action</h3>
+<h3 style="font-size: 18px; margin-top: 12px">Trésorerie &amp; obligations</h3>
 <ul style="margin: 10px 0 0; padding-left: 18px; font-size: 14px; color: #525252; display: grid; gap: 4px">
-<li>Obligations fiscales et sociales, FNE</li><li>Jusqu’à 6 actions priorisées et chiffrées</li><li>Orientation à 12 mois et prochaines échéances</li>
+<li>Délais clients et fournisseurs</li><li>Obligations fiscales et sociales, FNE</li><li>Ce qu’il faut faire pour chacune</li>
+</ul>
+</article>
+<article class="card" style="padding: 24px">
+<span class="bdg b-acc">Page 4</span>
+<h3 style="font-size: 18px; margin-top: 12px">Plan d’action</h3>
+<ul style="margin: 10px 0 0; padding-left: 18px; font-size: 14px; color: #525252; display: grid; gap: 4px">
+<li>Jusqu’à 6 actions priorisées et chiffrées</li><li>Feuille de route sur 12 mois</li><li>Votre entretien individuel</li>
 </ul>
 </article>
 </div>
@@ -212,7 +221,6 @@
 <span class="muted">Rien reçu ? Pensez aux courriers indésirables.</span>
 <button type="button" class="btn btn-g btn-sm" onClick="{{resend}}" disabled="{{resendWait}}">{{resendL}}</button>
 </div>
-<sc-if value="{{demo}}" hint-placeholder-val="{{false}}"><p style="padding: 10px 12px; border-radius: 12px; background: #FEF9E7; border: 1px dashed #F2C200; font-size: 12px"><b>Mode démo :</b> le code de démonstration est <span class="m" style="font-weight: 700">482913</span>.</p></sc-if>
 </form>
 </sc-if>
 </div>
@@ -222,9 +230,13 @@
 <!-- ========== FORMULAIRE EN 6 ÉTAPES COURTES ========== -->
 <sc-if value="{{show.form}}" hint-placeholder-val="{{false}}">
 <div style="max-width: 1200px; margin: 0 auto; padding: 28px 24px 0">
+<aside class="inscription" aria-label="Inscription à l’événement" style="margin-bottom: 16px">
+<div><b>N’oubliez pas de vous inscrire à l’événement</b><span>16, 17 et 18 décembre · le diagnostic en ligne ne vaut pas inscription.</span></div>
+<a class="btn btn-p btn-sm" href="{{luma}}" target="_blank" rel="noopener noreferrer">S’inscrire à l’événement<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8a2 2 0 0 0 2-2h12a2 2 0 0 0 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 0-2 2H6a2 2 0 0 0-2-2v-2a2 2 0 0 0 0-4zM9 12l2 2 4-4"></path></svg></a>
+</aside>
 <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px">
 <button type="button" class="btn btn-t btn-sm" onClick="{{askQuit}}" style="margin-left: -12px"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg>Quitter</button>
-<div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap"><span class="saved"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="width: 14px; height: 14px"><path d="M4 12l5 5L20 6"></path></svg>Brouillon enregistré</span><sc-if value="{{demo}}" hint-placeholder-val="{{false}}"><button type="button" class="btn btn-g btn-sm" onClick="{{fillSample}}">Remplir avec un exemple</button></sc-if></div>
+<div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap"><span class="saved"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="width: 14px; height: 14px"><path d="M4 12l5 5L20 6"></path></svg>Brouillon enregistré</span></div>
 </div>
 
 <nav aria-label="Étapes du diagnostic" style="margin-top: 18px">
@@ -324,7 +336,6 @@
 <div class="up" style="display: flex; flex-direction: column; gap: 14px">
 <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap">
 <span class="bdg {{fileCountCls}}">{{fileCount}} / 10 fichiers</span>
-<sc-if value="{{showSampleFiles}}" hint-placeholder-val="{{false}}"><button type="button" class="btn btn-t btn-sm" onClick="{{sampleFiles}}">Utiliser des fichiers d’exemple</button></sc-if>
 </div>
 <sc-for list="{{docSlots}}" as="d" hint-placeholder-count="4">
 <div>
@@ -406,6 +417,10 @@
 <!-- ========== ÉCRAN 3 : SUIVI EN DIRECT ========== -->
 <sc-if value="{{show.suivi}}" hint-placeholder-val="{{false}}">
 <div style="max-width: 1100px; margin: 0 auto; padding: 40px 24px 0">
+<aside class="inscription" aria-label="Inscription à l’événement" style="margin-bottom: 16px; width: 100%; flex: 1 1 100%">
+<div><b>N’oubliez pas de vous inscrire à l’événement</b><span>16, 17 et 18 décembre · le diagnostic en ligne ne vaut pas inscription.</span></div>
+<a class="btn btn-p btn-sm" href="{{luma}}" target="_blank" rel="noopener noreferrer">S’inscrire à l’événement<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8a2 2 0 0 0 2-2h12a2 2 0 0 0 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 0-2 2H6a2 2 0 0 0-2-2v-2a2 2 0 0 0 0-4zM9 12l2 2 4-4"></path></svg></a>
+</aside>
 <div style="display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start">
 <div style="flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 20px">
 <section class="card up" style="padding: 28px; display: flex; flex-direction: column; gap: 22px" aria-live="polite">
@@ -510,6 +525,11 @@
 <sc-if value="{{hasSlot}}" hint-placeholder-val="{{false}}"><span class="bdg b-ok" style="font-size: 13px; padding: 8px 14px"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="width: 16px; height: 16px"><rect x="4" y="5" width="16" height="16" rx="2"></rect><path d="M8 3v4M16 3v4M4 10h16"></path></svg>Entretien {{slotL}}</span></sc-if>
 </section>
 
+<aside class="inscription" aria-label="Inscription à l’événement">
+<div><b>N’oubliez pas de vous inscrire à l’événement</b><span>16, 17 et 18 décembre · le diagnostic en ligne ne vaut pas inscription.</span></div>
+<a class="btn btn-p btn-sm" href="{{luma}}" target="_blank" rel="noopener noreferrer">S’inscrire à l’événement<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8a2 2 0 0 0 2-2h12a2 2 0 0 0 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 0-2 2H6a2 2 0 0 0-2-2v-2a2 2 0 0 0 0-4zM9 12l2 2 4-4"></path></svg></a>
+</aside>
+
 <section style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px" aria-label="Scores">
 <div class="card up d1" style="padding: 24px; display: flex; gap: 22px; align-items: center">
 <div class="ring gold" style="--sz: 132px; --p: {{count.p}}" role="img" aria-label="{{res.perfAria}}"><b>{{count.p}}</b></div>
@@ -555,6 +575,10 @@
 <!-- ========== MES DIAGNOSTICS (ESPACE VISITEUR) ========== -->
 <sc-if value="{{show.espace}}" hint-placeholder-val="{{false}}">
 <div style="max-width: 1200px; margin: 0 auto; padding: 36px 24px 0; display: flex; flex-direction: column; gap: 24px">
+<aside class="inscription" aria-label="Inscription à l’événement">
+<div><b>Vous n’êtes pas encore inscrit ?</b><span>Réservez votre place pour les Journées Portes Ouvertes.</span></div>
+<a class="btn btn-p btn-sm" href="{{luma}}" target="_blank" rel="noopener noreferrer">S’inscrire à l’événement<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8a2 2 0 0 0 2-2h12a2 2 0 0 0 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 0-2 2H6a2 2 0 0 0-2-2v-2a2 2 0 0 0 0-4zM9 12l2 2 4-4"></path></svg></a>
+</aside>
 <div class="up" style="display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap">
 <div><p class="micro">Mes diagnostics · {{userEmail}}</p><h1 style="font-size: clamp(2rem, 3.6vw, 2.8rem); margin-top: 8px; font-family: Poppins, Sora, sans-serif; font-weight: 800">Bonjour {{firstName}}</h1></div>
 <button type="button" class="btn btn-a btn-lg" onClick="{{start}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Nouveau diagnostic</button>
@@ -596,7 +620,7 @@
 <div style="padding: 40px 16px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 10px; border: 2px dashed #E0E0E0; border-radius: 20px">
 <span style="width: 64px; height: 64px; border-radius: 18px; background: #FFD700; border: 1px solid #000000; display: grid; place-items: center"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="width: 28px; height: 28px"><path d="M9 17v-6M13 17V7M17 17v-3M4 20h16"></path></svg></span>
 <h3 style="font-size: 19px">Aucun diagnostic pour l’instant</h3>
-<p class="muted" style="font-size: 14px; max-width: 44ch">Déposez vos documents comptables : votre rapport de 3 pages apparaîtra ici et arrivera par e-mail.</p>
+<p class="muted" style="font-size: 14px; max-width: 44ch">Déposez vos documents comptables : votre rapport de 4 pages apparaîtra ici et arrivera par e-mail.</p>
 <button type="button" class="btn btn-a" onClick="{{start}}">Faire mon diagnostic</button>
 </div>
 </sc-if>
@@ -604,7 +628,7 @@
 
 <section class="card up d2" style="padding: 24px; display: flex; flex-direction: column; gap: 16px" aria-label="Programme">
 <div style="display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap">
-<div><h2 style="font-size: 20px">Programme de l’événement</h2><p class="hint">Siège DC-KNOWING, Cocody Riviera 2 · programme indicatif</p></div>
+<div><h2 style="font-size: 20px">Programme de l’événement</h2><p class="hint">Siège DC-KNOWING, Cocody Riviera 2 · programme indicatif</p><p style="margin-top: 8px"><a class="lien-inscr" href="{{luma}}" target="_blank" rel="noopener noreferrer">S’inscrire à l’événement</a></p></div>
 <div role="group" aria-label="Choisir le jour" style="display: flex; gap: 6px; flex-wrap: wrap"><sc-for list="{{progDays}}" as="d" hint-placeholder-count="3"><button type="button" class="{{d.cls}}" aria-pressed="{{d.pressed}}" onClick="{{d.pick}}">{{d.l}}</button></sc-for></div>
 </div>
 <sc-if value="{{venir}}" hint-placeholder-val="{{false}}"><span class="bdg b-ok" style="align-self: flex-start">Vous venez ce jour-là</span></sc-if>
@@ -729,7 +753,7 @@
 <div class="mh"><span class="micro">Journées Portes Ouvertes · 16–18 déc. 2026</span><button type="button" class="btn btn-g btn-ic btn-sm" onClick="{{closeModal}}" aria-label="Fermer" style="width: 36px"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button></div>
 <div class="mb" style="display: flex; flex-direction: column; gap: 16px">
 <div style="display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap">
-<div><h2 style="font-size: 20px">Programme de l’événement</h2><p class="hint">Siège DC-KNOWING, Cocody Riviera 2 · programme indicatif</p></div>
+<div><h2 style="font-size: 20px">Programme de l’événement</h2><p class="hint">Siège DC-KNOWING, Cocody Riviera 2 · programme indicatif</p><p style="margin-top: 8px"><a class="lien-inscr" href="{{luma}}" target="_blank" rel="noopener noreferrer">S’inscrire à l’événement</a></p></div>
 <div role="group" aria-label="Choisir le jour" style="display: flex; gap: 6px; flex-wrap: wrap"><sc-for list="{{progDays}}" as="d" hint-placeholder-count="3"><button type="button" class="{{d.cls}}" aria-pressed="{{d.pressed}}" onClick="{{d.pick}}">{{d.l}}</button></sc-for></div>
 </div>
 <sc-if value="{{venir}}" hint-placeholder-val="{{false}}"><span class="bdg b-ok" style="align-self: flex-start">Vous venez ce jour-là</span></sc-if>

@@ -364,7 +364,7 @@
       at(7200, { etape: 'CALCUL', progression: 58, message: 'Performance 50/100 (C) · Conformité 75/100 (B)' });
       at(8000, { etape: 'CALCUL', progression: 65, message: 'Plan d’action : 6 actions priorisées' });
       at(8900, { etape: 'INTERPRETATION', progression: 72, message: 'Interprétation rédigée · chaque nombre vérifié' });
-      at(10100, { etape: 'PDF', progression: 82, message: 'PDF généré : 3 pages · polices embarquées' });
+      at(10100, { etape: 'PDF', progression: 82, message: 'PDF généré : 4 pages · polices embarquées' });
       at(11200, { etape: 'PDF', progression: 92, message: 'E-mail en cours d’envoi' });
       at(12400, { etape: 'ENVOYE', progression: 100, message: 'E-mail envoyé · ajouté à Mes diagnostics', niveau: 'ok' });
     }

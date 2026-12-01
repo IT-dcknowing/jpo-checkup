@@ -30,6 +30,7 @@ const PIECE_JOINTE_MAX = 5 * 1024 * 1024;   // 5 Mo
 const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const PIED = "27 22 42 14 43 / 07 67 13 19 93 · portaildck.dc-knowing.com · infos@dc-knowing.com · Cocody Riviera 2, Abidjan";
 const ADRESSE = "Cocody Riviera 2, Abidjan";
+const INSCRIPTION = "https://luma.com/adx35b73"; // inscription à l'événement (Luma)
 
 const admin = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
 
@@ -247,10 +248,11 @@ Deno.serve(async (req) => {
       page([`Bonjour ${esc(nom)},`, `Votre diagnostic est prêt : <b>performance ${esc(p)}</b> et <b>conformité ${esc(c)}</b>.`,
         `En bref : ${esc(verdict)}`,
         `Il est aussi rangé dans ${espace}, avec votre invitation et le programme. Votre conseiller vous attend pour un entretien individuel.`,
-        pj.length ? "Le rapport Word est joint à cet e-mail." : "Téléchargez votre rapport avec le bouton ci-dessous."],
+        pj.length ? "Le rapport Word est joint à cet e-mail." : "Téléchargez votre rapport avec le bouton ci-dessous.",
+        `Vous n'êtes pas encore inscrit ? <a href="${INSCRIPTION}" style="color:#000;font-weight:700">Réservez votre place</a>.`],
         ["Télécharger mon rapport", signe.signedUrl],
         "Lien sécurisé valable 7 jours. Ce diagnostic ne constitue ni un audit, ni une certification des comptes, ni un avis juridique. Vos fichiers bruts sont supprimés sous 24 h."),
-      `Bonjour ${nom},\n\nVotre diagnostic est prêt : performance ${p} et conformité ${c}.\nEn bref : ${verdict}\n\nTélécharger mon rapport (lien sécurisé valable 7 jours) : ${signe.signedUrl}\n\nCe diagnostic ne constitue ni un audit, ni une certification des comptes, ni un avis juridique.\n\n${PIED}\n`,
+      `Bonjour ${nom},\n\nVotre diagnostic est prêt : performance ${p} et conformité ${c}.\nEn bref : ${verdict}\n\nTélécharger mon rapport (lien sécurisé valable 7 jours) : ${signe.signedUrl}\n\nVous n'êtes pas encore inscrit ? Réservez votre place : ${INSCRIPTION}\n\nCe diagnostic ne constitue ni un audit, ni une certification des comptes, ni un avis juridique.\n\n${PIED}\n`,
       pj, true);
 
     await admin.from("rapports").update({ statut: "envoye", envoye_le: new Date().toISOString(), erreur: null }).eq("id", id);
