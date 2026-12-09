@@ -111,7 +111,7 @@ Les 5 lignes doivent être renseignées (« Ne sait pas » est accepté).
 | **Bilan** | « Actif, passif, trésorerie et dettes. » |
 | **Autres documents** | « Plusieurs fichiers possibles : journaux de ventes, d'achats, de paie, grand livre… » (sélection multiple et glisser-déposer) |
 
-Règles : **CSV, XLSX ou PDF** (natif ou numérisé), **20 Mo par fichier**, **10 fichiers au plus** (compteur « n / 10 fichiers »), doublons refusés (même nom et même taille), au moins un fichier. Boutons *Choisir*, *Remplacer*, ✕. Conseil affiché : « Idéal : la balance générale (ou le compte de résultat et le bilan). Journaux de ventes, d'achats ou de paie et grand livre sont aussi acceptés : le diagnostic porte alors sur les parties qu'ils couvrent. » ; « CSV ou XLSX exportés de votre logiciel : lecture la plus rapide. »
+Règles : **CSV, XLSX ou PDF** (le site accepte aussi les PDF numérisés, mais l'OCR n'est pas installé en production : voir § 8, point 8), **20 Mo par fichier**, **10 fichiers au plus** (compteur « n / 10 fichiers »), doublons refusés (même nom et même taille), au moins un fichier. Boutons *Choisir*, *Remplacer*, ✕. Conseil affiché : « Idéal : la balance générale (ou le compte de résultat et le bilan). Journaux de ventes, d'achats ou de paie et grand livre sont aussi acceptés : le diagnostic porte alors sur les parties qu'ils couvrent. » ; « CSV ou XLSX exportés de votre logiciel : lecture la plus rapide. »
 
 #### Étape 6 — Vérifiez et lancez
 Récapitulatif en 5 blocs, chacun avec un bouton **Modifier** : *Entreprise* (raison sociale, secteur, effectif) · *Vous* (nom, e-mail, visite, entretien) · *Fiscalité* (régime, FNE, TVA exonérée) · *Obligations* (les 5 statuts) · *Documents* (liste des fichiers).
@@ -214,7 +214,7 @@ Le serveur **ne fait jamais confiance au navigateur** :
 | Étape (statut) | Ce qui se passe | Progression |
 |---|---|---|
 | **EN_ATTENTE** | Dossier créé, en attente de traitement | 5 % |
-| **LECTURE** | Téléchargement des fichiers, antivirus, lecture CSV / XLSX / PDF (OCR si scanné), pseudonymisation des tiers et anonymisation du déclarant, reconnaissance des tableaux et **totaux exacts calculés par le serveur** | 3 → 24 % |
+| **LECTURE** | Téléchargement des fichiers, antivirus, lecture CSV / XLSX / PDF (texte natif ; l'OCR des scans est prévu dans le code mais absent en production), pseudonymisation des tiers et anonymisation du déclarant, reconnaissance des tableaux et **totaux exacts calculés par le serveur** | 3 → 24 % |
 | **MAPPING_IA** | **Un appel IA** : extraction de 20 postes comptables, puis fusion avec les totaux du serveur et contrôles de cohérence ; fichiers bruts supprimés | 24 → 45 % |
 | **CALCUL** | Indicateurs, score de performance, score de conformité, alertes, résumé | 51 → 58 % |
 | **RAPPORT** | Rédaction du Markdown, mise en page Word, téléversement (`.docx` et `.md`) | 72 → 88 % |
@@ -778,6 +778,7 @@ Ces points viennent de la lecture du code ; aucun n'a été corrigé dans cette 
 | 5 | **Le moteur calcule plus que le rapport n'affiche** : `kpis()`, `plan_action()` (6 actions), `orientation()` et le calendrier fiscal existent dans `moteur_rapport.py` mais ne servent plus à la rédaction Word (ancien PDF). | Risque de confusion en modifiant le moteur : seuls `calc`, `score_performance` et `score_conformite` alimentent le rapport actuel. | `moteur_rapport.py` |
 | 6 | **Maquette `rapport.html` obsolète** : elle décrit l'ancien PDF de 3 pages. | Ne représente pas le rapport livré (Word de 4 pages). | `checkup360-front/checkup360-front/rapport.html`, `README.md` |
 | 7 | **Échéances fiscales écrites en dur** (« 15 janvier 2027 », « 15 février 2027 ») dans le texte du rapport. | À revoir si l'événement ou l'exercice change. | `word/generer_rapport.py` (`page3`) |
+| 8 | **L'OCR des PDF numérisés n'est pas installé en production.** `pytesseract` est commenté dans `backend/requirements.txt` et le binaire Tesseract n'existe pas sur Vercel : un PDF scanné fait échouer la lecture (e-mail d'excuse, rappel d'un conseiller). Le site, lui, accepte les « PDF natifs ou numérisés ». | Un visiteur qui dépose sa DSF scannée n'obtient pas de rapport automatique. À corriger sur le site (texte) ou côté serveur avant le 16 décembre. | `backend/app/readers.py` (`_ocr_pdf`), `backend/requirements.txt` |
 
 ---
 

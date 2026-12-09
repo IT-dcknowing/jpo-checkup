@@ -269,7 +269,7 @@ Ce qu'elle **ne peut pas** faire, par construction :
 
 | Module | Rôle |
 |---|---|
-| `readers.py` | Lit CSV, XLSX, PDF (OCR si scanné) ; plafonne les volumes ; `fit_budget` |
+| `readers.py` | Lit CSV, XLSX, PDF (OCR prévu pour les scans mais non installé en production : `pytesseract` est commenté dans `requirements.txt`) ; plafonne les volumes ; `fit_budget` |
 | `antivirus.py` | Détecte macros, JavaScript, fichiers actifs ; ClamAV facultatif |
 | `anonymize.py` / `pseudonymise.py` | Masque le déclarant et les tiers avant tout envoi |
 | `comprehension.py` | Reconnaît balance, grand livre, ventes, achats, paie ; calcule les totaux exacts par comptes SYSCOHADA ou colonnes HT/TTC |
