@@ -39,7 +39,8 @@ class FakeLLM:
 
 @pytest.fixture
 def settings(tmp_path, monkeypatch):
-    for k in ("OPENROUTER_API_KEY", "ADMIN_PASSWORD", "ADMIN_ACCOUNTS", "SECRET_KEY", "FRONT_DIR", "DOCX_RENDER_URL", "VERCEL",
+    for k in ("OPENROUTER_API_KEY", "ANTHROPIC_API_KEY", "ANTHROPIC_MODELS", "ANTHROPIC_EFFORT", "ANTHROPIC_MAX_TOKENS", "LLM_PROVIDER",
+              "ADMIN_PASSWORD", "ADMIN_ACCOUNTS", "SECRET_KEY", "FRONT_DIR", "DOCX_RENDER_URL", "VERCEL",
               "SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "CRON_SECRET"):
         monkeypatch.delenv(k, raising=False)
     monkeypatch.setenv("DATA_DIR", str(tmp_path / "data"))

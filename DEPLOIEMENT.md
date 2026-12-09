@@ -94,11 +94,21 @@ de test** distinct (§7), avec leurs propres clés.
 
 Obligatoires en production (l'API **refuse de démarrer** sans elles et l'indique dans les journaux Vercel) :
 `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SECRET_KEY` (48+ caractères), `CRON_SECRET`
-(16+ caractères, identique au secret du Cron Vercel), `OPENROUTER_API_KEY`.
+(16+ caractères, identique au secret du Cron Vercel), `ANTHROPIC_API_KEY` (ou `OPENROUTER_API_KEY` si l'on garde OpenRouter).
 
 Recommandées : `EDGE_INTERNAL_SECRET` (identique à Supabase), `ADMIN_ACCOUNTS`, `SENTRY_DSN`.
 
-**IA (notice ARTCI : « sans collecte »)** : `OPENROUTER_DATA_COLLECTION=deny` (valeur par défaut) et des **modèles
+**IA — API Anthropic en direct (Claude Haiku 5.5, effort « medium »)** : `ANTHROPIC_API_KEY` (clé dédiée à ce projet, avec un
+plafond de dépense dans la Console Anthropic). Dès que cette variable est définie, elle est prioritaire sur OpenRouter ;
+aucun modèle gratuit n'est utilisé. Réglages facultatifs : `ANTHROPIC_MODELS` (défaut `claude-haiku-5-5` ; plusieurs
+modèles séparés par des virgules = ordre de repli), `ANTHROPIC_EFFORT` (`low`, `medium` par défaut, `high`, `xhigh`,
+`max`), `ANTHROPIC_MAX_TOKENS` (16000). Le journal Vercel indique, sans aucune donnée du visiteur, les jetons consommés par
+analyse (`claude-haiku-5-5 : N jetons en entrée, M en sortie`).
+*Mise en service* : ajouter `ANTHROPIC_API_KEY` (cible **Production**) dans Vercel **avant** de fusionner sur `main` ; la
+fusion déclenche le déploiement qui la prend en compte. *Retour à OpenRouter* : supprimer la variable (ou définir
+`LLM_PROVIDER=openrouter`) puis redéployer.
+
+**Ancien circuit OpenRouter (notice ARTCI : « sans collecte »)** : `OPENROUTER_DATA_COLLECTION=deny` (valeur par défaut) et des **modèles
 payants** dans `OPENROUTER_MODELS`. En production, l'API refuse tout modèle `:free` (OpenRouter impose la collecte sur
 ces modèles) : l'étape IA est alors sautée et seuls les totaux calculés par le serveur alimentent un rapport partiel.
 Choisir des modèles dont la fiche OpenRouter indique un fournisseur sans conservation des données, et vérifier le DPA.
@@ -133,8 +143,11 @@ pas : restaurer la sauvegarde prise juste avant (§6) si elle doit être défait
 
 > **Choix en vigueur (26/11/2026)** : modèles gratuits et mots de passe conseillers actuels conservés. Les paragraphes
 > ci-dessus décrivant leur refus ne s'appliquent que si `AUTORISER_MODELES_GRATUITS=0` ou `MOTS_DE_PASSE_CLAIR=0`
-> sont définis dans Vercel. La notice du site annonce que les fournisseurs des modèles gratuits peuvent conserver les
-> données : la corriger si l'on passe aux modèles payants.
+> sont définis dans Vercel.
+>
+> **Mise à jour (IA Anthropic)** : avec `ANTHROPIC_API_KEY`, l'IA n'utilise plus les modèles gratuits ; la notice du site
+> (index.html, « IA » et « Sous-traitants ») et les documents de conformité ont été corrigés en conséquence. Si l'on
+> revient à OpenRouter avec des modèles gratuits, la notice doit être de nouveau corrigée.
 
 ## 5. Développement local
 ```bash

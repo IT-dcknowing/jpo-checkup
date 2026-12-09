@@ -1,4 +1,4 @@
-"""Client OpenRouter avec repli automatique entre modèles gratuits."""
+"""Clients IA : API Anthropic en direct (Claude Haiku 5.5) ou OpenRouter, avec repli automatique entre modèles."""
 from __future__ import annotations
 
 import json
@@ -163,3 +163,88 @@ class OpenRouterClient:
                     ]
             log.warning("modèle %s abandonné, repli sur le suivant", model)
         raise LLMError("Tous les modèles ont échoué : " + " | ".join(errors))
+
+
+class AnthropicClient:
+    """API Anthropic en direct (SDK officiel). Modèle : ANTHROPIC_MODELS (défaut claude-haiku-5-5), effort ANTHROPIC_EFFORT.
+
+    Ni « temperature » ni « top_p » : Claude Haiku 5.5 refuse (HTTP 400) toute valeur autre que celle par défaut.
+    La réflexion adaptative est active par défaut sur ce modèle ; seule la profondeur se règle (effort).
+    """
+
+    MAX_RETRIES = 1  # reprise automatique du SDK (réseau, 429, 5xx) : une seule, pour tenir dans le budget de temps
+
+    def __init__(self, settings: Settings, client: Any = None) -> None:
+        self.s = settings
+        self._client = client  # injectable (tests) ; sinon créé au premier appel
+
+    def _sdk(self) -> Any:
+        if self._client is None:
+            import anthropic  # import tardif : le SDK n'est chargé que si ce fournisseur est actif
+
+            self._client = anthropic.Anthropic(api_key=self.s.anthropic_api_key, max_retries=self.MAX_RETRIES)
+        return self._client
+
+    # ------------------------------------------------------------------ un appel API
+    def _call(self, model: str, system: str, messages: list[dict], timeout: float) -> str:
+        import anthropic
+
+        try:
+            resp = self._sdk().with_options(timeout=timeout, max_retries=self.MAX_RETRIES).messages.create(
+                model=model, max_tokens=self.s.anthropic_max_tokens, system=system, messages=messages,
+                output_config={"effort": self.s.anthropic_effort},
+            )
+        except (anthropic.AuthenticationError, anthropic.PermissionDeniedError) as e:
+            raise LLMAuthError(f"clé Anthropic refusée (HTTP {e.status_code})") from e
+        except anthropic.APIStatusError as e:
+            log.warning("%s : HTTP %s (request-id %s)", model, e.status_code, getattr(e, "request_id", None))
+            raise _Transient(f"HTTP {e.status_code} {str(e.message)[:200]}") from e
+        except anthropic.APIConnectionError as e:  # y compris le dépassement de délai
+            raise _Transient(f"réseau ({type(e).__name__})") from e
+        usage = getattr(resp, "usage", None)
+        if usage is not None:  # coût suivi sans aucune donnée du visiteur
+            log.info("%s : %s jetons en entrée, %s en sortie", model, getattr(usage, "input_tokens", "?"), getattr(usage, "output_tokens", "?"))
+        if resp.stop_reason == "refusal":
+            raise _Transient("réponse refusée par le modèle")
+        text = "".join(b.text for b in resp.content if getattr(b, "type", "") == "text").strip()
+        if not text:
+            raise _Transient(f"réponse vide ({resp.stop_reason})")  # souvent : max_tokens épuisé par le raisonnement
+        return text
+
+    # ------------------------------------------------------------------ chaîne de repli
+    def complete_validated(self, system: str, user: str, validate: Callable[[dict], T]) -> tuple[T, str]:
+        if not self.s.anthropic_api_key:
+            raise LLMAuthError("ANTHROPIC_API_KEY n'est pas renseignée (variable Vercel ou fichier backend/.env)")
+        errors: list[str] = []
+        debut = time.monotonic()
+        for model in self.s.anthropic_models:
+            messages = [{"role": "user", "content": user}]
+            for _essai in range(2):  # essai initial + une relance avec le message d'erreur (spec §4.3)
+                timeout = self.s.llm_timeout
+                if self.s.llm_budget:  # budget total de l'étape IA : la fonction Vercel s'arrête à 300 s
+                    reste = self.s.llm_budget - (time.monotonic() - debut)
+                    if reste < 10:
+                        errors.append("budget de temps de l'analyse dépassé")
+                        raise LLMError("Tous les modèles ont échoué : " + " | ".join(errors))
+                    timeout = min(timeout, reste / (self.MAX_RETRIES + 1))
+                try:
+                    text = self._call(model, system, messages, timeout)
+                except _Transient as e:
+                    errors.append(f"{model}: {e}")
+                    break
+                try:
+                    return validate(parse_json_text(text)), model
+                except (ValueError, ValidationError) as e:
+                    detail = str(e)[:600]
+                    errors.append(f"{model}: JSON invalide ({detail[:120]})")
+                    messages = messages + [
+                        {"role": "assistant", "content": text[:4000]},
+                        {"role": "user", "content": f"Ta réponse est invalide : {detail}\nRéponds de nouveau uniquement par le JSON corrigé."},
+                    ]
+            log.warning("modèle %s abandonné, repli sur le suivant", model)
+        raise LLMError("Tous les modèles ont échoué : " + " | ".join(errors))
+
+
+def make_llm_client(settings: Settings) -> LLMClient:
+    """Fournisseur IA actif : API Anthropic dès que ANTHROPIC_API_KEY est renseignée, sinon OpenRouter."""
+    return AnthropicClient(settings) if settings.llm_provider == "anthropic" else OpenRouterClient(settings)
