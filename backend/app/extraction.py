@@ -1,12 +1,15 @@
 """Étape C–D : appel IA n°1 (mapping sémantique → JSON), validation et contrôles de cohérence."""
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from datetime import date
 
 from .llm import LLMClient, LLMError
 from .readers import fit_budget
 from .schemas import ACTIF_FIELDS, CR_FIELDS, ND, PASSIF_FIELDS, DepotForm, IAOutput
+
+log = logging.getLogger("jpo.extraction")
 
 CONF_MIN = 0.60            # sous ce seuil un champ est traité comme NON_DISPONIBLE (même seuil que le moteur)
 CONF_GLOBAL_PARTIEL = 0.50
@@ -179,9 +182,11 @@ def extract(llm: LLMClient, form: DepotForm, text: str, max_chars: int = 60_000,
         contexte = contexte.replace("TEXTE_BRUT_DU_DOCUMENT:\n", f"{synthese}\n\nTEXTE_BRUT_DU_DOCUMENT:\n", 1)
     try:
         out, modele = llm.complete_validated(SYSTEM_PROMPT, contexte, IAOutput.model_validate)
-    except LLMError:
+    except LLMError as e:
         if not (comp and comp.faits):
             raise
+        # rapport partiel (totaux calculés seulement) : sans cette ligne, rien n'indiquait que l'IA avait échoué
+        log.warning("IA indisponible, rapport établi à partir des totaux calculés : %s", e)
         out, modele = IAOutput.model_validate({"compte_resultat": {}, "bilan": {}}), "calcul direct (IA indisponible)"
     if comp and comp.faits:
         ia = out.model_dump()

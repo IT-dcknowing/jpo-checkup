@@ -197,7 +197,7 @@ class AnthropicClient:
         except (anthropic.AuthenticationError, anthropic.PermissionDeniedError) as e:
             raise LLMAuthError(f"clé Anthropic refusée (HTTP {e.status_code})") from e
         except anthropic.APIStatusError as e:
-            log.warning("%s : HTTP %s (request-id %s)", model, e.status_code, getattr(e, "request_id", None))
+            log.warning("%s : HTTP %s (request-id %s) : %s", model, e.status_code, getattr(e, "request_id", None), str(e.message)[:300])
             raise _Transient(f"HTTP {e.status_code} {str(e.message)[:200]}") from e
         except anthropic.APIConnectionError as e:  # y compris le dépassement de délai
             raise _Transient(f"réseau ({type(e).__name__})") from e

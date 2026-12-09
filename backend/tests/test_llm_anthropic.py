@@ -218,3 +218,12 @@ def test_budget_de_temps_epuise(settings, monkeypatch):
 def test_cle_absente_message_explicite(settings):
     with pytest.raises(LLMAuthError, match="ANTHROPIC_API_KEY"):
         AnthropicClient(settings).complete_validated("s", "u", IAOutput.model_validate)
+
+
+def test_message_d_erreur_de_l_api_dans_le_journal(settings, caplog):
+    """Un 400 doit être diagnostiquable (crédit épuisé, paramètre refusé…) sans jamais journaliser les données du visiteur."""
+    with pytest.raises(LLMError):
+        client_simule(settings, lambda r: erreur(400, "invalid_request_error", "Your credit balance is too low")).complete_validated(
+            "s", "SECRET-DU-VISITEUR", IAOutput.model_validate)
+    ligne = next(r.getMessage() for r in caplog.records if "HTTP 400" in r.getMessage())
+    assert "credit balance is too low" in ligne and "SECRET-DU-VISITEUR" not in caplog.text

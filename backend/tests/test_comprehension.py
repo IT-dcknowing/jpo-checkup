@@ -70,7 +70,7 @@ def test_journaux_seuls_donnent_un_rapport_partiel(settings):
         assert "bénéfice faible" not in texte  # pas de conclusion sur un résultat inconnu
 
 
-def test_ia_indisponible_mais_totaux_calcules(settings):
+def test_ia_indisponible_mais_totaux_calcules(settings, caplog):
     sb = FakeSupabase()
     with TestClient(create_app(settings, llm=FakeLLM(error=LLMError("tous les modèles ont échoué")), sb=sb)) as c:
         c.sb = sb
@@ -78,6 +78,9 @@ def test_ia_indisponible_mais_totaux_calcules(settings):
         v = traiter(c, tok, _deposer_journaux(c, tok))
         assert v["statut"] == "ENVOYE" and v["rapport_disponible"]
         assert sb.tables["rapports"][0]["modele_ia"].startswith("calcul direct")
+    # le repli sur les totaux calculés ne doit jamais être silencieux : la cause de l'échec est dans le journal
+    assert any(r.levelname == "WARNING" and "IA indisponible" in r.getMessage() and "tous les modèles ont échoué" in r.getMessage()
+               for r in caplog.records)
 
 
 def test_prompt_ia_recoit_la_synthese_anonymisee(settings):
