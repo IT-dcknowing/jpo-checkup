@@ -28,6 +28,11 @@ DEFAULT_MODELS = [
     "particle-ai/particle-1:free",
 ]
 
+# IA directe (API Anthropic) : Claude Haiku 5.5, effort « medium » (niveaux acceptés : low, medium, high, xhigh, max).
+DEFAULT_ANTHROPIC_MODELS = ["claude-haiku-5-5"]
+DEFAULT_ANTHROPIC_EFFORT = "medium"
+ANTHROPIC_EFFORTS = ("low", "medium", "high", "xhigh", "max")
+
 _SOFFICE_WINDOWS = [
     r"C:\Program Files\LibreOffice\program\soffice.exe",
     r"C:\Program Files (x86)\LibreOffice\program\soffice.exe",
@@ -123,6 +128,17 @@ class Settings:
         self.llm_data_collection = e("OPENROUTER_DATA_COLLECTION", "allow" if gratuit else "deny").strip().lower()
         self.context_max_chars = _int("CONTEXT_MAX_CHARS", 60_000)
 
+        # IA directe (API Anthropic) : prioritaire dès que ANTHROPIC_API_KEY est renseignée (LLM_PROVIDER=openrouter pour
+        # forcer l'ancien circuit). Sans clé Anthropic, rien ne change : OpenRouter reste utilisé.
+        self.anthropic_api_key = e("ANTHROPIC_API_KEY", "").strip()
+        self.anthropic_models = _csv("ANTHROPIC_MODELS", DEFAULT_ANTHROPIC_MODELS)  # ordre de repli
+        effort = e("ANTHROPIC_EFFORT", DEFAULT_ANTHROPIC_EFFORT).strip().lower()
+        self.anthropic_effort = effort if effort in ANTHROPIC_EFFORTS else DEFAULT_ANTHROPIC_EFFORT
+        # Réponse + raisonnement du modèle : large marge, seuls les jetons réellement produits sont facturés
+        self.anthropic_max_tokens = _int("ANTHROPIC_MAX_TOKENS", 16000)
+        provider = e("LLM_PROVIDER", "").strip().lower()
+        self.llm_provider = provider if provider in ("anthropic", "openrouter") else ("anthropic" if self.anthropic_api_key else "openrouter")
+
         # Dépôts
         self.max_upload_bytes = _int("MAX_UPLOAD_MB", 20) * 1024 * 1024
         self.max_files = _int("MAX_FILES", 10)
@@ -209,8 +225,19 @@ class Settings:
         self.lo_profile_dir = Path(e("LO_PROFILE_DIR") or self.data_dir / "lo_profiles").resolve()
         self.lo_warmup = e("LO_WARMUP", "1") == "1"
 
+    @property
+    def ia_modeles(self) -> list[str]:
+        """Modèles du fournisseur IA actif (ordre de repli)."""
+        return self.anthropic_models if self.llm_provider == "anthropic" else self.llm_models
+
+    @property
+    def ia_cle_presente(self) -> bool:
+        return bool(self.anthropic_api_key if self.llm_provider == "anthropic" else self.openrouter_api_key)
+
     def problemes_ia(self) -> list[str]:
         """Réglages IA qui permettent la conservation des données par le fournisseur (signalés par /api/health)."""
+        if self.llm_provider == "anthropic":
+            return []  # API payante en direct : ni modèles gratuits ni « data_collection » d'OpenRouter
         out = []
         if self.llm_data_collection != "deny":
             out.append("OPENROUTER_DATA_COLLECTION doit valoir « deny »")
@@ -232,8 +259,8 @@ class Settings:
             out.append("CRON_SECRET absent ou trop court (16 caractères minimum) : la purge quotidienne serait refusée")
         if not (self.supabase_url and self.supabase_service_key):
             out.append("SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY absentes")
-        if not self.openrouter_api_key:
-            out.append("OPENROUTER_API_KEY absente")
+        if not self.ia_cle_presente:
+            out.append("ANTHROPIC_API_KEY absente" if self.llm_provider == "anthropic" else "OPENROUTER_API_KEY absente")
         return out
 
     def ensure_dirs(self) -> None:

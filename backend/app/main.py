@@ -24,7 +24,7 @@ from pydantic import ValidationError
 from . import evenement, ics
 from .config import Settings, get_settings
 from .db import TERMINAUX, Database, DocumentsIndisponibles, QuotaDepasse, now_iso
-from .llm import LLMClient, OpenRouterClient
+from .llm import LLMClient, make_llm_client
 from .pipeline import FRONT_ETAPE, TYPES_FICHIERS, Pipeline
 from .readers import ALLOWED_EXT
 from .schemas import SECTEURS, DepotForm
@@ -143,7 +143,7 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
         sb = Supabase(s.supabase_url or "http://supabase.invalid", s.supabase_service_key, s.supabase_anon_key,
                       internal_secret=s.internal_secret)
     db = Database(sb)
-    pipeline = Pipeline(s, db, sb, llm or OpenRouterClient(s))
+    pipeline = Pipeline(s, db, sb, llm or make_llm_client(s))
     login_limiter = RateLimiter(10, 900)  # repli si la base ne répond pas
 
     docs = (None, None) if s.production else ("/api/docs", "/api/openapi.json")
@@ -273,7 +273,7 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
     def meta():
         return {"secteurs": SECTEURS, "jours": s.event_days, "formats": sorted(e.lstrip(".") for e in ALLOWED_EXT),
                 "taille_max_mo": s.max_upload_bytes // (1024 * 1024), "fichiers_max": s.max_files,
-                "diagnostic": {"modeles": s.llm_models, "cle_ia": bool(s.openrouter_api_key), "supabase": bool(s.supabase_service_key),
+                "diagnostic": {"modeles": s.ia_modeles, "cle_ia": s.ia_cle_presente, "supabase": bool(s.supabase_service_key),
                                "word": bool(s.docx_render_url or s.node_path)}}
 
     # ------------------------------------------------------------------ dépôt et traitement
