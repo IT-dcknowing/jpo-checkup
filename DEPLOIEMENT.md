@@ -29,6 +29,19 @@ déployer le nouveau front en même temps.
 le déploiement), puis redéployer l'Edge Function (rappels et invitation). Rappels : tâche Vercel `/api/cron/rappels`
 (17 h, la veille de chaque jour). Capacité par créneau = nombre d'experts : `ENTRETIEN_CAPACITE` (défaut 3).
 
+**Mise à jour du 9 décembre 2026 (formulaire 360, dossiers à compléter, satisfaction, rapport de 6 pages) :** trois migrations,
+à appliquer **dans cet ordre et avant** le déploiement du nouveau code (l'API lit les nouvelles colonnes et la table
+`satisfaction`), après une sauvegarde (§6) :
+1. `20261209120000_completion_saisie_satisfaction.sql` : colonnes de complétion et de saisie, nouveaux statuts `a_completer` et `valide`,
+   table `satisfaction` et sa vue de synthèse (lecture réservée au serveur) ;
+2. `20261209120100_statuts_completion_traitement.sql` : le worker ne reprend jamais un dossier à compléter ou validé ;
+3. `20261210120000_rapport_invisible_avant_envoi.sql` : les visiteurs ne lisent plus les colonnes du rapport (données, scores, journal,
+   chemins) ni le Word avant l'envoi ; sans elle, un dossier « à valider » reste lisible par accès direct à Supabase.
+L'API est compatible avec le front précédent (champs facultatifs), mais l'ancien front ne propose pas l'écran « Compléter le dossier » :
+déployer front et API ensemble. Dépendance ajoutée : `python-multipart` (envoi de documents par un conseiller). Redéployer
+l'Edge Function `envoyer-rapport` si elle est modifiée. Depuis le 9 décembre, l'envoi de documents par un conseiller est limité à
+4,5 Mo par requête (plafond Vercel) : les envoyer un par un.
+
 Tests des migrations et de l'isolation (Postgres local ou CI) : `supabase/tests/run.sh`.
 
 ## 2. Supabase Auth — réglages du tableau de bord
@@ -98,12 +111,12 @@ Obligatoires en production (l'API **refuse de démarrer** sans elles et l'indiqu
 
 Recommandées : `EDGE_INTERNAL_SECRET` (identique à Supabase), `ADMIN_ACCOUNTS`, `SENTRY_DSN`.
 
-**IA — API Anthropic en direct (Claude Haiku 5.5, effort « medium »)** : `ANTHROPIC_API_KEY` (clé dédiée à ce projet, avec un
+**IA — API Anthropic en direct (Claude Sonnet 5.5, effort « medium »)** : `ANTHROPIC_API_KEY` (clé dédiée à ce projet, avec un
 plafond de dépense dans la Console Anthropic). Dès que cette variable est définie, elle est prioritaire sur OpenRouter ;
-aucun modèle gratuit n'est utilisé. Réglages facultatifs : `ANTHROPIC_MODELS` (défaut `claude-haiku-5-5` ; plusieurs
-modèles séparés par des virgules = ordre de repli), `ANTHROPIC_EFFORT` (`low`, `medium` par défaut, `high`, `xhigh`,
+aucun modèle gratuit n'est utilisé. Réglages facultatifs : `ANTHROPIC_MODELS` (défaut `claude-sonnet-5-5` ; plusieurs
+modèles séparés par des virgules = ordre de repli, p. ex. `claude-sonnet-5-5,claude-haiku-5-5`), `ANTHROPIC_EFFORT` (`low`, `medium` par défaut, `high`, `xhigh`,
 `max`), `ANTHROPIC_MAX_TOKENS` (16000). Le journal Vercel indique, sans aucune donnée du visiteur, les jetons consommés par
-analyse (`claude-haiku-5-5 : N jetons en entrée, M en sortie`).
+analyse (`claude-sonnet-5-5 : N jetons en entrée, M en sortie`).
 *Mise en service* : ajouter `ANTHROPIC_API_KEY` (cible **Production**) dans Vercel **avant** de fusionner sur `main` ; la
 fusion déclenche le déploiement qui la prend en compte. *Retour à OpenRouter* : supprimer la variable (ou définir
 `LLM_PROVIDER=openrouter`) puis redéployer.
