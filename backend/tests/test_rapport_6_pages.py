@@ -244,7 +244,7 @@ def test_page_2_ruban_mesures_et_valeur_en_francs(settings):
     d["ia"]["compte_resultat"]["charges_personnel"]["valeur"] = 36_000_000  # marge plus faible : le levier « 2 points » apparaît
     p2 = pages(rediger(settings, d)[0])[1]
     assert "```graphique repartition" in p2 and "Bénéfice |" in p2 and "#FFD700" in p2
-    assert "Évolution des ventes" in p2 and "Repère" in p2 and "Ce que ces mesures valent en francs" in p2 and "```chiffres" in p2
+    assert "Évolution des ventes" in p2 and "repère du cabinet" in p2 and "```jauges" in p2 and "Ce que ces mesures valent en francs" in p2 and "```chiffres" in p2
     assert "2 points de marge" in p2
 
 
@@ -274,7 +274,7 @@ def test_page_3_economie_du_centre_de_gestion_pour_un_non_adherent(settings):
 
 def test_page_4_bancabilite_et_pieces_a_reunir(settings):
     p4 = pages(rediger(settings, donnees())[0])[3]
-    assert "Crédit en cours : oui" in p4 and "Avance sur factures clients" in p4 and "4 ratios BCEAO sur 4 respectés" in p4
+    assert "Crédit en cours : **oui**" in p4 and "Avance sur factures clients" in p4 and "4 ratios BCEAO sur 4 respectés" in p4
     assert "□ Attestation de régularité fiscale" in p4 and "□ Liste des factures clients en attente" in p4
     assert p4.count("{vert} Atteint") >= 4
 

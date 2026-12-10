@@ -3,6 +3,7 @@
   "private": true,
   "dependencies": {
     "docx": "9.8.1",
+    "jszip": "3.10.2",
     "@resvg/resvg-js": "2.6.2"
   }
 }

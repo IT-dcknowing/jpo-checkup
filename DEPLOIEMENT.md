@@ -242,7 +242,7 @@ puis `CLAMAV_HOST`, `CLAMAV_PORT` et, pour bloquer si l'antivirus ne répond pas
 - **Traitement synchrone** : un traitement s'exécute dans une fonction de 300 s au plus (budget IA 170 s, rendu Word
   60 s) ; les coupures sont reprises automatiquement (§9.1). Plusieurs dizaines de traitements simultanés restent
   bornés par les quotas du fournisseur d'IA.
-- **Contrôle « 4 pages »** : impossible sans LibreOffice (absent de Vercel) ; le gabarit tient en 4 pages sur les cas types.
+- **Contrôle « 6 pages »** : impossible sans LibreOffice (absent de Vercel) ; le gabarit tient en 6 pages sur les cas types.
 - **PDF** : les tiers sont pseudonymisés au mieux (tableaux détectés, civilités, étiquettes « Client : »…, paie réduite
   aux totaux) ; un nom isolé au fil du texte peut subsister (la notice recommande CSV ou XLSX).
 - **Conformité** : registre, AIPD et liste des sous-traitants dans `docs/conformite/` (à valider par un juriste).

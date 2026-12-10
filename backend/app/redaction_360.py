@@ -15,6 +15,7 @@ from . import analyse_ratios, budget_obligations, conformite_360, planning_oblig
 
 MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"]
 CONTACT = "27 22 42 14 43 · 07 67 13 19 93 · portaildck.dc-knowing.com"
+MESURE_PAR = "[Collaborateur]"  # à remplacer dans le Word par le nom du conseiller : le dossier de données ne le contient pas
 MENTION_DONNEES = {"saisie": "Établi sur vos déclarations, sans examen de documents.",
                    "mixte": "Établi sur vos documents, complétés par des chiffres que vous avez déclarés."}
 MERCI_AVIS = "Merci d'avoir donné votre avis sur notre relation : il nourrit notre travail pour 2027."
@@ -79,6 +80,11 @@ def liste(noms: list[str]) -> str:
 def mot_zone(zone: str) -> str:
     couleur, mot = ZONES[zone]
     return f"{{{couleur}}} {mot}"
+
+
+def majuscule(s: str) -> str:
+    """Première lettre en capitale, le reste inchangé (les sigles CMU, FNE restent des sigles)."""
+    return s[:1].upper() + s[1:]
 
 
 def minuscule(s: str) -> str:
@@ -284,36 +290,88 @@ def avis(c: dict) -> str:
 def page1(c: dict) -> list[str]:
     e, k, perf, conf, fin = c["e"], c["k"], c["perf"], c["conf"], c["finance"]
     salaries = f"{c['effectif']} salarié{'s' if c['effectif'] > 1 else ''}"
-    out = ["# Prise de mesures de votre entreprise", "",
-           "| Établi pour | Activité | Effectif · régime | Exercice mesuré | Remis le |", "|---|---|---|---|---|",
-           f"| {nette(e['nom_affiche'])} | {nette(e.get('secteur', ''))} | {salaries} · {REGIMES.get(c['regime'], 'régime non précisé')} | {k['_annee']} | {date_fr(e['jour_evenement'])} |", ""]
+    out = ["<!-- surtitre: Check-up 360 · Dossier sur mesure -->", "# Prise de mesures, de votre entreprise", "",
+           "<!-- table: fiche -->",
+           "| Établi pour | Activité | Effectif · régime | Exercice mesuré | Mesuré par | Remis le |", "|---|---|---|---|---|---|",
+           f"| {nette(e['nom_affiche']).split(' — ')[0]} | {nette(e.get('secteur', ''))} | {salaries} · {REGIMES.get(c['regime'], 'régime non précisé')} | {k['_annee']} "
+           f"| {MESURE_PAR} | {date_fr(e['jour_evenement'])} |", ""]
     if c["mode"] in MENTION_DONNEES:
         out += ["<!-- mention -->", MENTION_DONNEES[c["mode"]], ""]
-    out += ["```scores", f"Performance | {perf['score']} | {perf['grade']} | {phrase_performance(c)}",
-            f"Conformité | {conf['score']} | {conf['grade']} | {phrase_conformite(c)}",
-            f"Bancabilité | {fin['titre']} | {fin['qualif']} | {phrase_bancabilite(c)}", "```", "",
-            "> [!AVIS] L'éclairage de l'expert", f"> {avis(c)}", "",
-            "## Vous repartez avec", "",
+    ratios = f"{fin['signature']}/4" if c["R"] else ""  # sans score chiffré : les ratios BCEAO respectés placent le curseur
+    out += ["```scores", f"Performance | {perf['score']} | {perf['grade']} | {phrase_performance(c)} | ce que l'activité rapporte",
+            f"Conformité | {conf['score']} | {conf['grade']} | {phrase_conformite(c)} | vos obligations légales",
+            f"Bancabilité | {fin['titre']} | {fin['qualif']} | {phrase_bancabilite(c)} | l'accès au financement | {ratios}", "```", "",
+            "> [!AVIS] L'éclairage de l'expert", f"> {avis(c)}", "> signature: l'expert-comptable"]
+    if c["R"]:
+        out.append(f"> tampon: {fin['titre']} | {fin['qualif']}")
+    out += ["", "## Vous repartez avec", "",
             "- **Ce dossier** : vos trois mesures, expliquées.",
             "- **Vos honoraires 2027** : justifiés, ligne par ligne.",
             "- **Votre planning 2027** : les échéances et le minimum à payer.", ""]
-    if c["compact"] < 2:
-        out += ["## Comment lire ce rapport", "",
-                "Chaque note va de **A** (très bien) à **D** (situation critique). **Vert** : ce qui va bien. **Orange** : à surveiller. **Rouge** : à corriger. "
+    if c["compact"] < 1:
+        out += ["<!-- mention -->",
+                "**Comment lire ce rapport.** Chaque note va de **A** (très bien) à **D** (situation critique). **Vert** : ce qui va bien. **Orange** : à surveiller. **Rouge** : à corriger. "
                 "Les pages 2 à 4 expliquent vos trois mesures, la page 5 ce que nous vous proposons, la page 6 le détail de chaque ratio.", ""]
-    return out + [f"**{CONTACT}**", ""]
+    return out + [f"<!-- pied: {CONTACT} -->", ""]
 
 
 # ------------------------------------------------------------------ page 2
+COULEURS_RUBAN = ("#000000", "#525252", "#8C8C8C", "#C9C9C9", "#E6E6E6")  # du poste le plus lourd au plus léger ; le bénéfice est en or
+# Échelle de chaque jauge de la page 2 (minimum, maximum de la barre, dans l'unité du ratio) ; la trésorerie nette se lit en part du CA autour de zéro.
+ECHELLES = {"evolution_ca": (0, 20), "marge_commerciale": (0, 100), "taux_ebe": (0, 20), "marge_nette": (0, 10), "delai_clients": (0, 120),
+            "delai_fournisseurs": (0, 120), "endettement": (0, 100)}
+TRESORERIE_PART_CA = 0.075  # la barre de la trésorerie nette va de −7,5 % à +7,5 % du chiffre d'affaires
+LIBELLES_JAUGES = {"evolution_ca": "Évolution des ventes", "marge_commerciale": "Marge sur achats", "taux_ebe": "Excédent brut d'exploitation",
+                   "marge_nette": "Bénéfice net", "delai_clients": "Délai de paiement des clients", "delai_fournisseurs": "Délai de paiement des fournisseurs",
+                   "tresorerie_nette": "Trésorerie nette", "endettement": "Dettes bancaires / fonds propres"}
+
+
+def position(x, mini: float, maxi: float) -> str:
+    """Position (0 à 100) d'une valeur sur la barre d'une jauge ; vide si la valeur manque."""
+    return "" if x is None else str(round(min(max((x - mini) / (maxi - mini) * 100, 0), 100)))
+
+
+def positions_jauge(i: str, valeur, bon, ca) -> tuple[str, str]:
+    """(position de la valeur, position du repère du cabinet) sur la barre de la mesure `i`."""
+    if i == "tresorerie_nette":
+        demi = TRESORERIE_PART_CA * ca if ca else None
+        return (position(valeur, -demi, demi) if demi and valeur is not None else ""), "50"
+    mini, maxi = ECHELLES[i]
+    return position(valeur, mini, maxi), position(bon, mini, maxi)
+
+
+def repere_mot(ref: dict) -> str:
+    """Le repère du cabinet en mots, sous la jauge : « repère 60 jours au plus »."""
+    r = repere(ref)
+    if r == "> 0":
+        return "repère au-dessus de zéro"
+    signe, valeur = r.split(" ", 1)
+    precision = "" if signe == "≥" and ref["unite"] == "%" else " au moins" if signe == "≥" else " au plus"
+    return f"repère {valeur}{precision}"
+
+
+def jauges(c: dict) -> list[str]:
+    """Bloc des huit jauges : « libellé | valeur | position de la valeur | position du repère | détail » (positions de 0 à 100)."""
+    k, R, lignes = c["k"], c["R"], ["```jauges"]
+    for i in MESURES_PAGE2:
+        ref, r = referentiel()[i], R.get(i)
+        valeur = r["valeur"] if r and not r.get("special") else None
+        pos_valeur, pos_repere = positions_jauge(i, valeur, ref["seuils"]["bon"], k["ca"])
+        det = nette(detail_mesure(i, k, c))
+        lignes.append(f"{LIBELLES_JAUGES[i]} | {valeur_ratio(r, ref['unite'])} | {pos_valeur} | {pos_repere} | {det + ' · ' if det else ''}{repere_mot(ref)}")
+    return lignes + ["```", ""]
+
+
 def ruban(k: dict) -> tuple[list[str], str] | None:
     """Les 100 F de ventes : où va l'argent ? None si un poste manque (le bénéfice ne se déduit pas)."""
     ca = k["ca"]
     if not ca or any(k[x] is None for x in ("achats", "perso", "autres", "dot", "chf", "prf", "imp", "rn")) or k["rn"] < 0:
         return None
-    morceaux = [("Achats de marchandises", k["achats"], "#525252"), ("Salaires", k["perso"], "#A3A3A3"), ("Autres charges", k["autres"], "#D4D4D4"),
-                ("Amortissements et intérêts", k["dot"] + k["chf"] - k["prf"], "#E5E5E5"), ("Impôt", k["imp"], "#EFEFEF")]
-    lignes = ["```graphique repartition"] + [f"{n} | {round(x / ca * 100, 1)} | {col}" for n, x, col in morceaux if x > 0]
-    lignes += [f"Bénéfice | {round(k['rn'] / ca * 100, 1)} | #FFD700", "```", ""]
+    morceaux = [("Achats de marchandises", k["achats"]), ("Salaires", k["perso"]), ("Autres charges", k["autres"]),
+                ("Amortissements et intérêts", k["dot"] + k["chf"] - k["prf"]), ("Impôt", k["imp"])]
+    visibles = [(n, x) for n, x in morceaux if x > 0]
+    lignes = [f"{n} | {round(x / ca * 100, 1)} | {col}" for (n, x), col in zip(visibles, COULEURS_RUBAN)]
+    lignes.append(f"Bénéfice | {round(k['rn'] / ca * 100, 1)} | #FFD700")
     return lignes, max(morceaux[:3], key=lambda t: t[1])[0].lower()
 
 
@@ -348,22 +406,13 @@ def page2(c: dict) -> list[str]:
     if rub:
         lignes, plus = rub
         r = k["rn_pct"]
-        out += ["## Le ruban de 100 F : sur 100 F vendus, où va l'argent ?", ""] + lignes
         conseil = ("Deux points gagnés sur les prix d'achat ou de vente doubleraient presque votre bénéfice." if 0 < r <= 2 else
                    "Deux points gagnés sur les prix d'achat ou de vente amélioreraient nettement votre bénéfice." if r < 5 else
                    "Mettez une partie du bénéfice en réserve pour financer votre croissance.")
-        out += [("La barre jaune, presque invisible, est votre bénéfice. " if r < 3 else "La barre jaune est votre bénéfice. ") + f"Le poste qui pèse : {plus}. {conseil}", ""]
-    out += ["## Les mesures prises · repère du cabinet", ""]
-    if R:
-        out += ["<!-- table: largeurs: 43,17,15,25 -->", "| Mesure | Votre valeur | Repère | Situation |", "|---|---|---|---|"]
-        for i in MESURES_PAGE2:
-            ref, r = referentiel()[i], R.get(i)
-            det = detail_mesure(i, k, c)
-            out.append(f"| **{nette(ref['libelle'])}**{' · ' + nette(det) if det else ''} | {valeur_ratio(r, ref['unite'])} "
-                       f"| {repere(ref)} | {mot_zone(r['zone'] if r else 'non_evalue')} |")
-        out.append("")
-    else:
-        out += ["Les mesures détaillées n'ont pas pu être calculées : nous les reprendrons avec vous lors de l'entretien.", ""]
+        note = ("La barre jaune, presque invisible, est votre bénéfice. " if r < 3 else "La barre jaune est votre bénéfice. ") + f"Le poste qui pèse : {plus}. {conseil}"
+        out += ["```graphique repartition", "titre: Le ruban de 100 F : sur 100 F vendus, où va l'argent ?", f"note: {note}", *lignes, "```", ""]
+    out += ["### Les mesures prises · repère du cabinet en or", ""]
+    out += jauges(c) if R else ["Les mesures détaillées n'ont pas pu être calculées : nous les reprendrons avec vous lors de l'entretien.", ""]
     valeurs = []
     coef = 1 if c["f"].get("tva_exoneree") else 1 + c["M"].TVA
     if k["dc"] is not None and k["dc"] > 60 and k["ca"]:
@@ -371,8 +420,9 @@ def page2(c: dict) -> list[str]:
     if k["ca"] and (k["rn_pct"] is None or k["rn_pct"] < 5):
         valeurs.append(f"+{francs(0.02 * k['ca'])} | de résultat chaque année en gagnant 2 points de marge sur vos ventes.")
     if valeurs:
-        out += ["## Ce que ces mesures valent en francs", "", "```chiffres", *valeurs, "```", ""]
-    return out
+        out += ["### Ce que ces mesures valent en francs", "", "```chiffres", *valeurs, "```", ""]
+    note_pied = "Calculs selon le SYSCOHADA révisé" + (", sur vos seuls documents" if c["mode"] == "fichiers" else "")
+    return out + [f"<!-- pied: {note_pied} -->", ""]
 
 
 # ------------------------------------------------------------------ page 3
@@ -404,7 +454,7 @@ def lignes_conformite(c: dict) -> list[str]:
     if socle_rouges:
         rows.append(f"| {liste(socle_rouges)} | {{rouge}} À régulariser |")
     rows = ([f"| {liste(socle)} | {{vert}} À jour |"] if socle else []) + rows + ([f"| {liste(autres)} | {{vert}} En règle |"] if autres else [])
-    return ["<!-- table: petit ; largeurs: 38,62 -->", "| Obligation | Situation |", "|---|---|"] + rows + [""]
+    return ["<!-- table: grille -->", "| Obligation | Situation |", "|---|---|"] + rows + [""]
 
 
 def page3(c: dict) -> list[str]:
@@ -413,13 +463,14 @@ def page3(c: dict) -> list[str]:
            "<!-- mention -->", b["mention"], ""]
     out += lignes_conformite(c)
     nc, av = conf["non_conformes"], conf["a_verifier"]
-    phrases = ([f"{liste([x['nom'] for x in nc[:3]]).capitalize()} à régler vite : votre dossier bancaire n'en sera que plus solide."] if nc else []) \
+    phrases = ([f"{majuscule(liste([x['nom'] for x in nc[:3]]))} à régler vite : votre dossier bancaire n'en sera que plus solide."] if nc else []) \
         + ([f"{len(av)} point{'s' if len(av) > 1 else ''} à vérifier avec vous lors de l'entretien."] if av else [])
     if phrases:
         out += [" ".join(phrases), ""]
     out += ["## Votre planning 2027 · les prochaines échéances", ""]
     if c["planning"]:
-        out += ["<!-- table: petit ; largeurs: 10,10,41,18,21 -->", "| Date légale | Notre date | Obligation | Administration | Minimum estimé |", "|---|---|---|---|---|"]
+        out += ["<!-- table: petit ; largeurs: 10,10,42,18,20 ; mono: 1,2,5 ; gras: 2 ; droite: 5 -->",
+                "| Date légale | Notre date | Obligation | Administration | Minimum estimé |", "|---|---|---|---|---|"]
         for p in c["planning"]:
             out.append(f"| {planning_obligations.libelle_date(p['legale'])} | {planning_obligations.libelle_date(p['cabinet'])} | "
                        f"{nette(p['obligation'])}{' (chaque mois)' if p['mensuelle'] else ''}{' *' if p['a_confirmer'] else ''} | {nette(p['administration'])} | {p['montant_texte']} |")
@@ -427,18 +478,19 @@ def page3(c: dict) -> list[str]:
                 + (" * Date à confirmer : validation en cours par notre équipe sociale et juridique." if any(p["a_confirmer"] for p in c["planning"]) else ""), ""]
     else:
         out += ["Votre planning complet est établi avec vous lors de l'entretien.", ""]
-    out += ["## Votre budget minimum 2027 selon les textes", ""]
     if b["lignes"]:
-        out += ["<!-- table: petit ; largeurs: 78,22 -->", "| Ce que prévoient les textes | Minimum sur l'année |", "|---|---|"]
-        out += [f"| {nette(l['libelle'])} ({nette(ref_court(l))}) | {francs_pleins(l['montant'])} |" for l in b["lignes"]]
-        out += [f"| **Au moins** | **{francs_pleins(b['total'])}** |", ""]
+        out += ["```cartes", "largeurs: 64,36", "style: blanc", "etiquette: Votre budget minimum 2027 selon les textes"]
+        out += [f"ligne: {nette(l['libelle'])} ({nette(ref_court(l))}) | {francs_pleins(l['montant'])}" for l in b["lignes"]]
+        out.append(f"total: Au moins | {francs_pleins(b['total'])}")
         if b["economie_cga"]:
-            out += [f"En adhérant au centre de gestion agréé avant le 31 janvier, vous économiseriez {francs_pleins(b['economie_cga'])} par an.", ""]
-        out += ["```chiffres", f"{francs_pleins(b['par_mois'])} | par mois à mettre de côté, pour payer vos impôts et taxes sans toucher au découvert.", "```", ""]
-        out += ["<!-- mention -->", " ".join(b["hypotheses"] if compact == 0 else b["hypotheses"][-1:]), ""]  # niveaux 1 et 2 : « hors TVA, CNPS… » seulement
+            out.append(f"petit: En adhérant au centre de gestion agréé avant le 31 janvier, vous économiseriez {francs_pleins(b['economie_cga'])} par an.")
+        out.append("petit: " + " ".join(b["hypotheses"] if compact == 0 else b["hypotheses"][-1:]))  # niveaux 1 et 2 : « hors TVA, CNPS… » seulement
+        out += ["---", "style: noir", "etiquette: À mettre de côté", f"grand: {francs_pleins(b['par_mois'])}",
+                "texte: par mois, pour payer vos impôts et taxes sans toucher au découvert.", "```", ""]
     else:
-        out += ["Aucune échéance chiffrée à partir de vos réponses : nous la reprendrons avec vous.", ""]
-    return out
+        out += ["## Votre budget minimum 2027 selon les textes", "", "Aucune échéance chiffrée à partir de vos réponses : nous la reprendrons avec vous.", ""]
+    version = date_fr(planning_obligations.charger()["version"])
+    return out + [f"<!-- pied: Planning établi selon les décisions du cabinet du {version} : les échéances de janvier 2027 restent à la date légale. -->", ""]
 
 
 # ------------------------------------------------------------------ page 4
@@ -492,26 +544,27 @@ def reponses_financement(fin: dict) -> str:
     r = fin["reponses"]
     if not r:
         return "Vous n'avez pas répondu aux trois questions de financement : nous les reprendrons avec vous."
-    credit = "non" if r.get("credit") != "OUI" else "oui" + (f" (mensualité d'environ {francs(r['mensualite'])})" if r.get("mensualite") else "")
-    besoin = "non" if r.get("besoin") in (None, "NON") else BESOIN.get(r["besoin"], "oui") + (f", environ {francs(r['montant'])}" if r.get("montant") else "")
-    return f"Crédit en cours : {credit} · Besoin dans les 12 mois : {besoin} · Factures en attente de paiement : {'oui' if r.get('factures_attente') == 'OUI' else 'non'}"
+    credit = "**non**" if r.get("credit") != "OUI" else "**oui**" + (f" (mensualité d'environ {francs(r['mensualite'])})" if r.get("mensualite") else "")
+    besoin = "**non**" if r.get("besoin") in (None, "NON") else f"**{BESOIN.get(r['besoin'], 'oui')}**" + (f", environ {francs(r['montant'])}" if r.get("montant") else "")
+    return f"Crédit en cours : {credit} · Besoin dans les 12 mois : {besoin} · Factures en attente de paiement : {'**oui**' if r.get('factures_attente') == 'OUI' else '**non**'}"
 
 
 def page4(c: dict) -> list[str]:
     fin = c["finance"]
+    pied = "<!-- pied: Appréciation indicative ; la décision appartient à la banque. -->"
     out = ["===PAGE===", "", "# Mesure 03 · Bancabilité", "", f"**{fin['titre']}{' ' + fin['qualif'] if fin['qualif'] else ''}** — l'accès au financement", ""]
     if not c["R"]:
-        return out + ["Vos chiffres ne permettent pas encore d'apprécier la bancabilité : nous la mesurerons avec votre balance générale lors de l'entretien.", ""]
-    out += ["## Vous nous avez dit", "", reponses_financement(fin), "", "## Ce que regarde votre banque, point par point", ""] + points_banque(c)
-    out += ["## Le financement qui vous va", "", f"> [!CONSEIL] {fin['propose']}", f"> {fin['texte']}", ""]
+        return out + ["Vos chiffres ne permettent pas encore d'apprécier la bancabilité : nous la mesurerons avec votre balance générale lors de l'entretien.", "", pied, ""]
+    out += ["> [!INFO] Vous nous avez dit", f"> {reponses_financement(fin)}", "", "## Ce que regarde votre banque, point par point", "", "<!-- table: points -->"] + points_banque(c)
     n = fin["signature"]
     sur = f"{n} ratio{'s' if n > 1 else ''} BCEAO sur 4 respecté{'s' if n > 1 else ''}." + (f" Point faible : {liste(fin['faibles'])}." if fin["faibles"] else "")
-    out += [f"**{fin['titre']}{' ' + fin['qualif'] if fin['qualif'] else ''}** · {sur}", ""]
+    out += ["```cartes", "largeurs: 66,34", "style: noir", "etiquette: Le financement qui vous va", f"titre: {nette(fin['propose'])}", f"texte: {nette(fin['texte'])}",
+            "---", "style: nu", f"tampon: {fin['titre']} | {fin['qualif']}", f"note: {nette(sur)}", "```", ""]
     if c["compact"] < 2:
         pieces = pieces_banque(c)[:(6, 4)[c["compact"]]]
-        out += ["## Les pièces à réunir pour la banque", "", "| | |", "|---|---|"]
+        out += ["<!-- table: boite: Les pièces à réunir pour la banque -->", "| | |", "|---|---|"]
         out += [f"| □ {pieces[i]} | {'□ ' + pieces[i + 1] if i + 1 < len(pieces) and pieces[i + 1] else ''} |" for i in range(0, len(pieces), 2)] + [""]
-    return out + (["<!-- mention -->", "Appréciation indicative : la décision appartient à la banque.", ""] if c["compact"] < 1 else [])
+    return out + [pied, ""]
 
 
 # ------------------------------------------------------------------ page 5
@@ -547,52 +600,63 @@ def retouches(c: dict) -> list[dict]:
     return rows[:(5, 5, 4)[c["compact"]]]
 
 
+def cap_2027(cap: dict, libelle: str, accompagnement: str) -> list[str]:
+    """Boîte « Votre cap 2027 » : la réponse du client à gauche, comment le cabinet l'accompagne à droite."""
+    phrase = nette(cap.get("phrase") or "")
+    gauche = (["etiquette: Votre cap 2027", f"main: « {phrase} »", f"petit: Votre réponse au formulaire{f' ({libelle})' if libelle else ''}"] if phrase
+              else ["etiquette: Votre cap 2027", f"main: {libelle}", "petit: Votre objectif principal pour 2027"] if libelle else [])
+    droite = ["etiquette: Comment nous vous y amenons", f"texte: {nette(accompagnement)}"] if accompagnement else []
+    if not gauche and not droite:
+        return ["Vous n'avez pas précisé d'objectif pour 2027 : nous le définirons ensemble lors de l'entretien.", ""]
+    if not gauche:
+        return ["```cartes", "style: creme", *droite, "```", ""]
+    if not droite:
+        return ["```cartes", "style: creme", *gauche, "```", ""]
+    return ["```cartes", "disposition: uni", "largeurs: 45,55", "style: creme", *gauche, "---", "style: creme", *droite, "```", ""]
+
+
 def page5(c: dict, rows: list[dict]) -> list[str]:
     f = c["f"]
-    cap = f.get("cap_2027") or {}
-    libelle, accompagnement = CAP.get(cap.get("categorie"), ("", ""))
-    out = ["===PAGE===", "", "# La retouche, ajustée à votre entreprise", "", "## Votre cap 2027", ""]
-    phrase = nette(cap.get("phrase") or "")
-    if phrase:
-        out += ["> [!AVIS] Votre réponse au formulaire", f"> « {phrase} »" + (f" ({libelle})" if libelle else ""), ""]
-    elif libelle:
-        out += ["> [!AVIS] Votre objectif principal pour 2027", f"> {libelle}", ""]
-    if accompagnement:
-        out += [f"**Comment nous vous y amenons.** {accompagnement}", ""]
-    elif not phrase:
-        out += ["Vous n'avez pas précisé d'objectif pour 2027 : nous le définirons ensemble lors de l'entretien.", ""]
-    out += ["## Ce que la mesure a révélé, et ce que nous faisons", ""] + (["<!-- table: petit ; largeurs: 36,46,18 -->"] if c["compact"] else []) \
-        + ["| Ce que la mesure a révélé | Ce que nous faisons | Où c'est prévu |", "|---|---|---|"]
+    libelle, accompagnement = CAP.get((f.get("cap_2027") or {}).get("categorie"), ("", ""))
+    out = ["===PAGE===", "", "<!-- surtitre: Après la prise de mesures -->", "# La retouche, ajustée à votre entreprise", ""]
+    out += cap_2027(f.get("cap_2027") or {}, libelle, accompagnement)
+    out += ["<!-- table: " + ("petit ; " if c["compact"] else "") + "largeurs: 36,46,18 ; gras: 1 -->",
+            "| Ce que la mesure a révélé | Ce que nous faisons | Où c'est prévu |", "|---|---|---|"]
     out += [f"| {nette(r['revele'])} | {nette(r['fait'])} | {nette(r['ou'])} |" for r in rows]
-    out += ["", "## Notre proposition", ""]
     actuel = f.get("type_client") in ("ACTUEL", "REACTIVER")
-    out += ["Votre proposition d'honoraires 2027 vous est remise avec ce dossier : offre, volume, calcul ligne par ligne. Les frais hors honoraires figurent en additif."
-            + (" Client actuel : votre courrier remplace la proposition." if actuel else ""), ""]
-    out += ["## Vos trois documents", "", "**1.** Ce dossier de mesures · **2.** Votre proposition d'honoraires 2027 · **3.** Votre planning 2027, avec le minimum à payer", "",
-            "## Votre décision", "", "```decision", "cases: J'accepte la proposition | Je souhaite un échange | Je réfléchis",
+    out += ["", "```cartes", "largeurs: 58,42", "style: noir", "etiquette: Notre proposition", "taille: 17", "titre: Votre proposition d'honoraires 2027",
+            "texte: Elle vous est remise avec ce dossier : offre, volume, calcul ligne par ligne. Les frais hors honoraires figurent en additif.",
+            "---", "style: blanc", "etiquette: Vos trois documents", "texte: **1.** Ce dossier de mesures", "texte: **2.** Votre proposition d'honoraires 2027",
+            "texte: **3.** Votre planning 2027, avec le minimum à payer"]
+    if actuel:
+        out.append("note: Client actuel : votre courrier remplace la proposition.")
+    out += ["```", "", "```decision", "cases: J'accepte la proposition | Je souhaite un échange | Je réfléchis",
             "champs: Date | Nom et signature du dirigeant", "```", "",
-            f"**Votre collaborateur vous attend au stand · {CONTACT}**", ""]
+            "<!-- centre -->", "Votre collaborateur vous attend au stand · " + " · ".join(f"**{x}**" if x[0].isdigit() else x for x in CONTACT.split(" · ")), ""]
+    if f.get("avis_donne"):
+        out += ["<!-- mention -->", MERCI_AVIS, ""]
     # le diagnostic « sur vos seuls documents » n'est vrai qu'en mode fichiers : sinon la mention du mode dit d'où viennent les chiffres
     base = MENTION_DONNEES.get(c["mode"], "Diagnostic établi sur vos seuls documents.")
-    mentions = ([MERCI_AVIS] if f.get("avis_donne") else []) + [base + " Ni audit, ni certification des comptes, ni avis juridique."]
-    return out + ["<!-- mention -->", " ".join(mentions), ""]
+    return out + [f"<!-- pied: {base} Ni audit, ni certification des comptes, ni avis juridique. -->", ""]
 
 
 # ------------------------------------------------------------------ page 6
 def page6(c: dict) -> list[str]:
-    out = ["===PAGE===", "", "# Annexe · le détail de vos mesures", "", "Chaque ratio du référentiel du cabinet : sa valeur, son repère, sa zone et ce que cela veut dire.", ""]
+    out = ["===PAGE===", "", "# Annexe · le détail de vos mesures, ratio par ratio", ""]
     if not c["R"]:
         return out + ["Les mesures détaillées n'ont pas pu être calculées : nous les reprendrons avec vous lors de l'entretien.", ""]
-    out += ["<!-- table: petit ; largeurs: 20,11,10,14,45 -->", "| Mesure | Valeur | Repère | Zone | Ce que cela veut dire |", "|---|---|---|---|---|"]
+    out += ["<!-- table: petit ; largeurs: 24,10,12,14,40 ; mono: 2,3 ; gras: 1,2 -->", "| Mesure | Valeur | Repère | Zone | Ce que cela veut dire |", "|---|---|---|---|---|"]
     for cle, titre in GROUPES_ANNEXE:
         out.append(f"| {{titre}} {titre} | | | | |")
         for ref in (r for r in referentiel().values() if r["mesure"] == cle):
             r = c["R"].get(ref["id"])
             texte = phrase_courte(r["commentaire"]) if r and r["commentaire"] else "Donnée manquante : à mesurer avec votre balance générale."
             out.append(f"| {nette(ref['libelle'])} | {valeur_ratio(r, ref['unite'])} | {repere(ref)} | {mot_zone(r['zone'] if r else 'non_evalue')} | {texte} |")
+    version = c["analyse"].get("referentiel", "")
     out += ["", "<!-- mention -->",
             "Normes BCEAO : accords de classement des entreprises non financières (mars 2020). Autres repères : référentiel d'analyse du cabinet DC-KNOWING, "
-            f"version du {c['analyse'].get('referentiel', '')}. Calculs selon le SYSCOHADA révisé, sur vos seuls documents ou déclarations.", ""]
+            f"version du {version}. Calculs selon le SYSCOHADA révisé, sur vos seuls documents ou déclarations.", "",
+            f"<!-- pied: Référentiel d'analyse des ratios{f', version du {date_fr(version)}' if version else ''} -->", "<!-- pagination: Annexe · page -->", ""]
     return out
 
 
