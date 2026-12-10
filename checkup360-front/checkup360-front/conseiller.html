@@ -355,9 +355,11 @@
 <div style="padding: 16px 24px; border-top: 1px solid #E0E0E0; display: flex; gap: 10px; flex-wrap: wrap">
 <sc-if value="{{sel.isComp}}" hint-placeholder-val="{{false}}"><button type="button" class="btn btn-a" onClick="{{openComp}}">Compléter le dossier</button></sc-if>
 <sc-if value="{{sel.isVal}}" hint-placeholder-val="{{false}}"><button type="button" class="btn btn-g" onClick="{{openReport}}">Relire le rapport</button>
+<sc-if value="{{sel.hasPlanning}}" hint-placeholder-val="{{false}}"><button type="button" class="btn btn-g" onClick="{{openPlanning}}">Planning 2027</button></sc-if>
 <button type="button" class="btn btn-p {{validerCls}}" onClick="{{valider}}">Valider l’envoi</button>
 <button type="button" class="btn btn-g" onClick="{{openComp}}">Modifier le dossier</button></sc-if>
 <sc-if value="{{sel.showEnvBtns}}" hint-placeholder-val="{{true}}"><button type="button" class="btn btn-a" onClick="{{openReport}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"></path><circle cx="12" cy="12" r="3"></circle></svg>Ouvrir le rapport</button>
+<sc-if value="{{sel.hasPlanning}}" hint-placeholder-val="{{false}}"><button type="button" class="btn btn-g" onClick="{{openPlanning}}">Planning 2027</button></sc-if>
 <button type="button" class="btn btn-g {{resendCls}}" onClick="{{resend}}">Renvoyer l’e-mail</button>
 <button type="button" class="btn btn-p" onClick="{{markDone}}" disabled="{{sel.entDone}}">{{sel.entBtn}}</button></sc-if>
 <sc-if value="{{sel.noScore}}" hint-placeholder-val="{{false}}"><button type="button" class="btn btn-g" onClick="{{closeSel}}">Fermer</button></sc-if>

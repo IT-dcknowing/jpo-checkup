@@ -202,7 +202,8 @@ class Component extends DCLogic {
     Object.keys(noms).forEach((k) => ['N', 'N1'].forEach((an) => { const n = this.nombre(c[k + '.' + an]); if (n != null && n < 0) out.push('« ' + noms[k] + ' » (' + (an === 'N' ? 'dernière année' : 'année d’avant') + ') est négatif : vérifiez le signe.'); }));
     const a = K.ACTIF.map((k) => this.nombre(c[k + '.N'])), p = K.PASSIF.map((k) => this.nombre(c[k + '.N']));
     if (!a.includes(null) && !p.includes(null)) {
-      const A = a.reduce((x, y) => x + y, 0), P = p.reduce((x, y) => x + y, 0), M = Math.max(A, P);
+      const plus = K.PASSIF_PLUS.reduce((x, k) => x + (this.nombre(c[k + '.N']) || 0), 0);
+      const A = a.reduce((x, y) => x + y, 0), P = p.reduce((x, y) => x + y, 0) + plus, M = Math.max(A, P);
       if (M > 0 && Math.abs(A - P) / M > 0.1) out.push('Ce que l’entreprise possède (' + this.fmtF(A) + ') et ce qu’elle doit (' + this.fmtF(P) + ') diffèrent de plus de 10 % : vérifiez vos montants.');
     }
     return out;
@@ -453,6 +454,20 @@ class Component extends DCLogic {
       this.toast('info', 'Diagnostic_DC-KNOWING_' + ref + (API.config.mock ? '.pdf' : '.docx'), API.config.mock ? 'Aperçu du rapport ouvert (mode démo).' : 'Lien sécurisé valable 7 jours.');
     }).catch((e) => { this.setState({ dl: null }); this.fail(e, 'Rapport indisponible'); });
   }
+  /* Planning des obligations 2027 : Word (lien sécurisé) puis agenda .ics. En démo, le planning n'est produit que par le serveur. */
+  openPlanning(id, ref) {
+    this.setState({ dlp: id });
+    API.planningUrl(id).then((r) => {
+      this.setState({ dlp: null });
+      if (r && r.url) { window.open(r.url, '_blank', 'noopener'); this.toast('info', 'Planning_obligations_2027_' + ref + '.docx', 'Lien sécurisé valable 7 jours.'); }
+      else this.toast('info', 'Planning des obligations 2027', 'Mode démo : le planning est produit par le serveur avec votre rapport.');
+    }).catch((e) => { this.setState({ dlp: null }); this.fail(e, 'Planning indisponible'); });
+  }
+  downloadAgenda(id, ref) {
+    API.downloadPlanningIcs(id, ref).then((r) => {
+      this.toast('info', 'Planning_obligations_2027_' + ref + '.ics', r && r.demo ? 'Mode démo : l’agenda est produit par le serveur.' : 'Ajoutez-le à votre agenda : chaque échéance a un rappel.');
+    }).catch((e) => this.fail(e, 'Agenda indisponible'));
+  }
   goHomeNow() {
     this.clearT(); if (this.unsub) { this.unsub(); this.unsub = null; }
     this.setState((s) => ({ ...this.initial(), user: s.user, diags: s.diags, f: s.screen === 'form' ? s.f : { ...this.emptyForm(), nom: s.f.nom, tel: s.f.tel, jours: s.f.jours } }));
@@ -544,6 +559,8 @@ class Component extends DCLogic {
       openCls: s.dl === d.id ? 'loading' : '',
       open: () => this.openPdf(d.id, d.ref),
       download: () => this.openPdf(d.id, d.ref),
+      hasPlanning: !!d.planningDispo, planCls: s.dlp === d.id ? 'loading' : '',
+      planning: () => this.openPlanning(d.id, d.ref), agenda: () => this.downloadAgenda(d.id, d.ref),
       follow: () => this.setState({ screen: 'suivi', job: d.ref, jobId: d.id, stage: 0, logs: [], pct: d.pct || 0, failed: false, done: false }, () => this.follow(d.id)) }));
     const nm = (f.nom || '').trim();
     const firstName = nm ? nm.split(' ')[0] : (userEmail ? userEmail.split('@')[0].split(/[._-]/)[0].replace(/^\w/, (c) => c.toUpperCase()) : '');
@@ -604,7 +621,7 @@ class Component extends DCLogic {
       count: s.count, confetti: s.confetti,
       hasSlot: !!rdv, noSlot: !rdv, slotL: this.slotL(rdv), slotBtn: rdv ? 'Changer de créneau' : 'Réserver mon entretien',
       jourL: K.JOURL[dayPick] || '', jourAjoute: !mine.includes(dayPick), noPick: !s.slotPick, noDoneDiag: doneDiags.length === 0,
-      launchCls: s.busy ? 'loading' : '', dlCls: s.dl ? 'loading' : '',
+      launchCls: s.busy ? 'loading' : '', dlCls: s.dl ? 'loading' : '', planCls: s.dlp ? 'loading' : '', hasPlanning: !!(s.result && s.result.planningDispo),
       quitTitle: 'Quitter le diagnostic ?', quitText: 'Votre brouillon est conservé sur cet appareil : vous pourrez reprendre plus tard depuis l’accueil.', quitBtn: 'Quitter',
       sonCoche: Sons.estMuet() ? 'false' : 'true', sonCoupe: Sons.estMuet(), sonActif: !Sons.estMuet(), sonBloque: Sons.estBloque(),
       sonLabel: Sons.estMuet() ? 'Son désactivé' : 'Son activé',
@@ -657,6 +674,7 @@ class Component extends DCLogic {
       callMe: () => { API.callback(s.jobId).then(() => this.toast('ok', 'Demande transmise', 'Un conseiller vous appelle dans les prochaines minutes.')).catch((e) => this.fail(e)); },
       openReport: () => this.openPdf(s.jobId, s.job),
       download: () => this.openPdf(s.jobId, s.job),
+      openPlanning: () => this.openPlanning(s.jobId, s.job), downloadAgenda: () => this.downloadAgenda(s.jobId, s.job),
       openSlot: () => this.openSlotFor(s.jobId || (doneDiags[0] && doneDiags[0].id)),
       confirmSlot: () => {
         const t = s.slotPick, id = s.slotDiag || s.jobId || (doneDiags[0] && doneDiags[0].id);

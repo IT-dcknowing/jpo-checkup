@@ -243,6 +243,14 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
         """URL signée (7 jours) du rapport Word, nommée Diagnostic_DC-KNOWING_<référence>.docx au téléchargement."""
         return sb.signed_url("rapports", job["docx_path"], s.download_ttl, f"Diagnostic_DC-KNOWING_{job['ref']}.docx")
 
+    def chemin_planning(job: dict, ext: str) -> str:
+        """Planning 2027 (« docx » ou « ics ») : rangé à côté du rapport, sous le même nom suivi de « -planning »."""
+        return job["docx_path"][: -len(".docx")] + f"-planning.{ext}"
+
+    def planning_pret(job: dict) -> bool:
+        """Le planning a été produit avec le rapport (le pipeline le note dans le résumé) ; un rapport plus ancien n'en a pas."""
+        return bool(job["docx_path"]) and bool((job["resume"] or {}).get("planning"))
+
     def statut_visiteur(job: dict) -> str:
         """Étape affichée au visiteur. Un rapport généré qui attend la validation d'un conseiller reste « en cours » : il n'est
         jamais présenté comme prêt, ni ses résultats, ni son lien (voir a_valider)."""
@@ -256,7 +264,8 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
         out = {"job_id": job["id"], "reference": job["ref"], "entreprise": job["form"]["raison_sociale"], "statut": statut_visiteur(job),
                "progression": job["progression"], "created_at": job["created_at"], "entretien": booking["heure"] if booking else None,
                "entretien_jour": booking["jour"] if booking else None, "jours_visite": job["jours_visite"],
-               "email_envoye": bool(job["email_envoye_at"]), "rapport_disponible": bool(job["docx_path"]) and not attente}
+               "email_envoye": bool(job["email_envoye_at"]), "rapport_disponible": bool(job["docx_path"]) and not attente,
+               "planning_disponible": planning_pret(job) and not attente}
         if done:
             out |= {"score_performance": job["score_performance"], "grade_performance": job["grade_performance"],
                     "score_conformite": job["score_conformite"], "grade_conformite": job["grade_conformite"],
@@ -447,6 +456,26 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
         db.audit(job_id, "visiteur", "lien_docx")
         return {"url": signed_report(job), "format": "docx"}
 
+    @app.get("/api/diagnostics/{job_id}/planning")
+    def lien_planning(job_id: str, user: dict = Depends(visitor)):
+        """Planning des obligations 2027 (Word) : disponible avec le rapport, jamais avant sa validation par un conseiller."""
+        job = own_job(job_id, user)
+        if not planning_pret(job) or a_valider(job):
+            raise HTTPException(404, "Planning indisponible")
+        db.audit(job_id, "visiteur", "lien_planning")
+        return {"url": sb.signed_url("rapports", chemin_planning(job, "docx"), s.download_ttl, f"Planning_obligations_2027_{job['ref']}.docx"),
+                "format": "docx"}
+
+    @app.get("/api/diagnostics/{job_id}/planning.ics")
+    def agenda_planning(job_id: str, user: dict = Depends(visitor)):
+        """Agenda des échéances 2027 (une date par échéance, avec rappels), à ajouter à l'agenda du visiteur."""
+        job = own_job(job_id, user)
+        if not planning_pret(job) or a_valider(job):
+            raise HTTPException(404, "Planning indisponible")
+        db.audit(job_id, "visiteur", "agenda_planning")
+        return Response(sb.download("rapports", chemin_planning(job, "ics")), media_type="text/calendar; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="Planning_obligations_2027_{job["ref"]}.ics"'})
+
     @app.post("/api/diagnostics/{job_id}/rappel")
     def rappel(job_id: str, user: dict = Depends(visitor)):
         own_job(job_id, user)
@@ -515,7 +544,10 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
         """Droit à l'effacement (loi n°2013-450) : fichiers, rapports, entretiens, profil et compte."""
         sb.remove("documents", [d["chemin"] for d in db.owner_documents(user["id"])])
         for job in db.delete_owner(user["id"]):
-            sb.remove("rapports", [p for p in (job["docx_path"], job["md_path"]) if p])
+            chemins = [p for p in (job["docx_path"], job["md_path"]) if p]
+            if job["docx_path"]:  # le planning 2027 et son agenda, rangés à côté du rapport
+                chemins += [chemin_planning(job, "docx"), chemin_planning(job, "ics")]
+            sb.remove("rapports", chemins)
         db.audit(None, "visiteur", "effacement_donnees")  # ni identifiant ni IP : le compte n'existe plus
         sb.delete_user(user["id"])  # supprime aussi le profil et les documents restants (cascade)
         if hasattr(sb, "forget_user"):
@@ -627,7 +659,7 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
                "rappel_demande": bool(job["rappel_demande"]), "rappel_effectue": bool(job["rappel_effectue"]), "alertes": job["alertes"],
                "plan_action": job["plan_action"], "erreur": job["erreur"], "pages": job["pages"],
                "lecture_partielle": bool(job["lecture_partielle"]), "modele_ia": job["modele_ia"], "email_envoye_at": job["email_envoye_at"],
-               "mode_donnees": job["mode_donnees"], "elements_manquants": job["elements_manquants"],
+               "mode_donnees": job["mode_donnees"], "elements_manquants": job["elements_manquants"], "planning_disponible": planning_pret(job),
                "contact": {"nom": form["contact_nom"], "email": job["email"], "telephone": form["contact_telephone"]}}
         if detail:
             origine = job["formulaire_origine"]
@@ -683,6 +715,16 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
             raise HTTPException(404, "Rapport indisponible")
         db.audit(job_id, user, "lien_docx", client_ip(request))
         return {"url": signed_report(job), "format": "docx"}
+
+    @app.get("/api/admin/diagnostics/{job_id}/planning")
+    def admin_planning(job_id: str, request: Request, user: str = Depends(admin_email)):
+        """Planning 2027 du dossier (Word), même avant la validation : le conseiller le relit avec le rapport."""
+        job = any_job(job_id)
+        if not planning_pret(job):
+            raise HTTPException(404, "Planning indisponible")
+        db.audit(job_id, user, "lien_planning", client_ip(request))
+        return {"url": sb.signed_url("rapports", chemin_planning(job, "docx"), s.download_ttl, f"Planning_obligations_2027_{job['ref']}.docx"),
+                "format": "docx"}
 
     @app.get("/api/admin/diagnostics/{job_id}/md")
     def admin_md(job_id: str, request: Request, user: str = Depends(admin_ecriture)):

@@ -91,6 +91,7 @@ C'est cette clé (et pas une `sb_secret_...`) que l'Edge Function reconnaît pou
 
 ## 3. Edge Function `envoyer-rapport` (déployée) — secrets
 Redéployer la fonction (`supabase/functions/envoyer-rapport/index.ts`) après la migration ci-dessus.
+Depuis le 10 décembre, elle joint aussi à l'e-mail du rapport le planning des obligations 2027 et son agenda `.ics`, quand ils existent à côté du rapport dans le bucket `rapports` (`<rapport>-planning.docx` et `.ics`). Sans eux, ou sans redéploiement de la fonction, l'e-mail part comme avant, avec le seul rapport : le visiteur les télécharge alors depuis le site.
 *Edge Functions > Secrets* (ou *Project Settings > Edge Functions*) :
 - `RESEND_API_KEY` : clé API Resend (obligatoire)
 - `MAIL_FROM` : `DC-KNOWING · Diagnostic JPO <diagnostic@dc-knowing.com>`

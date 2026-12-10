@@ -6,7 +6,7 @@ Module autonome (bibliothèque standard seulement). Ce n'est pas une simulation 
 des clients), les cotisations CNPS (taux à confirmer par l'équipe sociale) et les taxes propres à une activité n'y figurent pas.
 
 Entrée : un profil `{ca, regime, adherent_cga, commerce, station_service, effectif, masse_salariale, tva_exoneree,
-etablissements}`. Sortie : lignes (montant annuel et échéances), total, équivalent par mois, économie d'une adhésion au centre.
+etablissements, resultat}` (le résultat de l'exercice, facultatif, sert de base à la proforma IBIC). Sortie : lignes (montant annuel et échéances), total, équivalent par mois, économie d'une adhésion au centre.
 """
 from __future__ import annotations
 
@@ -61,6 +61,7 @@ def estimer(profil: dict, p: dict | None = None) -> dict:
     effectif = int(profil.get("effectif") or 0)
     hypotheses: list[str] = []
     lignes: list[dict] = []
+    proforma: list[dict] = []  # une ligne par déclaration à préparer : base remplie, taux, impôt estimé (voir redaction_360.bloc_proforma)
     echeances: dict[str, dict] = {}  # code -> {"dates": {"MM-JJ": montant}} ou {"mensuel": montant}
     economie = None
     regime = _regime(ca, profil.get("regime"), p, hypotheses)
@@ -80,6 +81,8 @@ def estimer(profil: dict, p: dict | None = None) -> dict:
         ligne("tee", "Taxe d'État de l'entreprenant", montant, p["tee"]["source"],
               f"{str(taux * 100).rstrip('0').rstrip('.').replace('.', ',')} % du chiffre d'affaires" + (", moitié pour un adhérent du centre" if cga else ""))
         echeances["tee_rme"] = {"dates": _quarts(montant, p["tee"]["echeances"], p)}
+        proforma.append({"code": "tee", "declaration": "Déclaration TEE", "base_libelle": "Chiffre d'affaires", "base": ca, "taux": taux, "impot": montant,
+                         "avec_cga": arrondi(plein / p["tee"]["diviseur_adherent_cga"], p), "deja_cga": cga, "a_confirmer": bool(p["tee"].get("a_confirmer"))})
     elif regime == "RME" and ca is not None:
         plein = ca * p["rme"]["taux"]
         montant = arrondi(ca * (p["rme"]["taux_adherent_cga"] if cga else p["rme"]["taux"]), p)
@@ -88,6 +91,9 @@ def estimer(profil: dict, p: dict | None = None) -> dict:
         ligne("rme", "Impôt des microentreprises", montant, p["rme"]["source"],
               ("4" if cga else "6") + " % du chiffre d'affaires" + (" (adhérent du centre)" if cga else ""))
         echeances["tee_rme"] = {"dates": _quarts(montant, p["rme"]["echeances"], p)}
+        proforma.append({"code": "rme", "declaration": "Déclaration DME", "base_libelle": "Chiffre d'affaires", "base": ca,
+                         "taux": p["rme"]["taux_adherent_cga"] if cga else p["rme"]["taux"], "impot": montant,
+                         "avec_cga": arrondi(ca * p["rme"]["taux_adherent_cga"], p), "deja_cga": cga, "a_confirmer": bool(p["rme"].get("a_confirmer"))})
 
     # --- régimes réels : impôt minimum forfaitaire et patente
     if regime in REELS:
@@ -97,11 +103,16 @@ def estimer(profil: dict, p: dict | None = None) -> dict:
         montant = arrondi(min(max((ca or 0) * coef * imf["taux"], plancher), imf["plafond"]), p)
         ligne("imf", "Impôt minimum forfaitaire", montant, imf["source"], "le plus élevé de 0,5 % du chiffre d'affaires TTC ou du minimum légal")
         echeances["imf"] = {"dates": _quarts(montant, imf["echeances"], p)}
+        # Déclaration IBIC : seuls la base (résultat de l'exercice) et le minimum légal sont connus ; le taux n'est pas dans les données du cabinet.
+        proforma.append({"code": "ibic", "declaration": "Déclaration IBIC", "base_libelle": "Résultat de l'exercice", "base": profil.get("resultat"),
+                         "taux": p["ibic"]["taux"], "impot": None, "avec_cga": None, "deja_cga": False, "a_confirmer": bool(p["ibic"].get("a_confirmer"))})
         pc, pl = p["patente_chiffre_affaires"], p["patente_valeur_locative"]
         droit_ca = max((ca or 0) * pc["taux"], pc["minimum"])
         droit_loyer = droit_ca * pl["fraction_droit_chiffre_affaires"]
         ligne("patente", "Patente : chiffre d'affaires et valeur locative", arrondi(droit_ca + droit_loyer, p),
               pc["source"] + " ; " + pl["source"].split(" ; ")[0], "droit sur le chiffre d'affaires, plus le tiers de ce droit pour la valeur locative")
+        proforma.append({"code": "patente", "declaration": "Patente et valeur locative", "base_libelle": "Chiffre d'affaires", "base": ca, "taux": pc["taux"], "impot": arrondi(droit_ca + droit_loyer, p),
+                         "avec_cga": None, "deja_cga": False, "a_confirmer": False, "avec_valeur_locative": True})
         hypotheses.append("Patente : loyer non connu, un tiers du droit sur le chiffre d'affaires retenu"
                           + (" ; le droit sur la valeur locative s'ajoute pour chaque établissement." if profil.get("etablissements") else "."))
 
@@ -124,5 +135,5 @@ def estimer(profil: dict, p: dict | None = None) -> dict:
 
     total = sum(l["montant"] for l in lignes)
     return {"lignes": lignes, "total": total, "par_mois": arrondi(total / 12, p) if total else 0, "economie_cga": economie,
-            "echeances": echeances, "hypotheses": hypotheses, "regime": regime, "adherent_cga": cga, "ca_connu": ca is not None,
+            "proforma": proforma, "echeances": echeances, "hypotheses": hypotheses, "regime": regime, "adherent_cga": cga, "ca_connu": ca is not None,
             "mention": p["mention"], "version": p["version"]}

@@ -217,7 +217,7 @@ def classer(t: Table, nom_fichier: str) -> str:
 # ------------------------------------------------------------------ calculs par type
 @dataclass
 class Fait:
-    zone: str          # compte_resultat | actif | passif
+    zone: str          # compte_resultat | actif | passif | detail
     champ: str
     valeur: float
     confiance: float
@@ -376,6 +376,11 @@ def _balance(c: Comprehension, t: Table) -> None:
         ("passif", "dettes_fournisseurs"): cre("40"),
         ("passif", "dettes_fiscales_sociales"): cre("42", "43", "44"),
         ("passif", "tresorerie_passif"): cre("56"),
+        # détail des dettes d'exploitation (BFR) : 44 État ; 42 personnel et 43 organismes sociaux ; 46 associés ; 45, 47 et 48 autres dettes
+        ("detail", "dettes_fiscales"): cre("44"),
+        ("detail", "dettes_sociales"): cre("42", "43"),
+        ("detail", "dettes_associes"): cre("46"),
+        ("detail", "autres_dettes"): cre("45", "47", "48"),
     }
     presents = {k for k in soldes}
     for (zone, champ), v in postes.items():

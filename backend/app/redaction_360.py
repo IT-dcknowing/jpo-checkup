@@ -175,11 +175,12 @@ def contexte(d: dict, M, compact: int) -> dict:
     budget = budget_obligations.estimer({
         "ca": k["ca"], "regime": f.get("regime_fiscal_declare"), "adherent_cga": f.get("type_client") == "ACTUEL", "effectif": effectif,
         "commerce": str(e.get("secteur", "")).lower().startswith("commerce"), "station_service": str(e.get("secteur", "")).startswith("Station-service"),
-        "masse_salariale": k["perso"], "tva_exoneree": bool(f.get("tva_exoneree")), "etablissements": bool((f.get("activite") or {}).get("etablissements"))})
+        "masse_salariale": k["perso"], "resultat": k.get("rn"), "tva_exoneree": bool(f.get("tva_exoneree")), "etablissements": bool((f.get("activite") or {}).get("etablissements"))})
     profil = {"type_client": f.get("type_client"), "effectif": effectif, "forme_juridique": f.get("forme_juridique"), "regime": budget["regime"],
               "obligations": f.get("obligations") or {}, "activite": f.get("activite") or {}}
-    return {"d": d, "M": M, "e": e, "f": f, "k": k, "perf": perf, "conf": conf, "analyse": analyse, "R": par_id(analyse, k), "budget": budget,
-            "planning": planning_obligations.prochaines(profil, budget, n=(7, 6, 5)[compact]), "compact": compact, "effectif": effectif,
+    return {"d": d, "M": M, "e": e, "f": f, "k": k, "perf": perf, "conf": conf, "analyse": analyse, "R": par_id(analyse, k), "budget": budget, "profil": profil,
+            # la proforma prend la place des échéances en trop sur la page 3 : le planning complet est remis à part
+            "planning": planning_obligations.prochaines(profil, budget, n=((5, 4, 2) if budget.get("proforma") else (7, 6, 5))[compact]), "compact": compact, "effectif": effectif,
             "mode": f.get("mode_donnees", "fichiers"), "regime": f.get("regime_fiscal_declare"), "finance": financement(f, analyse)}
 
 
@@ -395,6 +396,29 @@ def detail_mesure(i: str, k: dict, c: dict) -> str:
     return "fonds propres négatifs" if k["cp"] <= 0 else f"{francs(k['dfin'])} de dettes pour {francs(k['cp'])}"
 
 
+def bloc_bfr(c: dict) -> list[str]:
+    """Détail du besoin en fonds de roulement (stocks + créances − dettes d'exploitation), puis la trésorerie nette. Vide si le BFR n'a pas pu être
+    calculé (stocks, créances ou dettes fournisseurs absents)."""
+    a = c["analyse"] or {}
+    lignes, bfr = a.get("bfr_detail"), a.get("bfr")
+    if not lignes or bfr is None:
+        return []
+    out = ["### Le détail de votre besoin en fonds de roulement", "", "```cartes", "largeurs: 64,36", "style: blanc", "etiquette: Ce que votre activité avance, ce qu'elle doit"]
+    for i, l in enumerate(lignes):
+        signe = "" if i == 0 else ("+ " if l["signe"] == "+" else "− ")
+        out.append(f"ligne: {signe}{nette(l['libelle'])} | {francs_pleins(l['montant'])}")
+    out.append(f"total: = Besoin en fonds de roulement | {francs_pleins(bfr)}")
+    jours = (c["R"].get("bfr_jours") or {}).get("valeur")
+    lecture = ("Vos stocks et vos factures clients dépassent ce que vous devez aux fournisseurs, à l'État, aux organismes sociaux et aux associés : votre activité avance de l'argent"
+               if bfr > 0 else "Vos dettes d'exploitation financent votre activité : c'est confortable tant que vos ventes se maintiennent")
+    out.append("petit: " + lecture + (f", soit {nombre(jours, 0)} jours de ventes." if bfr > 0 and jours is not None else "."))
+    tn = a.get("tresorerie_nette")
+    if tn is not None:
+        out += ["---", "style: noir", "etiquette: Puis votre trésorerie nette", f"grand: {francs(tn)}",
+                "texte: Caisse et banque, moins le découvert : " + ("vous vivez sur le découvert." if tn < 0 else "votre compte est créditeur.")]
+    return out + ["```", ""]
+
+
 def page2(c: dict) -> list[str]:
     k, perf, R = c["k"], c["perf"], c["R"]
     out = ["===PAGE===", "", "# Mesure 01 · Performance", "", f"**{perf['score']} / 100 · note {perf['grade']}** — ce que l'activité rapporte", ""]
@@ -421,6 +445,7 @@ def page2(c: dict) -> list[str]:
         valeurs.append(f"+{francs(0.02 * k['ca'])} | de résultat chaque année en gagnant 2 points de marge sur vos ventes.")
     if valeurs:
         out += ["### Ce que ces mesures valent en francs", "", "```chiffres", *valeurs, "```", ""]
+    out += bloc_bfr(c)
     note_pied = "Calculs selon le SYSCOHADA révisé" + (", sur vos seuls documents" if c["mode"] == "fichiers" else "")
     return out + [f"<!-- pied: {note_pied} -->", ""]
 
@@ -457,6 +482,48 @@ def lignes_conformite(c: dict) -> list[str]:
     return ["<!-- table: grille -->", "| Obligation | Situation |", "|---|---|"] + rows + [""]
 
 
+def carte_budget(b: dict, compact: int = 0) -> list[str]:
+    """Cartes « budget minimum 2027 » (lignes, total, économie du centre, hypothèses) et « À mettre de côté » ; sans ligne, une phrase.
+    Partagée par la page 3 du rapport et par le planning 2027 remis au client."""
+    if not b["lignes"]:
+        return ["## Votre budget minimum 2027 selon les textes", "", "Aucune échéance chiffrée à partir de vos réponses : nous la reprendrons avec vous.", ""]
+    out = ["```cartes", "largeurs: 64,36", "style: blanc", "etiquette: Votre budget minimum 2027 selon les textes"]
+    out += [f"ligne: {nette(l['libelle'])} ({nette(ref_court(l))}) | {francs_pleins(l['montant'])}" for l in b["lignes"]]
+    out.append(f"total: Au moins | {francs_pleins(b['total'])}")
+    if b["economie_cga"]:
+        out.append(f"petit: En adhérant au centre de gestion agréé avant le 31 janvier, vous économiseriez {francs_pleins(b['economie_cga'])} par an.")
+    out.append("petit: " + " ".join(b["hypotheses"] if compact == 0 else b["hypotheses"][-1:]))  # niveaux 1 et 2 : « hors TVA, CNPS… » seulement
+    return out + ["---", "style: noir", "etiquette: À mettre de côté", f"grand: {francs_pleins(b['par_mois'])}",
+                  "texte: par mois, pour payer vos impôts et taxes sans toucher au découvert.", "```", ""]
+
+
+def _taux(l: dict) -> str:
+    if l["taux"] is None:
+        return "à confirmer *"
+    texte = nombre(l["taux"] * 100) + " %"
+    return texte + (" *" if l["a_confirmer"] else "")
+
+
+def bloc_proforma(b: dict) -> list[str]:
+    """Proforma des déclarations 2027 (TEE, DME, IBIC et patente selon le régime) avec les chiffres du client déjà remplis, l'impôt estimé et ce qu'une
+    adhésion au centre de gestion change. Les taux que le cabinet n'a pas confirmés portent une étoile ; l'impôt sur les bénéfices du réel n'est pas chiffré
+    (son taux ne figure pas dans les données du cabinet). Partagée par la page 3 du rapport et par le planning 2027."""
+    lignes = b.get("proforma") or []
+    if not lignes:
+        return []
+    out = ["## Votre déclaration 2027 · proforma préremplie", "",
+           "<!-- table: petit ; largeurs: 26,28,15,17,14 ; mono: 3,4,5 ; gras: 1 ; droite: 4,5 -->",
+           "| Déclaration | Base préremplie | Taux | Impôt estimé | Avec CGA |", "|---|---|---|---|---|"]
+    for l in lignes:
+        impot = francs_pleins(l["impot"]) if l["impot"] is not None else "à confirmer *"
+        cga = "déjà appliqué" if l["deja_cga"] else francs_pleins(l["avec_cga"]) if l["avec_cga"] is not None else "—"
+        out.append(f"| {l['declaration']} | {l['base_libelle']} : {francs(l['base'])} | {_taux(l)} | {impot} | {cga} |")
+    note = "Proforma indicative sur vos chiffres, à préparer avec nous."
+    if any(l["a_confirmer"] for l in lignes):
+        note += " * À confirmer dans le CGI par notre équipe."
+    return out + ["", "<!-- mention -->", note, ""]
+
+
 def page3(c: dict) -> list[str]:
     conf, b, compact = c["conf"], c["budget"], c["compact"]
     out = ["===PAGE===", "", "# Mesure 02 · Conformité", "", f"**{conf['score']} / 100 · note {conf['grade']}** — vos obligations légales", "",
@@ -475,20 +542,11 @@ def page3(c: dict) -> list[str]:
             out.append(f"| {planning_obligations.libelle_date(p['legale'])} | {planning_obligations.libelle_date(p['cabinet'])} | "
                        f"{nette(p['obligation'])}{' (chaque mois)' if p['mensuelle'] else ''}{' *' if p['a_confirmer'] else ''} | {nette(p['administration'])} | {p['montant_texte']} |")
         out += ["", "<!-- mention -->", "Notre date tombe avant la date légale : on ne court jamais après une échéance."
-                + (" * Date à confirmer : validation en cours par notre équipe sociale et juridique." if any(p["a_confirmer"] for p in c["planning"]) else ""), ""]
+                + (" * Date à confirmer : validation en cours." if any(p["a_confirmer"] for p in c["planning"]) else ""), ""]
     else:
         out += ["Votre planning complet est établi avec vous lors de l'entretien.", ""]
-    if b["lignes"]:
-        out += ["```cartes", "largeurs: 64,36", "style: blanc", "etiquette: Votre budget minimum 2027 selon les textes"]
-        out += [f"ligne: {nette(l['libelle'])} ({nette(ref_court(l))}) | {francs_pleins(l['montant'])}" for l in b["lignes"]]
-        out.append(f"total: Au moins | {francs_pleins(b['total'])}")
-        if b["economie_cga"]:
-            out.append(f"petit: En adhérant au centre de gestion agréé avant le 31 janvier, vous économiseriez {francs_pleins(b['economie_cga'])} par an.")
-        out.append("petit: " + " ".join(b["hypotheses"] if compact == 0 else b["hypotheses"][-1:]))  # niveaux 1 et 2 : « hors TVA, CNPS… » seulement
-        out += ["---", "style: noir", "etiquette: À mettre de côté", f"grand: {francs_pleins(b['par_mois'])}",
-                "texte: par mois, pour payer vos impôts et taxes sans toucher au découvert.", "```", ""]
-    else:
-        out += ["## Votre budget minimum 2027 selon les textes", "", "Aucune échéance chiffrée à partir de vos réponses : nous la reprendrons avec vous.", ""]
+    out += bloc_proforma(b)
+    out += carte_budget(b, compact)
     version = date_fr(planning_obligations.charger()["version"])
     return out + [f"<!-- pied: Planning établi selon les décisions du cabinet du {version} : les échéances de janvier 2027 restent à la date légale. -->", ""]
 

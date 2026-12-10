@@ -90,7 +90,14 @@ def echeances(profil: dict, table: dict | None = None) -> list[dict]:
     return sorted(out, key=lambda e: (e["legale"], e["administration"]))
 
 
-def _montant(e: dict, budget: dict | None) -> tuple[int | None, str]:
+def sans_date(profil: dict, table: dict | None = None) -> list[dict]:
+    """Formalités du profil qui n'ont pas de date fixe (à chaque embauche, à chaque changement, selon l'activité) : le planning complet
+    les liste à part, sans les dater."""
+    table = table or charger()
+    return [r for r in table["echeances"] if not r["date_legale"] and PREDICATS[r["concerne"]](profil)]
+
+
+def montant(e: dict, budget: dict | None) -> tuple[int | None, str]:
     """(montant minimum de l'échéance, texte affiché) d'après l'estimation du budget."""
     poste = POSTES.get(e["obligation"])
     ech = (budget or {}).get("echeances", {}).get(poste) if poste else None
@@ -113,7 +120,7 @@ def prochaines(profil: dict, budget: dict | None = None, n: int = 8) -> list[dic
             if (e["administration"], e["obligation"]) in vues:
                 continue
             vues.add((e["administration"], e["obligation"]))
-        m, txt = _montant(e, budget)
+        m, txt = montant(e, budget)
         lignes.append({"legale": e["legale"], "cabinet": e["cabinet"], "obligation": LIBELLES.get(e["obligation"], e["obligation"]),
                        "administration": e["administration"], "montant": m, "montant_texte": txt,
                        "a_confirmer": e["a_confirmer"], "mensuelle": e["periodicite"] == "Mensuelle", "application": e["application"]})

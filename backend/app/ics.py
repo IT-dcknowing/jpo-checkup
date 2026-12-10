@@ -26,6 +26,23 @@ def _utc(jour: str, hhmm: str) -> str:
     return datetime.fromisoformat(jour).replace(hour=int(h), minute=int(m), tzinfo=UTC).strftime("%Y%m%dT%H%M%SZ")
 
 
+def build_planning_ics(evenements: list[dict], nom: str = "Planning des obligations 2027 · DC-KNOWING") -> bytes:
+    """Agenda du planning 2027 : un événement d'une journée par échéance (clés uid, date, titre, description), avec deux rappels, sept
+    jours puis un jour avant (comme les tâches du cabinet). Les dates sont des dates sans heure : aucun fuseau à gérer."""
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//DC-KNOWING//Planning 2027//FR", "CALSCALE:GREGORIAN", "METHOD:PUBLISH", f"X-WR-CALNAME:{_esc(nom)}"]
+    for ev in evenements:
+        debut = ev["date"]
+        lines += ["BEGIN:VEVENT", f"UID:{ev['uid']}@dc-knowing.com", f"DTSTAMP:{stamp}", f"DTSTART;VALUE=DATE:{debut.strftime('%Y%m%d')}",
+                  f"DTEND;VALUE=DATE:{(debut + timedelta(days=1)).strftime('%Y%m%d')}", f"SUMMARY:{_esc('DC-KNOWING · ' + ev['titre'])}",
+                  f"DESCRIPTION:{_esc(ev['description'])}", "TRANSP:TRANSPARENT"]
+        for delai in ("P7D", "P1D"):
+            lines += ["BEGIN:VALARM", "ACTION:DISPLAY", f"DESCRIPTION:{_esc(ev['titre'])}", f"TRIGGER:-{delai}", "END:VALARM"]
+        lines.append("END:VEVENT")
+    lines.append("END:VCALENDAR")
+    return ("\r\n".join(_fold(line) for line in lines) + "\r\n").encode("utf-8")
+
+
 def build_ics(uid_base: str, journees: list[tuple[str, str, str, str]], lieu: str, entretien: tuple[str, str] | None = None,
               minutes: int = 45) -> bytes:
     """Un événement par jour de visite (jour, début, fin, description), plus l'entretien (jour, heure) s'il est réservé."""
