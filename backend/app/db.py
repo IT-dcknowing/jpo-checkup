@@ -11,6 +11,11 @@ from datetime import UTC, datetime, timedelta
 from .supa import Supabase, SupabaseError
 
 TERMINAUX = ("ENVOYE", "TERMINE", "ERREUR")
+# Étapes où le dossier attend un conseiller (dépôt incomplet, rapport à valider) : aucun traitement automatique ne doit les
+# reprendre. Gardées en miroir des fonctions SQL prendre_traitement / journaliser (migration 20261209120100).
+EN_ATTENTE_CONSEILLER = ("A_COMPLETER", "VALIDE")
+NON_TRAITABLES = TERMINAUX + EN_ATTENTE_CONSEILLER
+_NON_TRAITABLES_REST = f"not.in.({','.join(NON_TRAITABLES)})"
 
 # clé du pipeline -> colonne de public.rapports
 COLONNES = {
@@ -20,11 +25,17 @@ COLONNES = {
     "lecture_partielle": "lecture_partielle", "modele_ia": "modele_ia", "email_envoye_at": "envoye_le", "erreur": "erreur",
     "erreur_publique": "erreur_publique", "rappel_demande": "rappel_demande", "rappel_effectue": "rappel_effectue",
     "entretien_realise": "entretien_realise", "completed_at": "termine_le", "traitement_depuis": "traitement_depuis",
+    # mise à jour du 9 décembre 2026 (migration 20261209120000) : dépôt incomplet, saisie manuelle
+    "elements_manquants": "elements_manquants", "formulaire_origine": "formulaire_origine", "mode_donnees": "mode_donnees",
+    "saisie_manuelle": "saisie_manuelle",
+    # complétion par un conseiller (admin) : réponses corrigées, trace des champs modifiés, validation avant envoi
+    "form": "formulaire", "secteur": "secteur", "titre": "titre", "champs_completes": "champs_completes",
+    "valide_par": "valide_par", "valide_le": "valide_le",
 }
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-# clés rangées dans la colonne JSON « donnees »
-DONNEES = ("resultat_ia", "alertes", "plan_action", "resume", "rappels")
-STATUT_GLOBAL = {"ERREUR": "erreur", "ENVOYE": "envoye", "TERMINE": "genere"}
+# clés rangées dans la colonne JSON « donnees ». `validation_requise` : marqueur « à valider avant envoi » (voir a_valider)
+DONNEES = ("resultat_ia", "alertes", "plan_action", "resume", "rappels", "analyse_ratios", "validation_requise")
+STATUT_GLOBAL = {"ERREUR": "erreur", "ENVOYE": "envoye", "TERMINE": "genere", "A_COMPLETER": "a_completer", "VALIDE": "valide"}
 
 
 class QuotaDepasse(Exception):
@@ -60,7 +71,17 @@ def _job(row: dict) -> dict:
         "rappel_demande": row["rappel_demande"], "rappel_effectue": row["rappel_effectue"],
         "entretien_realise": row["entretien_realise"], "created_at": row["created_at"], "completed_at": row["termine_le"],
         "traitement_depuis": row.get("traitement_depuis"), "tentatives": row.get("tentatives") or 0,
+        "mode_donnees": row.get("mode_donnees") or "fichiers", "saisie_manuelle": row.get("saisie_manuelle"),
+        "elements_manquants": row.get("elements_manquants") or [], "formulaire_origine": row.get("formulaire_origine"),
+        "champs_completes": row.get("champs_completes") or [], "valide_par": row.get("valide_par"), "valide_le": row.get("valide_le"),
     }
+
+
+def a_valider(job: dict) -> bool:
+    """Rapport généré mais pas encore envoyé : un conseiller doit le valider d'abord (statut « A_VALIDER » de l'espace conseillers).
+    Marqueur : `donnees.validation_requise`, posé quand le dossier passe par « à compléter » ou par la génération manuelle ;
+    `formulaire_origine` ne convient pas, il est enregistré à chaque dépôt. Un dossier déposé complet ne l'a jamais."""
+    return job["statut"] == "TERMINE" and bool(job["donnees"].get("validation_requise")) and not job["email_envoye_at"]
 
 
 class Database:
@@ -139,7 +160,7 @@ class Database:
 
     def is_stale(self, job: dict, bail_seconds: int = 360, attente_minutes: int = 10) -> bool:
         """Traitement interrompu : verrou expiré sans fin de traitement, ou dossier jamais lancé depuis `attente_minutes`."""
-        if job["statut"] in TERMINAUX:
+        if job["statut"] in NON_TRAITABLES:
             return False
         now = datetime.now(UTC)
         depuis = job.get("traitement_depuis")
@@ -149,14 +170,14 @@ class Database:
 
     def pending_jobs(self, limit: int = 50) -> list[dict]:
         """Dossiers non terminés, du plus ancien au plus récent (reprise automatique par le worker)."""
-        rows = self.sb.select("rapports", {"select": "*", "etape": "not.in.(TERMINE,ENVOYE,ERREUR)", "order": "created_at.asc",
+        rows = self.sb.select("rapports", {"select": "*", "etape": _NON_TRAITABLES_REST, "order": "created_at.asc",
                                            "limit": str(limit)})
         return [_job(r) for r in rows]
 
     def stale_jobs(self, minutes: int) -> list[dict]:
         """Traitements interrompus (fonction arrêtée) : non terminés et sans activité depuis `minutes`."""
         limite = (datetime.now(UTC) - timedelta(minutes=minutes)).isoformat()
-        rows = self.sb.select("rapports", {"select": "*", "etape": "not.in.(TERMINE,ENVOYE,ERREUR)", "created_at": f"lt.{limite}"})
+        rows = self.sb.select("rapports", {"select": "*", "etape": _NON_TRAITABLES_REST, "created_at": f"lt.{limite}"})
         return [_job(r) for r in rows if not r.get("traitement_depuis") or r["traitement_depuis"] < limite]
 
     def log_event(self, job_id: str, statut: str, progression: int, event: dict) -> None:
@@ -167,6 +188,11 @@ class Database:
 
     def release(self, job_id: str) -> None:
         self.sb.update("rapports", {"id": f"eq.{job_id}"}, {"traitement_depuis": None})
+
+    def prendre_validation(self, job_id: str) -> bool:
+        """Passe TERMINE -> VALIDE d'un seul coup (comparaison et écriture en une requête) : de deux validations simultanées,
+        une seule obtient True et envoie l'e-mail."""
+        return bool(self.sb.update("rapports", {"id": f"eq.{job_id}", "etape": "eq.TERMINE"}, {"etape": "VALIDE", "statut": "valide"}))
 
     # ------------------------------------------------------------------ documents
     def documents_for(self, user_id: str, ids: list[str]) -> list[dict]:
@@ -194,6 +220,30 @@ class Database:
 
     def owner_documents(self, owner: str) -> list[dict]:
         return self.sb.select("documents", {"select": "id,chemin", "user_id": f"eq.{owner}"})
+
+    # ------------------------------------------------------------------ satisfaction (enquête, attentes, cap 2027)
+    def insert_satisfaction(self, row: dict) -> None:
+        self.sb.insert("satisfaction", row)
+
+    def satisfaction_for(self, job_id: str) -> dict | None:
+        return self.sb.select_one("satisfaction", {"select": "*", "rapport_id": f"eq.{job_id}"})
+
+    def satisfaction_rows(self, jour: str | None = None, offre: str | None = None, collaborateur: str | None = None,
+                          type_client: str | None = None, limit: int = 1000) -> list[dict]:
+        """Réponses, de la plus récente à la plus ancienne (1000 au plus : plafond max_rows de PostgREST)."""
+        params = {"select": "*", "order": "created_at.desc", "limit": str(limit)}
+        for col, val in (("jour_evenement", jour), ("offre_actuelle", offre), ("collaborateur", collaborateur), ("type_client", type_client)):
+            if val:
+                params[col] = f"eq.{val}"
+        return self.sb.select("satisfaction", params)
+
+    def rapports_pour_satisfaction(self, ids: list[str]) -> dict[str, dict]:
+        """Référence, e-mail et formulaire des dossiers cités (par lots de 100 : URL courte) ; un dossier purgé n'y figure plus."""
+        out: dict[str, dict] = {}
+        for i in range(0, len(ids), 100):
+            rows = self.sb.select("rapports", {"select": "id,reference,email,formulaire", "id": _ids(ids[i:i + 100])})
+            out |= {r["id"]: r for r in rows}
+        return out
 
     # ------------------------------------------------------------------ profils
     def update_profile(self, user_id: str, **values) -> None:

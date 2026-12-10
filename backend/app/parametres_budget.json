@@ -1,0 +1,21 @@
+{
+  "version": "2026-12-09",
+  "source": "Spécification Check-up 360 du 9 décembre 2026, « Estimation indicative du budget d'obligations 2027 » (Code général des impôts 2026). Chaque taux, minimum et plafond est modifiable ici sans développement.",
+  "mention": "Estimation indicative du minimum à payer en 2027, établie à partir des textes légaux (Code général des Impôts 2026) et des informations que vous avez déclarées. Elle ne remplace pas le calcul définitif, qui dépend de vos chiffres réels.",
+  "tva": {"coef": 1.18, "source": "TVA au taux normal de 18 %"},
+  "plafonds_regime": {"TEE": 50000000, "RME": 200000000, "REEL_SIMPLIFIE": 500000000, "source": "CGI 2026 : chiffre d'affaires HT qui détermine le régime"},
+  "tee": {"taux": 0.05, "taux_commerce": 0.04, "diviseur_adherent_cga": 2, "ca_min": 5000000,
+          "echeances": ["03-31", "06-30", "09-30", "11-30"], "source": "CGI 2026, art. 73, 77, 79 et 80"},
+  "rme": {"taux": 0.06, "taux_adherent_cga": 0.04,
+          "echeances": ["03-31", "06-30", "09-30", "11-30"], "source": "CGI 2026, art. 71 bis et 71 quater"},
+  "imf": {"taux": 0.005, "minimum": 3000000, "minimum_station_service": 500000, "plafond": 35000000,
+          "echeances": ["04-15", "06-15", "09-15"], "source": "CGI 2026, art. 39, 40, 52 et 53 (0,5 % du chiffre d'affaires TTC)"},
+  "patente_chiffre_affaires": {"taux": 0.005, "minimum": 300000, "source": "CGI 2026, art. 265 à 267 et 285"},
+  "patente_valeur_locative": {"taux_loyer": 0.185, "taux_loyer_hors_commune": 0.16, "fraction_droit_chiffre_affaires": 0.3333333333,
+                              "source": "CGI 2026, art. 278 ; loyer inconnu : un tiers du droit sur le chiffre d'affaires"},
+  "its": {"minimum": 0, "salaire_mensuel_tranche_zero": 75000, "source": "CGI 2026, art. 119 bis et 126 : 0 F jusqu'à 75 000 F de salaire mensuel"},
+  "contributions_employeur": {"taux": 0.028, "source": "CGI 2026, art. 146 : 1,2 % contribution nationale + 0,4 % taxe d'apprentissage + 1,2 % formation continue"},
+  "salaire_minimum_mensuel": {"valeur": 75000, "a_confirmer": true, "source": "salaire minimum retenu pour la base des salaires, à confirmer"},
+  "cmu": {"par_personne_et_par_mois": 1000, "source": "Legal Flow, maquette v2 : 1 000 F par mois et par personne couverte"},
+  "arrondi": {"au_millier_des": 100000, "sinon_a": 100}
+}

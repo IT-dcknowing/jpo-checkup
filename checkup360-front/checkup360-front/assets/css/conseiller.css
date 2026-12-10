@@ -64,6 +64,22 @@ table.t{width:100%;border-collapse:collapse;font-size:14px;min-width:900px}
 .t tr.new td{animation:flash 2.4s ease-out both}
 .rowbtn{background:none;border:0;padding:4px 0;font:700 14px "Plus Jakarta Sans",sans-serif;color:#000000;cursor:pointer;text-align:left;border-radius:6px;text-decoration:underline;text-decoration-color:transparent;text-underline-offset:3px;transition:text-decoration-color .2s}
 .rowbtn:hover{text-decoration-color:#FFD700}
+/* Compléter le dossier et Satisfaction */
+.note{padding:14px 16px;border:1.5px solid #FFD700;background:#FFF8D6;border-radius:14px;font-size:14px}
+textarea.in{min-height:84px;padding:12px 16px;line-height:1.5;resize:vertical}
+select.in{cursor:pointer}
+.in[disabled]{background:#FAFAF7;color:#525252;cursor:not-allowed}
+.chip[disabled]{opacity:.55;cursor:not-allowed}
+.cmp-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px 20px}
+.cmp-flag{margin-left:8px;padding:1px 8px;font-size:11px;vertical-align:middle}
+.cmp .obl-b+.obl-b,.obl-b+.obl-b{border-top:1px solid #E0E0E0;padding-top:16px;margin-top:4px}
+.cmp-bar{position:fixed;left:0;right:0;bottom:0;z-index:30;background:rgba(255,255,255,.94);backdrop-filter:blur(14px);border-top:1px solid #E0E0E0;box-shadow:0 -8px 24px rgba(0,0,0,.06)}
+.chf-row{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) minmax(0,1fr);gap:10px;align-items:center;font-size:13px;font-weight:600}
+.chf-head{font:700 11px "Plus Jakarta Sans",sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#525252}
+.chf-t{margin-top:8px !important}
+.rk{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.rk li{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) auto;gap:10px;align-items:center;font-size:14px}
+@media (max-width:640px){.chf-row{grid-template-columns:1fr 1fr}.chf-row>span:first-child{grid-column:1 / -1}.chf-head{display:none}.rk li{grid-template-columns:1fr auto}.rk li .bar{grid-column:1 / -1;order:3}}
 .bar{height:6px;background:#EDEDED;border-radius:999px;overflow:hidden}
 .bar>i{display:block;height:100%;background:#000000;border-radius:999px;transition:width .6s cubic-bezier(.2,.8,.2,1)}
 .stripes{background:repeating-linear-gradient(-45deg,#FFD700 0 8px,#F2C200 8px 16px) !important;background-size:32px 100% !important;animation:stripes 1s linear infinite}

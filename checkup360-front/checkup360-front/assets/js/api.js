@@ -105,11 +105,17 @@
     });
   }
 
+  /* Paramètres de requête : seuls les filtres renseignés sont envoyés */
+  function qs(p) {
+    var parts = Object.keys(p || {}).filter(function (k) { return p[k]; }).map(function (k) { return encodeURIComponent(k) + '=' + encodeURIComponent(p[k]); });
+    return parts.length ? '?' + parts.join('&') : '';
+  }
+
   /* Mise en forme commune d'un diagnostic (la backend peut renvoyer ses propres noms de champs). */
   function normalize(d) {
     if (!d) return d;
     var st = d.statut || d.status || 'EN_ATTENTE';
-    var etat = st === 'ENVOYE' ? 'ENVOYE' : st === 'ERREUR' ? 'ERREUR' : 'EN_COURS';
+    var etat = st === 'ENVOYE' ? 'ENVOYE' : st === 'ERREUR' ? 'ERREUR' : st === 'A_COMPLETER' ? 'A_COMPLETER' : 'EN_COURS';
     return {
       id: d.id || d.job_id,
       ref: d.reference || d.ref || d.job_id || d.id,
@@ -223,10 +229,13 @@
         return sleep(800).then(function () {
           var id = 'JPO-2026-' + String(25 + Math.floor(Math.random() * 900)).padStart(4, '0');
           var rdv = form.creneau_entretien || {};
+          /* Même règle que le serveur : sans fichier ni chiffre saisi, le dossier attend le cabinet (étape A_COMPLETER) */
+          var chiffres = form.saisie_manuelle ? Object.keys(form.saisie_manuelle).some(function (an) { return Object.keys(form.saisie_manuelle[an]).some(function (k) { return form.saisie_manuelle[an][k] != null; }); }) : false;
+          var aCompleter = !Object.keys(files || {}).length && !chiffres;
           var list = mockList().filter(function (d) { return d.id !== id; });
-          list.unshift({ id: id, reference: id, entreprise: form.raison_sociale, date: 'À l’instant', statut: 'EN_ATTENTE', progression: 0, jours_visite: form.jours_visite, entretien: rdv.heure || null, entretien_jour: rdv.jour || null });
+          list.unshift({ id: id, reference: id, entreprise: form.raison_sociale, date: 'À l’instant', statut: aCompleter ? 'A_COMPLETER' : 'EN_ATTENTE', progression: 0, jours_visite: form.jours_visite, entretien: rdv.heure || null, entretien_jour: rdv.jour || null });
           mockSave(list);
-          return { job_id: id, reference: id };
+          return { job_id: id, reference: id, a_completer: aCompleter, elements_manquants: aCompleter ? ['Documents comptables ou chiffres'] : [] };
         });
       }
       /* 1. l'API vérifie formats, tailles et quotas AVANT tout envoi, crée les lignes documents et remet un jeton signé
@@ -234,6 +243,8 @@
          3. l'API crée le diagnostic à partir du formulaire et des identifiants de documents */
       if (!sb) return Promise.reject(new Error('Configuration Supabase absente (config.js).'));
       var slots = Object.keys(files || {}).filter(function (k) { return files[k]; });
+      /* Sans fichier (saisie manuelle des chiffres, ou dossier à compléter par le cabinet) : pas de dépôt Storage */
+      if (!slots.length) return req('POST', '/diagnostics', Object.assign({}, form, { documents: [] }));
       var demande = slots.map(function (slot) { var f = files[slot]; return { nom: f.name.slice(0, 200), taille: f.size, categorie: slot.split(':')[0] }; });
       return req('POST', '/fichiers', { fichiers: demande }).then(function (r) {
         return Promise.all((r.fichiers || []).map(function (a, i) {
@@ -335,6 +346,13 @@
       markCalled: function (id) { return req('POST', '/admin/diagnostics/' + encodeURIComponent(id) + '/rappel-effectue', null, { admin: true }); },
       pdf: function (id) { return req('GET', '/admin/diagnostics/' + encodeURIComponent(id) + '/pdf', null, { admin: true }); },
       detail: function (id) { return req('GET', '/admin/diagnostics/' + encodeURIComponent(id), null, { admin: true }); },
+      /* Dossier à compléter : modifications tracées, documents ajoutés pour le client, génération puis validation de l'envoi */
+      completer: function (id, body) { return req('PATCH', '/admin/diagnostics/' + encodeURIComponent(id) + '/reponses', body, { admin: true }); },
+      ajouterDocuments: function (id, files) { var fd = new FormData(); files.forEach(function (f) { fd.append('fichiers', f, f.name); }); return req('POST', '/admin/diagnostics/' + encodeURIComponent(id) + '/documents', fd, { admin: true }); },
+      generer: function (id) { return req('POST', '/admin/diagnostics/' + encodeURIComponent(id) + '/generer', null, { admin: true }); },
+      validerEnvoi: function (id) { return req('POST', '/admin/diagnostics/' + encodeURIComponent(id) + '/valider-envoi', null, { admin: true }); },
+      satisfaction: function (p) { return req('GET', '/admin/satisfaction' + qs(p), null, { admin: true }); },
+      exportSatisfaction: function (p) { return downloadBlob('/admin/satisfaction.csv' + qs(p), 'satisfaction.csv', true); },
       exportUrl: function (jour) { return cfg.apiBase + '/admin/diagnostics.csv?jour=' + encodeURIComponent(jour); },
       exportCsv: function (jour) { return downloadBlob('/admin/diagnostics.csv?jour=' + encodeURIComponent(jour), 'diagnostics_' + jour + '.csv', true); }
     }
@@ -364,7 +382,7 @@
       at(7200, { etape: 'CALCUL', progression: 58, message: 'Performance 50/100 (C) · Conformité 75/100 (B)' });
       at(8000, { etape: 'CALCUL', progression: 65, message: 'Plan d’action : 6 actions priorisées' });
       at(8900, { etape: 'INTERPRETATION', progression: 72, message: 'Interprétation rédigée · chaque nombre vérifié' });
-      at(10100, { etape: 'PDF', progression: 82, message: 'PDF généré : 4 pages · polices embarquées' });
+      at(10100, { etape: 'PDF', progression: 82, message: 'PDF généré : 6 pages · polices embarquées' });
       at(11200, { etape: 'PDF', progression: 92, message: 'E-mail en cours d’envoi' });
       at(12400, { etape: 'ENVOYE', progression: 100, message: 'E-mail envoyé · ajouté à Mes diagnostics', niveau: 'ok' });
     }

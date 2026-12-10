@@ -128,7 +128,8 @@ def test_form_validation(client, tok, over):
 
 
 def test_documents_rules(client, tok):
-    assert depot(client, tok, docs=[]).status_code == 422
+    assert depot(client, tok, docs=[{"id": "pas-un-uuid", "type": "balance"}]).status_code == 422
+    assert depot(client, tok, docs="nimporte quoi").status_code == 422
     doc = deposer_fichier(client.sb, tok, nom="photo.png")
     assert depot(client, tok, docs=[{"id": doc, "type": "autre"}]).status_code == 422
     ok = deposer_fichier(client.sb, tok)

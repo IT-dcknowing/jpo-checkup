@@ -4,9 +4,9 @@ from __future__ import annotations
 import math
 import re
 import unicodedata
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, StringConstraints, field_validator, model_validator
 
 ND = "NON_DISPONIBLE"
 
@@ -35,9 +35,85 @@ SECTEUR_PAR_CODE = {s["code"]: s for s in SECTEURS}
 StatutDecl = Literal["A_JOUR", "EN_RETARD", "NE_SAIT_PAS"]
 EMAIL_RE = re.compile(r"^[^@\s|]+@[^@\s|]+\.[^@\s|]{2,}$")
 
+# Réponses aux obligations de l'étape 3 hors DGI, CNPS, CMU et FNE (Fait / Pas fait / Je ne sais pas / Pas concerné).
+OBLIGATIONS_CODES = (
+    "it_contrats", "it_registre", "it_visite_medicale", "it_reglement", "it_delegues",   # inspection du travail
+    "mairie_taxes", "mairie_enseigne",                                                   # mairie
+    "greffe_rccm", "greffe_be", "greffe_ag", "greffe_etats",                             # tribunal de commerce
+    "commerce_prix", "commerce_metrologie",                                              # ministère du Commerce
+    "pme_agrement", "industrie_autorisation",                                            # ministère de l'Industrie et des PME
+    "ciapol_installation", "ciapol_redevance",                                           # environnement
+    "douane_code", "douane_dedouanements",                                               # douanes
+    "artci_declaration",                                                                 # données personnelles
+)
+ReponseObligation = Literal["FAIT", "PAS_FAIT", "NE_SAIT_PAS", "PAS_CONCERNE"]
+MONTANT_MAX = 10_000_000_000_000  # 10^13 F CFA : au-delà, c'est une faute de frappe
+
 
 def _nsp(v):
     return "NE_SAIT_PAS" if v == "NON_DISPONIBLE" else v
+
+
+def _vide(v):
+    """Un champ laissé vide par le formulaire vaut « pas de réponse »."""
+    return None if v is None or (isinstance(v, str) and not v.strip()) else v
+
+
+def _montant(v, nom: str = "montant") -> int | None:
+    """Montant en F CFA tapé par le visiteur (« 1 500 000 » accepté) ; vide = pas de réponse."""
+    v = _vide(v)
+    if v is None:
+        return None
+    x = parse_number(v)
+    if x == ND or isinstance(v, bool):
+        raise ValueError(f"{nom} invalide")
+    return round(x)
+
+
+class _Sous(BaseModel):
+    """Bloc de réponses facultatives : une chaîne vide vaut « pas de réponse »."""
+
+    @field_validator("*", mode="before")
+    @classmethod
+    def _champ_vide(cls, v):
+        return _vide(v)
+
+
+class Activite(BaseModel):
+    """Cases « Cochez ce qui vous concerne » de l'étape 2."""
+    etablissements: bool = False
+    detail: bool = False
+    expatries: bool = False
+    classee: bool = False
+    marches: bool = False
+    import_export: bool = False
+    tva_exoneree: bool = False
+
+
+class Financement(_Sous):
+    """Trois questions de bancabilité (étape 4) ; le reste est lu dans les fichiers déposés."""
+    credit: Literal["NON", "OUI"] | None = None
+    mensualite: int | None = Field(default=None, ge=0, le=MONTANT_MAX)
+    besoin: Literal["NON", "TRESORERIE", "EQUIPEMENT", "MARCHE", "AUTRE"] | None = None
+    montant: int | None = Field(default=None, ge=0, le=MONTANT_MAX)
+    factures_attente: Literal["NON", "OUI"] | None = None
+
+    @field_validator("mensualite", "montant", mode="before")
+    @classmethod
+    def _fcfa(cls, v):
+        return _montant(v)
+
+
+class Cap2027(_Sous):
+    """Objectif principal du client pour 2027."""
+    categorie: Literal["vendre_plus", "gagner_plus", "mise_en_regle", "financement", "ouvrir_investir", "recruter",
+                       "organisation"] | None = None
+    phrase: str | None = Field(default=None, max_length=200)
+
+    @field_validator("phrase", mode="before")
+    @classmethod
+    def _phrase(cls, v):
+        return v.strip() if isinstance(v, str) else v
 
 
 class DepotForm(BaseModel):
@@ -48,20 +124,30 @@ class DepotForm(BaseModel):
     contact_nom: str = Field(min_length=2, max_length=120)
     contact_email: str = Field(max_length=200)
     contact_telephone: str = Field(min_length=6, max_length=30)
-    type_client: Literal["ACTUEL", "REACTIVER", "PROSPECT"]
+    type_client: Literal["ACTUEL", "REACTIVER", "PROSPECT"]   # ACTUEL : adhérent CGA · REACTIVER : client du cabinet
     jour_evenement: str                      # premier jour de visite
     jours_visite: list[str] = Field(default_factory=list)
-    regime_fiscal: Literal["TEE", "RME", "REEL_SIMPLIFIE", "REEL_NORMAL", "NE_SAIT_PAS"]
-    fne: Literal["ACTIVE", "EN_COURS_ACTIVATION", "NON_ACTIVE", "NON_APPLICABLE", "NE_SAIT_PAS"]
-    dgi: StatutDecl
-    cnps: StatutDecl
-    its: StatutDecl
-    cmu: StatutDecl
-    disa: StatutDecl
+    # Facultatifs : sans réponse = « je ne sais pas » (signalé pour l'entretien)
+    regime_fiscal: Literal["TEE", "RME", "REEL_SIMPLIFIE", "REEL_NORMAL", "NE_SAIT_PAS"] = "NE_SAIT_PAS"
+    fne: Literal["ACTIVE", "EN_COURS_ACTIVATION", "NON_ACTIVE", "NON_APPLICABLE", "NE_SAIT_PAS"] = "NE_SAIT_PAS"
+    dgi: StatutDecl = "NE_SAIT_PAS"
+    cnps: StatutDecl = "NE_SAIT_PAS"
+    its: StatutDecl = "NE_SAIT_PAS"
+    cmu: StatutDecl = "NE_SAIT_PAS"
+    disa: StatutDecl = "NE_SAIT_PAS"
     tva_exoneree: bool = False
     consentement: bool
+    # Mise à jour du 9 décembre 2026 : profil de l'entreprise, obligations élargies, financement, cap 2027
+    commune: str | None = Field(default=None, max_length=80)
+    forme_juridique: Literal["EI", "SARL", "SA_SAS", "AUTRE"] | None = None
+    tranche_ca: Literal["MOINS_50", "50_200", "200_500", "PLUS_500"] | None = None
+    factures_mois: Literal["MOINS_50", "50_200", "PLUS_200"] | None = None
+    activite: Activite = Field(default_factory=Activite)
+    obligations: dict[str, ReponseObligation] = Field(default_factory=dict)
+    financement: Financement | None = None
+    cap_2027: Cap2027 | None = None
 
-    @field_validator("raison_sociale", "contact_nom", "ncc", "contact_telephone", mode="before")
+    @field_validator("raison_sociale", "contact_nom", "ncc", "contact_telephone", "commune", mode="before")
     @classmethod
     def _strip(cls, v):
         return v.strip() if isinstance(v, str) else v
@@ -74,10 +160,33 @@ class DepotForm(BaseModel):
             raise ValueError("adresse e-mail invalide")
         return v
 
-    @field_validator("fne", "dgi", "cnps", "its", "cmu", "disa", mode="before")
+    @field_validator("regime_fiscal", "fne", "dgi", "cnps", "its", "cmu", "disa", mode="before")
     @classmethod
     def _non_dispo(cls, v):
-        return _nsp(v)
+        return _nsp(_vide(v)) or "NE_SAIT_PAS"
+
+    @field_validator("commune", "forme_juridique", "tranche_ca", "factures_mois", "financement", "cap_2027", mode="before")
+    @classmethod
+    def _optionnel(cls, v):
+        return _vide(v)
+
+    @field_validator("obligations", mode="before")
+    @classmethod
+    def _obligations(cls, v):
+        if v is None:
+            return {}
+        if not isinstance(v, dict):
+            raise ValueError("obligations : un objet {code: réponse} est attendu")
+        inconnus = sorted(str(k) for k in v if k not in OBLIGATIONS_CODES)
+        if inconnus:
+            raise ValueError(f"obligation inconnue : {', '.join(inconnus)}")
+        return {k: _nsp(r) for k, r in v.items() if _vide(r) is not None}  # réponse vide = non répondu : rien à ranger
+
+    @model_validator(mode="after")
+    def _tva(self):
+        """La TVA est demandée à la racine (historique) et dans « activite » : les deux disent toujours la même chose."""
+        self.tva_exoneree = self.activite.tva_exoneree = self.tva_exoneree or self.activite.tva_exoneree
+        return self
 
     @field_validator("secteur")
     @classmethod
@@ -229,3 +338,86 @@ class IAOutput(BaseModel):
         if not ({"compte_resultat", "bilan"} & self.model_fields_set):
             raise ValueError("structure attendue absente : compte_resultat et bilan manquent")
         return self
+
+
+# --------------------------------------------------------------------------- saisie manuelle, avis et attentes
+POSTES_SAISIE = ("CA", "ACH", "PER", "AUT", "DOT", "FIN", "IMP", "IMM", "STK", "CLI", "TRA", "CAP", "EMP", "FOU", "FIS", "DEC")
+ANNEES_SAISIE = ("N", "N1")
+Court = Annotated[str, StringConstraints(strip_whitespace=True, max_length=60)]
+Libre = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
+
+
+class SaisieManuelle(BaseModel):
+    """Chiffres tapés par le visiteur à la place des documents : {"N": {"CA": ..., ...}, "N1": {...}}, en F CFA.
+    Postes connus seulement ; une case vide est ignorée ; un montant négatif est accepté ici (il est écarté puis signalé
+    au conseiller lors du calcul)."""
+    N: dict[str, float] = Field(default_factory=dict)
+    N1: dict[str, float] = Field(default_factory=dict)
+
+    @field_validator("N", "N1", mode="before")
+    @classmethod
+    def _annee(cls, v):
+        if v is None:
+            return {}
+        if not isinstance(v, dict):
+            raise ValueError("un objet {poste: montant} est attendu")
+        inconnus = sorted(str(k) for k in v if k not in POSTES_SAISIE)
+        if inconnus:
+            raise ValueError(f"poste inconnu : {', '.join(inconnus)}")
+        out = {}
+        for poste, brut in v.items():
+            montant = _montant(brut, f"montant du poste {poste}")
+            if montant is None:
+                continue
+            if abs(montant) > MONTANT_MAX:
+                raise ValueError(f"montant du poste {poste} hors limites")
+            out[poste] = float(montant)
+        return out
+
+    @property
+    def vide(self) -> bool:
+        return not (self.N or self.N1)
+
+
+class Avis(BaseModel):
+    """Enquête de satisfaction (adhérents CGA et clients du cabinet) : facultative, moins de deux minutes."""
+    note_globale: int | None = Field(default=None, ge=1, le=5)
+    note_recommandation: int | None = Field(default=None, ge=0, le=10)
+    points_forts: list[Court] = Field(default_factory=list, max_length=10)
+    points_forts_libre: Libre | None = None
+    a_ameliorer: list[Court] = Field(default_factory=list, max_length=10)
+    a_ameliorer_libre: Libre | None = None
+    attentes_2027: str | None = Field(default=None, max_length=300)
+    accord_recontact: bool = False
+
+    @field_validator("note_globale", "note_recommandation", "points_forts_libre", "a_ameliorer_libre", "attentes_2027", mode="before")
+    @classmethod
+    def _champ_vide(cls, v):
+        return _vide(v)
+
+    @field_validator("attentes_2027", mode="after")
+    @classmethod
+    def _rogne(cls, v):
+        return v.strip() if isinstance(v, str) else v
+
+    @property
+    def repondu(self) -> bool:
+        return any((self.note_globale is not None, self.note_recommandation is not None, self.points_forts, self.points_forts_libre,
+                    self.a_ameliorer, self.a_ameliorer_libre, self.attentes_2027))
+
+
+class Attentes(BaseModel):
+    """Ce que le prospect attend d'un cabinet comptable (trois choix au plus)."""
+    attentes_cabinet: list[Court] = Field(default_factory=list, max_length=3)
+    comptable_actuel: Literal["aucun", "interne", "autre_cabinet"] | None = None
+    manque_actuel: Libre | None = None
+    souhaite_rdv: bool | None = None
+
+    @field_validator("comptable_actuel", "manque_actuel", "souhaite_rdv", mode="before")
+    @classmethod
+    def _champ_vide(cls, v):
+        return _vide(v)
+
+    @property
+    def repondu(self) -> bool:
+        return any((self.attentes_cabinet, self.comptable_actuel, self.manque_actuel, self.souhaite_rdv is not None))

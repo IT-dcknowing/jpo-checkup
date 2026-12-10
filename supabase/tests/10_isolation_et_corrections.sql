@@ -53,6 +53,31 @@ select pg_temp.ok(public.prendre_traitement((select id from public.rapports limi
 select pg_temp.ok((select tentatives from public.rapports limit 1) = 2, 'deux tentatives comptées');
 update public.rapports set traitement_depuis = null;
 
+-- ---------------------------------------------------------------- dossier à compléter / validé (migrations 20261209120000 et 120100)
+select public.journaliser((select id from public.rapports limit 1), 'A_COMPLETER', 10, '{"etape":"A_COMPLETER"}');
+select pg_temp.ok((select etape = 'A_COMPLETER' and statut = 'a_completer' from public.rapports limit 1), 'journaliser conserve le statut a_completer');
+select pg_temp.ok(not public.prendre_traitement((select id from public.rapports limit 1), 330), 'dossier à compléter jamais repris par le worker');
+select public.journaliser((select id from public.rapports limit 1), 'VALIDE', 100, '{"etape":"VALIDE"}');
+select pg_temp.ok((select etape = 'VALIDE' and statut = 'valide' from public.rapports limit 1), 'journaliser conserve le statut valide');
+select pg_temp.ok(not public.prendre_traitement((select id from public.rapports limit 1), 330), 'dossier validé jamais repris par le worker');
+select pg_temp.refus($q$update public.rapports set statut = 'perdu'$q$, 'statut hors liste');
+select public.journaliser((select id from public.rapports limit 1), 'EN_ATTENTE', 5, '{"etape":"EN_ATTENTE"}');  -- « Générer le rapport »
+select pg_temp.ok((select statut = 'en_attente' from public.rapports limit 1), 'relance par un conseiller : retour en attente');
+select pg_temp.ok(public.prendre_traitement((select id from public.rapports limit 1), 330), 'dossier relancé de nouveau traitable');
+update public.rapports set traitement_depuis = null;
+
+-- ---------------------------------------------------------------- satisfaction : alerte au dirigeant et synthèse
+insert into public.satisfaction (type_client, note_globale, note_recommandation, accord_recontact, cap_2027_categorie) values
+  ('ACTUEL', 2, 9, true, 'vendre_plus'),      -- note basse + accord de recontact : alerte
+  ('ACTUEL', 5, 10, true, null),
+  ('ACTUEL', 1, 2, false, null),              -- note basse mais pas d'accord : pas d'alerte
+  ('PROSPECT', null, null, false, 'financement');
+select pg_temp.ok((select count(*) from public.satisfaction where alerte_dirigeant) = 1, 'alerte seulement si note basse ET accord de recontact');
+select pg_temp.ok((select reponses = 3 and alertes = 1 and note_moyenne = 2.67 and pct_recommandent = 66.7
+                     from public.satisfaction_synthese where type_client = 'ACTUEL'), 'synthèse des clients actuels');
+select pg_temp.refus($q$insert into public.satisfaction (type_client, note_globale) values ('ACTUEL', 6)$q$, 'note globale hors 1-5');
+select pg_temp.refus($q$insert into public.satisfaction (type_client, cap_2027_categorie) values ('PROSPECT', 'autre')$q$, 'catégorie de cap 2027 inconnue');
+
 -- ---------------------------------------------------------------- quotas partagés
 select pg_temp.ok(public.consommer_quota('t', 3, 5, 60) and public.consommer_quota('t', 2, 5, 60) and not public.consommer_quota('t', 1, 5, 60),
   'consommer_quota respecte le maximum');
@@ -88,9 +113,48 @@ select pg_temp.refus($q$insert into public.entretiens (rapport_id, user_id, jour
   select id, user_id, '2026-12-16', '09:00' from public.rapports$q$, 'réservation directe d''entretien');
 select pg_temp.refus('select * from public.audit_logs', 'lecture du journal d''audit');
 select pg_temp.refus('select * from public.quotas', 'lecture des quotas');
+select pg_temp.refus('select * from public.satisfaction', 'lecture des réponses de satisfaction par un visiteur');
+select pg_temp.refus('select * from public.satisfaction_synthese', 'lecture de la synthèse de satisfaction par un visiteur');
+select pg_temp.refus('select formulaire_origine from public.rapports', 'réponses d''origine (colonne serveur) lisibles par le visiteur');
+select pg_temp.refus('select saisie_manuelle from public.rapports', 'saisie manuelle (colonne serveur) lisible par le visiteur');
+select pg_temp.refus($q$update public.rapports set statut = 'valide'$q$, 'visiteur qui valide lui-même son dossier');
 select pg_temp.refus($q$select public.creer_rapport('aaaaaaaa-0000-0000-0000-000000000001', 'a@exemple.ci', '2026-12-16', 'C', '{}', 'A',
   array[]::uuid[], '{}', 99)$q$, 'fonction serveur appelée par un visiteur');
 select pg_temp.refus($q$select public.consommer_quota('x', 1, 9, 60)$q$, 'quota manipulé par un visiteur');
+reset role;
+
+-- ---------------------------------------------------------------- rapport invisible au visiteur avant l'envoi
+set role service_role;
+update public.rapports set statut = 'genere', score_performance = 61, journal = '[{"score":61}]',
+  chemin_fichier = 'aaaaaaaa-0000-0000-0000-000000000001/r.docx', chemin_markdown = 'aaaaaaaa-0000-0000-0000-000000000001/r.md',
+  donnees = '{"resume":{"v":1}}';
+insert into storage.objects (bucket_id, name) values ('rapports', 'aaaaaaaa-0000-0000-0000-000000000001/r.docx'),
+  ('rapports', 'aaaaaaaa-0000-0000-0000-000000000001/r.md'), ('rapports', 'bbbbbbbb-0000-0000-0000-000000000002/autre.docx');
+reset role;
+set role authenticated;
+set request.jwt.claim.sub = 'aaaaaaaa-0000-0000-0000-000000000001';
+select pg_temp.refus('select donnees from public.rapports', 'données du rapport lisibles par le visiteur');
+select pg_temp.refus('select score_performance from public.rapports', 'score lisible par le visiteur');
+select pg_temp.refus('select journal from public.rapports', 'journal lisible par le visiteur');
+select pg_temp.refus('select chemin_fichier from public.rapports', 'chemin du Word lisible par le visiteur');
+select pg_temp.ok((select count(*) from (select id, reference, statut, etape, formulaire from public.rapports) x) = 1, 'colonnes du dossier toujours lisibles');
+select pg_temp.ok((select count(*) from storage.objects where bucket_id = 'rapports') = 0, 'Word invisible avant l''envoi');
+reset role;
+set role service_role;
+update public.rapports set statut = 'envoye';
+reset role;
+set role authenticated;
+set request.jwt.claim.sub = 'aaaaaaaa-0000-0000-0000-000000000001';
+select pg_temp.ok((select count(*) from storage.objects where bucket_id = 'rapports' and name like '%.docx') = 1, 'Word lisible une fois envoyé, le sien seulement');
+select pg_temp.ok((select count(*) from storage.objects where bucket_id = 'rapports' and name like '%.md') = 0, 'version de travail (Markdown) jamais lisible');
+reset role;
+set role anon;
+select pg_temp.refus($q$select public.rapport_envoye_du_visiteur('x')$q$, 'fonction de contrôle appelée en anonyme');
+reset role;
+set role service_role;
+update public.rapports set statut = 'en_attente', score_performance = null, journal = '[]', chemin_fichier = null, chemin_markdown = null,
+  donnees = '{}';
+delete from storage.objects where bucket_id = 'rapports';
 reset role;
 
 -- ---------------------------------------------------------------- visiteur B
