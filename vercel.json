@@ -15,7 +15,7 @@
     },
     "api/docx.js": {
       "maxDuration": 60,
-      "includeFiles": "word/{fonts/**,logo.png}"
+      "includeFiles": "word/{fonts/**,logo_rapport.png}"
     }
   },
   "rewrites": [

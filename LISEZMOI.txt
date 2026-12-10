@@ -1,8 +1,8 @@
-RAPPORT DE DIAGNOSTIC JPO — DC-KNOWING — VERSION WORD (4 PAGES)
+RAPPORT DE DIAGNOSTIC JPO — DC-KNOWING — VERSION WORD (6 PAGES)
 
 Installer (une fois) :
   cd word && npm install          (Node 20 ou plus)
-  LibreOffice + pdfinfo           (seulement pour le contrôle des 4 pages et le PDF)
+  LibreOffice + pdfinfo           (seulement pour le contrôle des 6 pages et le PDF)
 
 Produire un rapport :
   python3 word/generer_rapport.py entree.json Diagnostic_JPO-2026-0042.docx --pdf

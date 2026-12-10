@@ -1,23 +1,32 @@
 ================================================================================
- GUIDE DU MARKDOWN — Rapport de diagnostic JPO DC-KNOWING
+ GUIDE DU MARKDOWN — Rapport « Le Dossier sur mesure » (Check-up 360, DC-KNOWING)
  Pour les conseillers et pour l'IA qui modifie le fichier rapport.md
 ================================================================================
 
  PRINCIPE
-   Le fichier .md contient TOUT le texte du rapport. La mise en page (couleurs,
-   polices, encadrés, graphiques, en-tête, pied de page) est figée dans
-   md_vers_word.js. On modifie le .md, puis on lance :
+   Le fichier .md contient TOUT le texte du rapport. La mise en page (papier
+   millimétré, mètre ruban, polices, jauges, tampon, en-tête, pied de page) est
+   figée dans les fichiers word/*.js (md_vers_word.js, charte.js, dessins.js,
+   blocs.js, tableaux.js). On modifie le .md, puis on lance :
 
        node md_vers_word.js rapport.md rapport.docx
 
-   Le résultat a toujours la même présentation. Le rapport doit rester sur
-   4 PAGES EXACTEMENT : si une modification ajoute du texte, en retirer ailleurs
-   sur la même page. Contrôle :
+   Tout le texte du .docx est du vrai texte Word, modifiable. Seuls le fond de
+   page, les jauges, la couture, le ruban de 100 F et le tampon sont des images,
+   dessinées d'après les chiffres du .md : pour les changer, modifier le .md.
+
+   Le rapport doit rester sur 6 PAGES EXACTEMENT. Si une modification ajoute du
+   texte, en retirer ailleurs sur la même page. Contrôle :
        soffice --headless --convert-to pdf rapport.docx && pdfinfo rapport.pdf
+
+   Polices : Sora, Plus Jakarta Sans, JetBrains Mono, Caveat, Mrs Saint Delafield
+   et Poppins sont EMBARQUÉES dans le .docx (dossier word/fonts/, licence OFL).
+   Si Word ne les charge pas, il remplace par Arial : le texte reste lisible,
+   seul le dessin des lettres change.
 
  RÈGLES POUR UNE IA QUI MODIFIE LE FICHIER
    1. Ne jamais changer un nombre, ni en ajouter un.
-   2. Garder les 4 séparateurs de page, les blocs ``` et les encadrés > [!…].
+   2. Garder les 5 séparateurs de page, les blocs ``` et les lignes <!-- … -->.
    3. Une ligne de tableau reste une ligne ; jamais de « | » dans un texte.
    4. Phrases courtes, vouvoiement, aucun sigle comptable sans explication.
    5. Répondre avec le fichier .md complet, rien d'autre.
@@ -27,112 +36,171 @@
  1. EN-TÊTE DU FICHIER (obligatoire, tout en haut)
 --------------------------------------------------------------------------------
    ---
-   entreprise: Client_A — Commerce de gros     (pied de page)
+   entreprise: Client_A — Commerce de gros     (en-tête des pages 2 à 6)
    periode: Exercice 2025 (du 01/01/2025 au 31/12/2025)
    date: 16/12/2026
-   reference: JPO-2026-0042                    (pied de page)
+   reference: JPO-2026-0042                    (en-tête ; le « N° 0042 » du coupon)
    ---
 
 
 --------------------------------------------------------------------------------
- 2. STRUCTURE
+ 2. STRUCTURE : 6 PAGES
 --------------------------------------------------------------------------------
-   ===PAGE===            saut de page (3 dans le fichier → 4 pages)
-   # Titre de page       un seul par page, souligné d'un trait or
-   ## Section           titre de section
-   ### Sous-section     titre or foncé
-   Paragraphe           texte libre ; **gras** autorisé
-   - point              liste à puces
-   1. point             liste numérotée
-   (ligne vide)         sépare les paragraphes
+   ===PAGE===            saut de page (5 dans le fichier → 6 pages)
+
+   Les pages, dans l'ordre : 1 Prise de mesures · 2 Mesure 01 Performance ·
+   3 Mesure 02 Conformité · 4 Mesure 03 Bancabilité · 5 La retouche ·
+   6 Annexe (le détail ratio par ratio).
+
+   # Titre de la page     un seul par page. Après une virgule : le sous-titre
+                          manuscrit.   # Prise de mesures, de votre entreprise
+   # Mesure 01 · Performance
+   **50 / 100 · note C** — ce que l'activité rapporte
+                          (page de mesure : le numéro devient la pastille ronde ;
+                          la ligne en gras qui suit donne le surtitre « 50/100 ·
+                          note C » et le sous-titre manuscrit)
+   # Annexe · le détail de vos mesures, ratio par ratio
+   ## Section             titre de section (Sora)
+   ### Surtitre           petites capitales espacées
+   Paragraphe             texte libre ; **gras** autorisé
+   - point                liste à puces        1. point    liste numérotée
+   (ligne vide)           sépare les paragraphes
+
+   Lignes de réglage (une par ligne, sur leur propre ligne) :
+   <!-- surtitre: Check-up 360 · Dossier sur mesure -->
+                          petit titre en capitales au-dessus du titre (avant le #)
+   <!-- pied: texte -->   texte en petits caractères à droite du pied de page
+                          (page 1 : les coordonnées du cabinet)
+   <!-- pagination: Annexe · page -->
+                          mot placé avant « n / 6 » (par défaut : « Page »)
+   <!-- centre -->        le paragraphe qui suit est centré
+   <!-- mention -->       petit texte gris, jusqu'à la prochaine ligne vide
+   <!-- tout autre commentaire --> est ignoré.
+
+   Page 1 : « ## Vous repartez avec » suivi de 3 puces « - **Titre** : texte »
+   dessine l'encadré à trois colonnes et le coupon doré « N° … ».
 
 
 --------------------------------------------------------------------------------
- 3. TABLEAU
+ 3. TABLEAUX
 --------------------------------------------------------------------------------
-   | Obligation | Votre situation | Ce qu'il faut faire |
+   <!-- table: options -->          (ligne facultative juste avant le tableau)
+   | Date légale | Obligation | Minimum estimé |
    |---|---|---|
-   | CMU | {orange} En retard | Payer l'arriéré, puis l'intégrer à la paie. |
+   | 15 janv. | Cotisations CNPS | 15 000 F |
 
-   La première ligne est l'en-tête (fond noir). Une cellule qui commence par
-   {vert} {orange} {rouge} ou {gris} devient une pastille de couleur.
-   Le tableau n'est jamais coupé entre deux pages.
+   La première ligne est l'en-tête (fond noir, capitales dorées en mono).
+   Une cellule qui commence par {vert} {orange} {rouge} ou {gris} devient une
+   pastille de couleur. Une ligne « | {titre} Nom | | | |» est un bandeau de groupe.
+   Options, séparées par « ; » :
+     petit                 texte et marges réduits (planning, annexe)
+     largeurs: 12,12,38,18,20   largeur des colonnes, en proportions
+     mono: 2,3             colonnes en JetBrains Mono (numéros à partir de 1)
+     gras: 1,2             colonnes en gras
+     droite: 5             colonne alignée à droite
+   Formes particulières :
+     <!-- table: fiche -->    « Établi pour… » : une ligne d'étiquettes et une
+                              ligne de valeurs, présentées en grille de 3 colonnes
+     <!-- table: grille -->   grille des obligations (Obligation | Situation) ;
+                              « {rouge} À régulariser · détail » : le mot est en
+                              gras, le détail (après « · ») en petit. Le paragraphe
+                              qui suit le tableau devient la dernière case,
+                              en écriture manuscrite
+     <!-- table: points -->   « ce que regarde la banque » : coches ✓ ✗ ~,
+                              ligne dorée pour {orange}
+     <!-- table: boite: Titre -->   encadré de cases à cocher « □ … » (2 colonnes)
+   Un tableau n'est jamais coupé entre deux pages.
 
 
 --------------------------------------------------------------------------------
  4. ENCADRÉS
 --------------------------------------------------------------------------------
-   > [!AVIS] Notre avis en une phrase
+   > [!INFO] Vous nous avez dit
    > Texte de l'encadré (plusieurs lignes « > » possibles).
-   > - une puce est possible
 
-   Types : AVIS (fond noir, titre or) · INFO (fond or pâle) ·
-           CONSEIL (or pâle, filet or) · ALERTE (rose, filet rouge) ·
-           OK (vert pâle, filet vert)
+   > [!AVIS] L'éclairage de l'expert
+   > Texte en écriture manuscrite (Caveat) sur fond crème.
+   > signature: l'expert-comptable        (signature manuscrite, facultatif)
+   > tampon: Bancable | à court terme     (tampon incliné, facultatif)
+
+   INFO : bandeau crème avec l'étiquette à gauche. AVIS : fiche crème avec
+   l'ampoule. Les autres types ([!CONSEIL], [!ALERTE], [!OK]) donnent un
+   encadré crème simple.
 
 
 --------------------------------------------------------------------------------
- 5. BLOCS SPÉCIAUX
+ 5. BLOCS SPÉCIAUX (entre deux lignes ```)
 --------------------------------------------------------------------------------
- 5.1 Les deux notes (page 1)
+ 5.1 Les trois mesures (page 1) — couture « ↓ conditionne » et jauges ruban
    ```scores
-   Santé financière | 50 | C | **Fragile.** Phrase d'explication.
-   Conformité | 75 | B | **Correcte.** Phrase d'explication.
+   Performance | 50 | C | **Fragile.** Phrase d'explication. | ce que l'activité rapporte
+   Bancabilité | Bancable | à court terme | Phrase. | l'accès au financement | 3/4
    ```
-   Colonnes : nom | note sur 100 | lettre A à D | phrase.
+   Colonnes : nom | score sur 100 (ou mot du verdict) | lettre A à D | phrase |
+   sous-titre | position du curseur (« n/4 » ou nombre de 0 à 100, facultatif :
+   pour un score chiffré, le curseur suit le score).
 
- 5.2 Indicateur (page 2, un bloc par indicateur)
-   ```indicateur
-   statut: rouge                       vert | orange | rouge | gris
-   titre: Rentabilité                  petit titre en capitales
-   valeur: 1 FCFA gagné sur 100 FCFA vendus   la valeur, en mots si possible
-   mot: À corriger                     étiquette colorée (facultatif)
-   texte: Ce que cela veut dire, en deux phrases.
-   conseil: ce qu'il faut faire (commence par une minuscule).
+ 5.2 Jauges « mètre ruban » (page 2)
+   ```jauges
+   Délai de paiement des clients | 77 jours | 64 | 50 | deux mois et demi · repère 60 jours au plus
    ```
+   Colonnes : libellé | valeur affichée | position du curseur (0 à 100) |
+   position du repère du cabinet, triangle doré (0 à 100) | légende.
+   Les positions sont calculées par le logiciel : ne les modifier que pour une
+   raison précise. Les jauges vont deux par ligne.
 
- 5.3 Graphique « où va votre argent » (barre empilée)
+ 5.3 Ruban de 100 F (page 2, barre empilée)
    ```graphique repartition
-   titre: Pour 100 FCFA vendus, où va votre argent ?
-   Achats de marchandises | 65.6 | #525252
+   titre: Le ruban de 100 F : sur 100 F vendus, où va l'argent ?
+   note: Phrase manuscrite sous la barre.
+   Achats de marchandises | 65.6 | #000000
    Bénéfice | 1.2 | #FFD700
    ```
    Lignes : libellé | valeur (point décimal) | couleur. Le total fait 100.
 
- 5.4 Graphique de comparaison (barres avec repère)
-   ```graphique comparaison
-   titre: Délais de paiement, en jours
-   unite: jours
-   Vos clients vous paient en | 77 | repère 60 j | orange
-   Vous payez vos fournisseurs en | 34 | repère 45 j | orange
-   ```
-   Lignes : libellé | valeur | repère (le nombre sert à placer le trait) |
-   couleur (vert | orange | rouge).
-
- 5.5 Action du plan (page 4, 4 blocs maximum)
-   ```action
-   priorite: 1                 1 = URGENT (rouge), 2 = IMPORTANT (noir),
-                               3 = UTILE (jaune)
-   titre: Faire payer vos clients plus vite
-   pourquoi: c'est la cause principale de votre découvert.
-   comment: relance dès le lendemain de l'échéance et acompte à la commande.
-   gain: environ 7 millions FCFA de trésorerie        (facultatif)
-   delai: 3 à 6 mois
-   outil: Flow Sell
+ 5.4 Chiffres clés (cartes noires, chiffre doré)
+   ```chiffres
+   +6,8 M F | de trésorerie libérée si vos clients paient en 60 jours au lieu de 77.
    ```
 
- 5.6 Mention en petits caractères
-   <!-- mention -->
-   Texte de la mention sur une ou plusieurs lignes, sans ligne vide.
+ 5.5 Cartes (budget, financement, cap 2027, proposition…)
+   ```cartes
+   largeurs: 64,36               proportions des cartes (facultatif)
+   disposition: uni              (facultatif) une seule boîte découpée par filets
+   style: blanc                  noir | creme | blanc | or | nu
+   etiquette: Titre en capitales
+   titre: Gros titre             (une ligne « taille: 17 » dans la carte en règle la taille)
+   texte: un paragraphe          (autant de lignes « texte: » que voulu)
+   main: texte manuscrit
+   grand: 376 000 F              grand chiffre doré
+   ligne: Libellé | 3 000 000 F  ligne de montant (libellé | valeur)
+   total: Au moins | 4 517 000 F ligne de total
+   petit: note en petits caractères
+   note: note manuscrite
+   signature: …    tampon: Bancable | à court terme
+   ---                           carte suivante
+   style: noir
+   …
+   ```
+
+ 5.6 Votre décision (page 5)
+   ```decision
+   cases: J'accepte la proposition | Je souhaite un échange | Je réfléchis
+   champs: Date | Nom et signature du dirigeant
+   ```
+   Le coupon doré « BON POUR ACCORD · N° … » est ajouté automatiquement.
+
+   Les anciens blocs « indicateur », « action » et « graphique comparaison » du
+   rapport de 4 pages n'existent plus : leur texte s'afficherait tel quel.
 
 
 --------------------------------------------------------------------------------
- 6. SI LE RAPPORT DÉBORDE SUR UNE 5e PAGE
+ 6. SI LE RAPPORT DÉBORDE SUR UNE 7e PAGE
 --------------------------------------------------------------------------------
-   Repérer la page trop longue, puis dans l'ordre :
+   Repérer la page trop longue (la page 3 est la plus chargée), puis dans l'ordre :
      1. raccourcir les phrases de cette page ;
-     2. retirer le paragraphe « En clair » (page 2) ou « Comment lire ce
-        rapport » (page 1) ;
-     3. retirer une ligne d'un tableau ou un « conseil » d'indicateur.
-   Ne pas réduire la taille du texte ni les marges.
+     2. retirer le paragraphe « Comment lire ce rapport » (page 1) ;
+     3. retirer une ligne du planning ou une légende de jauge.
+   Ne pas réduire la taille du texte ni les marges. Le logiciel (backend/app/
+   report.py) fait ces réductions tout seul, par niveaux « compact ».
 ================================================================================
