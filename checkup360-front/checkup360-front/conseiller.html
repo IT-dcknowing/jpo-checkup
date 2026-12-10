@@ -40,9 +40,14 @@
 <header style="position: sticky; top: 0; z-index: 20; background: rgba(255,255,255,0.92); backdrop-filter: blur(14px); border-bottom: 1px solid #E0E0E0">
 <div style="max-width: 1320px; margin: 0 auto; padding: 0 24px; min-height: 68px; display: flex; align-items: center; gap: 16px; flex-wrap: wrap">
 <a href="index.html" style="text-decoration: none; color: #000000"><span style="display: flex; align-items: center; gap: 14px"><img src="assets/img/logo-dc-knowing.png" alt="DC-KNOWING — The bespoke partner" style="height: 34px; width: auto; display: block"><span aria-hidden="true" style="width: 1px; height: 40px; background: #E0E0E0"></span><span class="lockup"><span class="script" style="font-size: 28px; margin-bottom: -10px; position: relative; z-index: 1">Journées</span><span class="wm" style="font-size: 15px">PORTES OUVERTES</span><svg viewBox="0 0 300 44" aria-hidden="true" style="width: 92px; height: auto; display: block; margin-top: 2px"><path d="M8 13 C 90 4, 210 2, 294 6 C 297 8, 293 10, 288 10 C 200 11, 100 16, 10 20 C 4 20, 2 15, 8 13 Z" fill="#000000"></path><path d="M64 38 C 120 27, 190 21, 252 18 C 257 18, 257 21, 252 22 C 190 27, 128 34, 68 42 C 60 43, 58 40, 64 38 Z" fill="#000000"></path></svg></span></span></a>
+<nav aria-label="Espace conseiller" style="display: flex; gap: 4px; padding: 4px; border: 1px solid #E0E0E0; border-radius: 14px; background: #FFFFFF">
+<sc-for list="{{views}}" as="v" hint-placeholder-count="2"><button type="button" class="{{v.cls}}" aria-pressed="{{v.pressed}}" onClick="{{v.pick}}">{{v.l}}</button></sc-for>
+</nav>
+<sc-if value="{{showListe}}" hint-placeholder-val="{{true}}">
 <nav aria-label="Jour de l’événement" style="display: flex; gap: 4px; padding: 4px; border: 1px solid #E0E0E0; border-radius: 14px; background: #FFFFFF">
 <sc-for list="{{days}}" as="d" hint-placeholder-count="3"><button type="button" class="{{d.cls}}" aria-pressed="{{d.pressed}}" onClick="{{d.pick}}">{{d.l}}</button></sc-for>
 </nav>
+</sc-if>
 <div style="margin-left: auto; display: flex; align-items: center; gap: 10px; flex-wrap: wrap">
 <span class="bdg b-run"><span class="dot y"></span>Flux en direct</span>
 <span style="display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600"><span class="m" style="width: 32px; height: 32px; border-radius: 50%; background: #000000; color: #FFD700; display: grid; place-items: center; font-size: 12px">{{initials}}</span>{{userName}}</span>
@@ -51,6 +56,7 @@
 </div>
 </header>
 
+<sc-if value="{{showListe}}" hint-placeholder-val="{{true}}">
 <main style="flex: 1; max-width: 1320px; width: 100%; margin: 0 auto; padding: 28px 24px 48px; display: flex; flex-direction: column; gap: 22px">
 <div style="display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap">
 <div><p class="micro">{{dayLong}}</p><h1 style="font-size: clamp(1.6rem, 3vw, 2.25rem); margin-top: 6px">Diagnostics du jour</h1></div>
@@ -59,6 +65,16 @@
 <a class="btn btn-a btn-sm" href="index.html"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Nouveau dépôt au stand</a>
 </div>
 </div>
+
+<sc-if value="{{hasTodo}}" hint-placeholder-val="{{false}}">
+<section class="note up" aria-label="Dossiers en attente d’une action" style="display: flex; gap: 12px; flex-wrap: wrap; align-items: center; justify-content: space-between">
+<p style="font-size: 14px"><b>Dossiers en attente d’une action du cabinet</b> · le client ne reçoit aucun rapport tant que le dossier n’est pas complété, généré puis validé.</p>
+<div style="display: flex; gap: 8px; flex-wrap: wrap">
+<sc-if value="{{showTodoComp}}" hint-placeholder-val="{{false}}"><button type="button" class="btn btn-a btn-sm" onClick="{{todoComp}}">{{aCompleter}} à compléter</button></sc-if>
+<sc-if value="{{showTodoVal}}" hint-placeholder-val="{{false}}"><button type="button" class="btn btn-p btn-sm" onClick="{{todoVal}}">{{aValiderN}} à valider</button></sc-if>
+</div>
+</section>
+</sc-if>
 
 <section style="display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px" aria-label="Indicateurs du jour">
 <div class="card up" style="padding: 18px; display: flex; flex-direction: column; gap: 8px"><span class="micro muted">Dépôts</span><span class="m" style="font-size: 30px; font-weight: 700; line-height: 1">{{stats.total}}<span style="font-size: 15px; color: #525252"> / 15</span></span><div class="bar"><i style="width: {{stats.capPct}}%"></i></div><span class="hint">Capacité prévue par jour</span></div>
@@ -83,7 +99,7 @@
 <sc-if value="{{hasRows}}" hint-placeholder-val="{{true}}">
 <div style="overflow-x: auto; border-radius: 16px; border: 1px solid #E0E0E0">
 <table class="t">
-<thead><tr><th scope="col">Heure</th><th scope="col">Entreprise</th><th scope="col">Type</th><th scope="col">Statut</th><th scope="col">Performance</th><th scope="col">Conformité</th><th scope="col">Données</th><th scope="col">Entretien</th><th scope="col"><span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0)">Actions</span></th></tr></thead>
+<thead><tr><th scope="col">Heure</th><th scope="col">Entreprise</th><th scope="col">Type</th><th scope="col">Statut</th><th scope="col">Performance</th><th scope="col">Conformité</th><th scope="col">Données</th><th scope="col">Entretien</th><th scope="col" style="position: relative"><span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0)">Actions</span></th></tr></thead>
 <tbody>
 <sc-for list="{{rows}}" as="r" hint-placeholder-count="6">
 <tr class="{{r.trCls}}">
@@ -115,6 +131,151 @@
 </sc-if>
 <p class="hint">Les noms réels ne sont visibles que dans cet espace réservé aux conseillers.</p>
 </section>
+</main>
+</sc-if>
+
+<!-- ========== COMPLÉTER LE DOSSIER ========== -->
+<sc-if value="{{showComp}}" hint-placeholder-val="{{false}}">
+<main style="flex: 1; max-width: 1100px; width: 100%; margin: 0 auto; padding: 24px 24px 120px; display: flex; flex-direction: column; gap: 20px">
+<div style="display: flex; flex-direction: column; gap: 10px">
+<button type="button" class="btn btn-t btn-sm" onClick="{{comp.back}}" style="align-self: flex-start"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 18l-6-6 6-6"></path></svg>Retour à la liste</button>
+<div><p class="micro muted">{{comp.ref}} · Compléter le dossier</p><h1 style="font-size: clamp(1.5rem, 3vw, 2.1rem); margin-top: 6px">{{comp.nom}}</h1></div>
+</div>
+
+<sc-if value="{{comp.loading}}" hint-placeholder-val="{{false}}"><div class="card" style="padding: 28px; display: grid; gap: 12px"><div class="sk" style="width: 60%"></div><div class="sk" style="width: 85%"></div><div class="sk" style="width: 40%"></div></div></sc-if>
+
+<sc-if value="{{comp.sections}}" hint-placeholder-val="{{true}}">
+<div class="note up" role="status" style="display: flex; flex-direction: column; gap: 6px">
+<p style="font-size: 14px"><b>Statut : {{comp.stL}}.</b> Les réponses d’origine du client sont conservées ; chaque champ que vous modifiez est marqué « complété par le cabinet » et inscrit au journal d’audit.</p>
+<sc-if value="{{comp.hasManquants}}" hint-placeholder-val="{{false}}"><ul style="margin: 0; padding-left: 18px; font-size: 14px"><sc-for list="{{comp.manquants}}" as="m" hint-placeholder-count="1"><li>Manque : <b>{{m.t}}</b></li></sc-for></ul></sc-if>
+<sc-if value="{{comp.ro}}" hint-placeholder-val="{{false}}"><p style="font-size: 13px; color: #92400E"><b>Lecture seule</b> : votre compte ne peut pas modifier les dossiers.</p></sc-if>
+</div>
+
+<sc-if value="{{comp.hasAvis}}" hint-placeholder-val="{{false}}">
+<section class="card" style="padding: 20px; display: flex; flex-direction: column; gap: 10px" aria-label="{{comp.avisT}}">
+<h2 class="micro" style="font-family: 'Plus Jakarta Sans', sans-serif">{{comp.avisT}} · à lire avant l’entretien</h2>
+<dl style="margin: 0; display: grid; gap: 6px; font-size: 14px"><sc-for list="{{comp.avisLignes}}" as="a" hint-placeholder-count="3"><div style="display: flex; gap: 10px; flex-wrap: wrap"><dt style="min-width: 150px; color: #525252">{{a.l}}</dt><dd style="margin: 0; font-weight: 600">{{a.v}}</dd></div></sc-for></dl>
+</section>
+</sc-if>
+
+<sc-for list="{{comp.sections}}" as="sec" hint-placeholder-count="4">
+<section class="card cmp" style="padding: 22px; display: flex; flex-direction: column; gap: 16px" aria-label="{{sec.t}}">
+<h2 class="micro" style="font-family: 'Plus Jakarta Sans', sans-serif">{{sec.t}}</h2>
+<div class="cmp-grid">
+<sc-for list="{{sec.fields}}" as="f" hint-placeholder-count="4">
+<div class="fld">
+<span class="lbl" id="l-{{f.k}}">{{f.l}}<sc-if value="{{f.cab}}" hint-placeholder-val="{{false}}"><span class="bdg b-acc cmp-flag">Complété par le cabinet</span></sc-if><sc-if value="{{f.pend}}" hint-placeholder-val="{{false}}"><span class="bdg b-run cmp-flag">À enregistrer</span></sc-if></span>
+<sc-if value="{{f.isText}}" hint-placeholder-val="{{false}}"><input class="in" aria-labelledby="l-{{f.k}}" value="{{f.v}}" onChange="{{f.on}}" disabled="{{f.ro}}" placeholder="{{f.ph}}"></sc-if>
+<sc-if value="{{f.isArea}}" hint-placeholder-val="{{false}}"><textarea class="in" aria-labelledby="l-{{f.k}}" maxLength="200" value="{{f.v}}" onChange="{{f.on}}" disabled="{{f.ro}}"></textarea></sc-if>
+<sc-if value="{{f.isSelect}}" hint-placeholder-val="{{false}}"><select class="in" aria-labelledby="l-{{f.k}}" value="{{f.v}}" onChange="{{f.on}}" disabled="{{f.ro}}"><sc-for list="{{f.opts}}" as="o" hint-placeholder-count="4"><option value="{{o.v}}">{{o.t}}</option></sc-for></select></sc-if>
+<sc-if value="{{f.isChips}}" hint-placeholder-val="{{false}}"><div role="group" aria-labelledby="l-{{f.k}}" style="display: flex; flex-wrap: wrap; gap: 6px"><sc-for list="{{f.opts}}" as="o" hint-placeholder-count="3"><button type="button" class="{{o.cls}}" aria-pressed="{{o.pressed}}" onClick="{{o.pick}}" disabled="{{f.ro}}">{{o.t}}</button></sc-for></div></sc-if>
+</div>
+</sc-for>
+</div>
+</section>
+</sc-for>
+
+<section class="card cmp" style="padding: 22px; display: flex; flex-direction: column; gap: 14px" aria-label="Obligations">
+<h2 class="micro" style="font-family: 'Plus Jakarta Sans', sans-serif">Obligations</h2>
+<sc-for list="{{comp.oblBlocs}}" as="b" hint-placeholder-count="5">
+<div class="obl-b">
+<p class="micro muted">{{b.t}}</p>
+<div class="cmp-grid" style="margin-top: 10px">
+<sc-for list="{{b.fields}}" as="f" hint-placeholder-count="3">
+<div class="fld"><span class="lbl" id="l-{{f.k}}">{{f.l}}<sc-if value="{{f.cab}}" hint-placeholder-val="{{false}}"><span class="bdg b-acc cmp-flag">Complété par le cabinet</span></sc-if><sc-if value="{{f.pend}}" hint-placeholder-val="{{false}}"><span class="bdg b-run cmp-flag">À enregistrer</span></sc-if></span>
+<div role="group" aria-labelledby="l-{{f.k}}" style="display: flex; flex-wrap: wrap; gap: 6px"><sc-for list="{{f.opts}}" as="o" hint-placeholder-count="3"><button type="button" class="{{o.cls}}" aria-pressed="{{o.pressed}}" onClick="{{o.pick}}" disabled="{{f.ro}}">{{o.t}}</button></sc-for></div></div>
+</sc-for>
+</div>
+</div>
+</sc-for>
+</section>
+
+<section class="card cmp" style="padding: 22px; display: flex; flex-direction: column; gap: 12px" aria-label="Chiffres du dossier">
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; align-items: baseline"><h2 class="micro" style="font-family: 'Plus Jakarta Sans', sans-serif">Chiffres (en F CFA)</h2><span class="hint">Saisie à la place d’un document ; montants laissés vides ignorés</span></div>
+<div class="chf-row chf-head" aria-hidden="true"><span>Poste</span><span>Dernière année (N)</span><span>Année d’avant (N-1)</span></div>
+<sc-for list="{{comp.chiffresGroups}}" as="g" hint-placeholder-count="3">
+<p class="micro muted chf-t">{{g.t}}</p>
+<sc-for list="{{g.rows}}" as="r" hint-placeholder-count="5"><div class="chf-row"><span>{{r.l}}</span><input class="in m" inputMode="numeric" value="{{r.vN}}" onChange="{{r.onN}}" placeholder="Année N" aria-label="{{r.aN}}" disabled="{{r.ro}}"><input class="in m" inputMode="numeric" value="{{r.vN1}}" onChange="{{r.onN1}}" placeholder="Année N-1" aria-label="{{r.aN1}}" disabled="{{r.ro}}"></div></sc-for>
+</sc-for>
+</section>
+
+<section class="card cmp" style="padding: 22px; display: flex; flex-direction: column; gap: 12px" aria-label="Documents">
+<div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; align-items: center"><h2 class="micro" style="font-family: 'Plus Jakarta Sans', sans-serif">Documents du client</h2>
+<label class="btn btn-g btn-sm {{comp.docsCls}}" style="position: relative">Ajouter des documents<input type="file" multiple="{{true}}" accept=".csv,.xlsx,.pdf" onChange="{{comp.addDocs}}" disabled="{{comp.ro}}" style="position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%"></label></div>
+<sc-if value="{{comp.noDocs}}" hint-placeholder-val="{{true}}"><p class="hint">Aucun document pour l’instant. Balance, bilan, grand livre, déclarations ou attestations : CSV, XLSX ou PDF, 20 Mo maximum par fichier.</p></sc-if>
+<ul style="list-style: none; margin: 0; padding: 0; display: grid; gap: 8px"><sc-for list="{{comp.docs}}" as="x" hint-placeholder-count="2"><li style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 10px 12px; border: 1px solid #E0E0E0; border-radius: 12px; font-size: 14px"><b style="flex: 1; min-width: 180px; overflow: hidden; text-overflow: ellipsis">{{x.nom}}</b><span class="hint">{{x.taille}}</span><span class="bdg b-info">{{x.par}}</span></li></sc-for></ul>
+</section>
+
+<sc-if value="{{comp.hasChamps}}" hint-placeholder-val="{{false}}">
+<section class="card cmp" style="padding: 22px; display: flex; flex-direction: column; gap: 12px" aria-label="Historique des compléments">
+<h2 class="micro" style="font-family: 'Plus Jakarta Sans', sans-serif">Compléments du cabinet</h2>
+<ul style="list-style: none; margin: 0; padding: 0; display: grid; gap: 6px"><sc-for list="{{comp.champs}}" as="x" hint-placeholder-count="2"><li class="m" style="font-size: 12px; color: #525252"><b style="color: #000000">{{x.l}}</b> · <sc-if value="{{x.detail}}" hint-placeholder-val="{{false}}">{{x.ancienne}} → {{x.nouvelle}} · </sc-if>{{x.meta}}</li></sc-for></ul>
+</section>
+</sc-if>
+
+<div class="cmp-bar" role="region" aria-label="Actions sur le dossier">
+<div style="max-width: 1100px; margin: 0 auto; padding: 12px 24px; display: flex; gap: 10px; flex-wrap: wrap; align-items: center; justify-content: flex-end">
+<sc-if value="{{comp.busyGen}}" hint-placeholder-val="{{false}}"><span class="hint" style="margin-right: auto"><span class="spin" style="display: inline-block; vertical-align: middle; margin-right: 8px"></span>Génération du rapport en cours : jusqu’à 5 minutes, ne fermez pas cette page.</span></sc-if>
+<button type="button" class="btn btn-g {{comp.saveCls}}" onClick="{{comp.save}}" disabled="{{comp.saveDis}}">Enregistrer les compléments</button>
+<sc-if value="{{comp.isComp}}" hint-placeholder-val="{{false}}"><button type="button" class="btn btn-a {{comp.genCls}}" onClick="{{comp.generer}}" disabled="{{comp.ro}}">Générer le rapport</button></sc-if>
+<sc-if value="{{comp.isVal}}" hint-placeholder-val="{{false}}">
+<button type="button" class="btn btn-g" onClick="{{comp.openReport}}">Relire le rapport</button>
+<button type="button" class="btn btn-p {{comp.validerCls}}" onClick="{{comp.valider}}" disabled="{{comp.ro}}">Valider l’envoi au client</button>
+</sc-if>
+</div>
+</div>
+</sc-if>
+</main>
+</sc-if>
+
+<!-- ========== SATISFACTION ========== -->
+<sc-if value="{{showSat}}" hint-placeholder-val="{{false}}">
+<main style="flex: 1; max-width: 1320px; width: 100%; margin: 0 auto; padding: 28px 24px 48px; display: flex; flex-direction: column; gap: 22px">
+<div style="display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap">
+<div><p class="micro">Stratégie 2027</p><h1 style="font-size: clamp(1.6rem, 3vw, 2.25rem); margin-top: 6px">Satisfaction et attentes</h1></div>
+<div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center">
+<label><span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0)">Jour</span><select class="in" value="{{sat.jour.value}}" onChange="{{sat.jour.on}}"><option value="">Les 3 jours</option><option value="2026-12-16">Mer. 16</option><option value="2026-12-17">Jeu. 17</option><option value="2026-12-18">Ven. 18</option></select></label>
+<label><span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0)">Type de client</span><select class="in" value="{{sat.type.value}}" onChange="{{sat.type.on}}"><option value="">Tous les clients</option><option value="ACTUEL">Adhérents CGA</option><option value="REACTIVER">Clients du cabinet</option><option value="PROSPECT">Prospects</option></select></label>
+<button type="button" class="btn btn-g btn-sm" onClick="{{sat.exportCsv}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v12M6 10l6 6 6-6M4 20h16"></path></svg>Exporter (Excel)</button>
+</div>
+</div>
+
+<sc-if value="{{sat.loading}}" hint-placeholder-val="{{false}}"><div class="card" style="padding: 28px; display: grid; gap: 12px"><div class="sk" style="width: 60%"></div><div class="sk" style="width: 85%"></div></div></sc-if>
+<sc-if value="{{sat.none}}" hint-placeholder-val="{{false}}"><div class="note">Aucune réponse à afficher pour le moment.</div></sc-if>
+
+<sc-if value="{{sat.has}}" hint-placeholder-val="{{true}}">
+<section style="display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px" aria-label="Indicateurs de satisfaction">
+<div class="card up" style="padding: 18px; display: flex; flex-direction: column; gap: 8px"><span class="micro muted">Réponses</span><span class="m" style="font-size: 30px; font-weight: 700; line-height: 1">{{sat.nb}}</span></div>
+<div class="card up d1" style="padding: 18px; display: flex; flex-direction: column; gap: 8px"><span class="micro muted">Note moyenne</span><span class="m" style="font-size: 30px; font-weight: 700; line-height: 1">{{sat.note}}<span style="font-size: 15px; color: #525252"> / 5</span></span></div>
+<div class="card up d2" style="padding: 18px; display: flex; flex-direction: column; gap: 8px"><span class="micro muted">Recommandent (9-10)</span><span class="m" style="font-size: 30px; font-weight: 700; line-height: 1; color: #15803D">{{sat.reco}}</span></div>
+<div class="card up d3" style="padding: 18px; display: flex; flex-direction: column; gap: 8px"><span class="micro muted">Critiques (0-6)</span><span class="m" style="font-size: 30px; font-weight: 700; line-height: 1; color: #DC2626">{{sat.crit}}</span></div>
+<div class="card up d4 dk" style="padding: 18px; display: flex; flex-direction: column; gap: 8px; background: #000000; color: #FFFFFF; border-color: #000000"><span class="micro" style="color: #FFD700">Rendez-vous demandés</span><span class="m" style="font-size: 30px; font-weight: 700; line-height: 1">{{sat.rdv}}</span><span class="hint" style="color: #D4D4D4">Prospects qui veulent en parler</span></div>
+</section>
+
+<sc-if value="{{sat.hasAlertes}}" hint-placeholder-val="{{false}}"><div class="note" role="status" style="border-color: #DC2626; background: #FEF4F4"><b>{{sat.nbAlertes}} alerte(s) à rappeler sous 48 heures</b> : note globale de 2 ou moins, ou recommandation de 6 ou moins avec accord pour être recontacté (lignes marquées « Rappeler » ci-dessous).</div></sc-if>
+
+<section style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px">
+<div class="card" style="padding: 20px; display: flex; flex-direction: column; gap: 12px"><h2 class="micro" style="font-family: 'Plus Jakarta Sans', sans-serif">Ce que nous faisons bien</h2>
+<sc-if value="{{sat.hasForts}}" hint-placeholder-val="{{false}}"><ol class="rk"><sc-for list="{{sat.forts}}" as="x" hint-placeholder-count="3"><li><span>{{x.l}}</span><span class="bar"><i style="width: {{x.pct}}%"></i></span><b class="m">{{x.n}}</b></li></sc-for></ol></sc-if></div>
+<div class="card" style="padding: 20px; display: flex; flex-direction: column; gap: 12px"><h2 class="micro" style="font-family: 'Plus Jakarta Sans', sans-serif">Ce que nous devons améliorer</h2>
+<sc-if value="{{sat.hasMieux}}" hint-placeholder-val="{{false}}"><ol class="rk"><sc-for list="{{sat.mieux}}" as="x" hint-placeholder-count="3"><li><span>{{x.l}}</span><span class="bar"><i style="width: {{x.pct}}%; background: #DC2626"></i></span><b class="m">{{x.n}}</b></li></sc-for></ol></sc-if></div>
+<div class="card" style="padding: 20px; display: flex; flex-direction: column; gap: 12px"><h2 class="micro" style="font-family: 'Plus Jakarta Sans', sans-serif">Attentes des prospects</h2>
+<sc-if value="{{sat.hasProsp}}" hint-placeholder-val="{{false}}"><ol class="rk"><sc-for list="{{sat.attProsp}}" as="x" hint-placeholder-count="3"><li><span>{{x.l}}</span><span class="bar"><i style="width: {{x.pct}}%; background: #FFD700"></i></span><b class="m">{{x.n}}</b></li></sc-for></ol></sc-if></div>
+</section>
+
+<sc-if value="{{sat.hasAttentes}}" hint-placeholder-val="{{false}}">
+<section class="card" style="padding: 20px; display: flex; flex-direction: column; gap: 10px"><h2 class="micro" style="font-family: 'Plus Jakarta Sans', sans-serif">Attentes 2027 des clients</h2>
+<ul style="margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: 14px"><sc-for list="{{sat.attentes}}" as="x" hint-placeholder-count="2"><li>{{x.t}}</li></sc-for></ul></section>
+</sc-if>
+
+<section class="card" style="padding: 18px; display: flex; flex-direction: column; gap: 12px"><h2 class="micro" style="font-family: 'Plus Jakarta Sans', sans-serif">Toutes les réponses</h2>
+<div style="overflow-x: auto; border-radius: 16px; border: 1px solid #E0E0E0"><table class="t" style="min-width: 760px">
+<thead><tr><th scope="col">Jour</th><th scope="col">Entreprise</th><th scope="col">Type</th><th scope="col">Note</th><th scope="col">Recommandation</th><th scope="col">Recontact</th><th scope="col">Suivi</th></tr></thead>
+<tbody><sc-for list="{{sat.rows}}" as="r" hint-placeholder-count="4"><tr><td class="m" style="font-size: 13px">{{r.jour}}</td><td><b>{{r.entreprise}}</b><span class="m" style="display: block; font-size: 11px; color: #525252">{{r.ref}}</span></td><td>{{r.typeL}}</td><td class="m">{{r.note}}</td><td class="m">{{r.reco}}</td><td>{{r.rappel}}</td><td><sc-if value="{{r.alerte}}" hint-placeholder-val="{{false}}"><span class="bdg b-bad">Rappeler sous 48 h</span></sc-if></td></tr></sc-for></tbody>
+</table></div>
+<p class="hint">Les réponses ne figurent pas dans le rapport du client. Lecture réservée aux conseillers, managers et dirigeant.</p>
+</section>
+</sc-if>
 </main>
 </sc-if>
 
@@ -155,6 +316,17 @@
 </div>
 </sc-if>
 
+<sc-if value="{{sel.isComp}}" hint-placeholder-val="{{false}}">
+<div style="padding: 16px; border-radius: 16px; background: #FEF3C7; border: 1px solid #F2C200; display: flex; flex-direction: column; gap: 10px">
+<p style="font-size: 14px"><b>Dossier à compléter.</b> Le client a déposé ce qu’il pouvait ; il ne recevra son rapport qu’après votre complément, la génération et votre validation.</p>
+<sc-if value="{{sel.hasManquants}}" hint-placeholder-val="{{false}}"><ul style="margin: 0; padding-left: 18px; font-size: 14px"><sc-for list="{{sel.manquants}}" as="m" hint-placeholder-count="1"><li>Manque : <b>{{m.t}}</b></li></sc-for></ul></sc-if>
+</div>
+</sc-if>
+
+<sc-if value="{{sel.isVal}}" hint-placeholder-val="{{false}}">
+<div style="padding: 16px; border-radius: 16px; background: #FEF9E7; border: 1px solid #FFD700"><p style="font-size: 14px"><b>Rapport généré, en attente de votre validation.</b> Relisez-le : rapport, honoraires et planning ne partent chez le client qu’après « Valider l’envoi ».</p></div>
+</sc-if>
+
 <sc-if value="{{sel.hasAlerts}}" hint-placeholder-val="{{false}}">
 <div><h3 class="micro" style="font-family: 'Plus Jakarta Sans', sans-serif">Alertes</h3>
 <ul style="list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px">
@@ -181,7 +353,11 @@
 </div>
 
 <div style="padding: 16px 24px; border-top: 1px solid #E0E0E0; display: flex; gap: 10px; flex-wrap: wrap">
-<sc-if value="{{sel.hasScore}}" hint-placeholder-val="{{true}}"><button type="button" class="btn btn-a" onClick="{{openReport}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"></path><circle cx="12" cy="12" r="3"></circle></svg>Ouvrir le rapport</button>
+<sc-if value="{{sel.isComp}}" hint-placeholder-val="{{false}}"><button type="button" class="btn btn-a" onClick="{{openComp}}">Compléter le dossier</button></sc-if>
+<sc-if value="{{sel.isVal}}" hint-placeholder-val="{{false}}"><button type="button" class="btn btn-g" onClick="{{openReport}}">Relire le rapport</button>
+<button type="button" class="btn btn-p {{validerCls}}" onClick="{{valider}}">Valider l’envoi</button>
+<button type="button" class="btn btn-g" onClick="{{openComp}}">Modifier le dossier</button></sc-if>
+<sc-if value="{{sel.showEnvBtns}}" hint-placeholder-val="{{true}}"><button type="button" class="btn btn-a" onClick="{{openReport}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"></path><circle cx="12" cy="12" r="3"></circle></svg>Ouvrir le rapport</button>
 <button type="button" class="btn btn-g {{resendCls}}" onClick="{{resend}}">Renvoyer l’e-mail</button>
 <button type="button" class="btn btn-p" onClick="{{markDone}}" disabled="{{sel.entDone}}">{{sel.entBtn}}</button></sc-if>
 <sc-if value="{{sel.noScore}}" hint-placeholder-val="{{false}}"><button type="button" class="btn btn-g" onClick="{{closeSel}}">Fermer</button></sc-if>
@@ -217,6 +393,7 @@
 <script src="assets/js/vendor/preact.min.js"></script>
 <script src="assets/js/dc-runtime.js"></script>
 <script src="assets/js/api.js"></script>
+<script src="assets/js/formulaire-k.js"></script>
 <script src="assets/js/app-conseiller.js"></script>
 <script src="assets/js/boot-conseiller.js"></script>
 </body>

@@ -148,7 +148,8 @@
     var out = [];
     for (var i = 0; i < list.length; i++) {
       var r = renderNode(list[i], scope);
-      if (r !== null && r !== undefined) out.push(r);
+      /* Un bloc masqué garde sa place (null) : sinon les blocs suivants changent de position et sont recréés, ce qui fait perdre le focus au champ en cours de saisie. */
+      out.push(r === undefined ? null : r);
     }
     return out;
   }
