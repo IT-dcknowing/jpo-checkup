@@ -37,6 +37,14 @@ class FakeLLM:
         return validate(self.payload), "fake/model:free"
 
 
+@pytest.fixture(autouse=True)
+def _sans_reglages_locaux(monkeypatch):
+    """Les tests ne dépendent jamais du fichier .env d'un poste (clé Anthropic, espace de travail, fournisseur d'IA)."""
+    for k in ("ANTHROPIC_API_KEY", "ANTHROPIC_WORKSPACE_ID", "ANTHROPIC_MODELS", "ANTHROPIC_EFFORT", "ANTHROPIC_MAX_TOKENS", "LLM_PROVIDER",
+              "LLM_TIMEOUT", "LLM_BUDGET"):
+        monkeypatch.delenv(k, raising=False)
+
+
 @pytest.fixture
 def settings(tmp_path, monkeypatch):
     for k in ("OPENROUTER_API_KEY", "ANTHROPIC_API_KEY", "ANTHROPIC_MODELS", "ANTHROPIC_EFFORT", "ANTHROPIC_MAX_TOKENS", "LLM_PROVIDER",

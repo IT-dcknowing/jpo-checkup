@@ -28,8 +28,10 @@ DEFAULT_MODELS = [
     "particle-ai/particle-1:free",
 ]
 
-# IA directe (API Anthropic) : Claude Haiku 5.5, effort « medium » (niveaux acceptés : low, medium, high, xhigh, max).
-DEFAULT_ANTHROPIC_MODELS = ["claude-haiku-5-5"]
+# IA directe (API Anthropic) : Claude Sonnet 5.5, effort « medium » (niveaux acceptés : low, medium, high, xhigh, max).
+# Sonnet 5.5 : réflexion adaptative active par défaut, ni « temperature » ni « top_p » (400), effort par défaut « high »
+# (réglé ici sur « medium » : extraction de chiffres, le moteur de calcul contrôle ensuite le résultat).
+DEFAULT_ANTHROPIC_MODELS = ["claude-sonnet-5-5"]
 DEFAULT_ANTHROPIC_EFFORT = "medium"
 ANTHROPIC_EFFORTS = ("low", "medium", "high", "xhigh", "max")
 
@@ -131,6 +133,8 @@ class Settings:
         # IA directe (API Anthropic) : prioritaire dès que ANTHROPIC_API_KEY est renseignée (LLM_PROVIDER=openrouter pour
         # forcer l'ancien circuit). Sans clé Anthropic, rien ne change : OpenRouter reste utilisé.
         self.anthropic_api_key = e("ANTHROPIC_API_KEY", "").strip()
+        # Clé non rattachée à un espace de travail : Anthropic exige l'en-tête « anthropic-workspace-id » (wrkspc_…)
+        self.anthropic_workspace_id = e("ANTHROPIC_WORKSPACE_ID", "").strip()
         self.anthropic_models = _csv("ANTHROPIC_MODELS", DEFAULT_ANTHROPIC_MODELS)  # ordre de repli
         effort = e("ANTHROPIC_EFFORT", DEFAULT_ANTHROPIC_EFFORT).strip().lower()
         self.anthropic_effort = effort if effort in ANTHROPIC_EFFORTS else DEFAULT_ANTHROPIC_EFFORT

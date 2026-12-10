@@ -1,4 +1,4 @@
-"""Client IA Anthropic (API directe, Claude Haiku 5.5) : le vrai SDK `anthropic` tourne sur un transport HTTP simulé,
+"""Client IA Anthropic (API directe, Claude Sonnet 5.5) : le vrai SDK `anthropic` tourne sur un transport HTTP simulé,
 donc ces tests vérifient ce qui part réellement vers l'API (modèle, effort, absence de « temperature »)."""
 import json
 
@@ -22,7 +22,7 @@ def reponse(payload=None, *, texte=None, stop_reason="end_turn", blocs=None):
     texte = json.dumps(payload) if texte is None and payload is not None else texte
     content = blocs if blocs is not None else [{"type": "text", "text": texte or ""}]
     return httpx2.Response(200, json={
-        "id": "msg_1", "type": "message", "role": "assistant", "model": "claude-haiku-5-5", "content": content,
+        "id": "msg_1", "type": "message", "role": "assistant", "model": "claude-sonnet-5-5", "content": content,
         "stop_reason": stop_reason, "stop_sequence": None,
         "usage": {"input_tokens": 1200, "output_tokens": 800},
     })
@@ -48,7 +48,7 @@ def test_fournisseur_anthropic_des_que_la_cle_existe(monkeypatch, tmp_path):
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
     s = Settings()
-    assert s.llm_provider == "anthropic" and s.ia_cle_presente and s.ia_modeles == ["claude-haiku-5-5"]
+    assert s.llm_provider == "anthropic" and s.ia_cle_presente and s.ia_modeles == ["claude-sonnet-5-5"]
     assert s.anthropic_effort == "medium"
     assert isinstance(make_llm_client(s), AnthropicClient)
 
@@ -84,11 +84,11 @@ def test_conformite_ia_avec_anthropic(monkeypatch, tmp_path):
 def test_meta_annonce_le_modele_actif(settings, client):
     settings.anthropic_api_key, settings.llm_provider = "sk-ant-test", "anthropic"
     d = client.get("/api/meta").json()["diagnostic"]
-    assert d["modeles"] == ["claude-haiku-5-5"] and d["cle_ia"] is True
+    assert d["modeles"] == ["claude-sonnet-5-5"] and d["cle_ia"] is True
 
 
 # ------------------------------------------------------------------ appel réel du SDK
-def test_requete_haiku_5_5_effort_moyen(settings):
+def test_requete_sonnet_5_5_effort_moyen(settings):
     vus = []
 
     def handler(req):
@@ -96,23 +96,39 @@ def test_requete_haiku_5_5_effort_moyen(settings):
         return reponse(EXEMPLE["ia"])
 
     out, modele = client_simule(settings, handler).complete_validated("SYSTEME", "UTILISATEUR", IAOutput.model_validate)
-    assert modele == "claude-haiku-5-5"
+    assert modele == "claude-sonnet-5-5"
     assert out.compte_resultat.chiffre_affaires_ht.valeur == 125000000  # type: ignore[attr-defined]
     headers, body = vus[0]
     assert headers["authorization"] == "Bearer sk-ant-test" and len(vus) == 1
-    assert body["model"] == "claude-haiku-5-5" and body["output_config"] == {"effort": "medium"}
+    assert body["model"] == "claude-sonnet-5-5" and body["output_config"] == {"effort": "medium"}
     assert body["system"] == "SYSTEME" and body["messages"] == [{"role": "user", "content": "UTILISATEUR"}]
     assert body["max_tokens"] == 16000
     for interdit in ("temperature", "top_p", "top_k", "thinking", "response_format"):
-        assert interdit not in body  # Haiku 5.5 refuse (400) les valeurs d'échantillonnage non par défaut
+        assert interdit not in body  # Sonnet 5.5 refuse (400) les valeurs d'échantillonnage non par défaut et la désactivation de la réflexion
+
+
+def test_espace_de_travail_envoye_en_entete(settings, monkeypatch):
+    """Clé non rattachée à un espace : l'en-tête anthropic-workspace-id part avec chaque requête (sinon HTTP 400)."""
+    monkeypatch.setenv("ANTHROPIC_WORKSPACE_ID", "wrkspc_test")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    s = Settings()
+    assert s.anthropic_workspace_id == "wrkspc_test"
+    vus = []
+    sdk = AnthropicClient(s)
+    import anthropic as sdk_mod
+    sdk._client = sdk_mod.Anthropic(api_key="sk-ant-test", http_client=httpx2.Client(transport=httpx2.MockTransport(
+        lambda r: (vus.append(r.headers.get("anthropic-workspace-id")), reponse(EXEMPLE["ia"]))[1])),
+        default_headers={"anthropic-workspace-id": s.anthropic_workspace_id})
+    sdk.complete_validated("s", "u", IAOutput.model_validate)
+    assert vus == ["wrkspc_test"]
 
 
 def test_effort_et_modele_configures(settings):
-    settings.anthropic_effort, settings.anthropic_models = "high", ["claude-sonnet-5-5"]
+    settings.anthropic_effort, settings.anthropic_models = "high", ["claude-haiku-5-5"]
     corps = []
     client_simule(settings, lambda r: (corps.append(json.loads(r.content)), reponse(EXEMPLE["ia"]))[1]).complete_validated(
         "s", "u", IAOutput.model_validate)
-    assert corps[0]["model"] == "claude-sonnet-5-5" and corps[0]["output_config"] == {"effort": "high"}
+    assert corps[0]["model"] == "claude-haiku-5-5" and corps[0]["output_config"] == {"effort": "high"}
 
 
 def test_blocs_de_reflexion_ignores_et_texte_recolle(settings):
@@ -131,23 +147,23 @@ def test_json_invalide_relance_avec_le_message_d_erreur(settings):
         return reponse(texte="pas du json") if len(corps) == 1 else reponse(EXEMPLE["ia"])
 
     _, modele = client_simule(settings, handler).complete_validated("s", "u", IAOutput.model_validate)
-    assert modele == "claude-haiku-5-5" and len(corps) == 2
+    assert modele == "claude-sonnet-5-5" and len(corps) == 2
     relance = corps[1]["messages"]
     assert [m["role"] for m in relance] == ["user", "assistant", "user"]
     assert "invalide" in relance[2]["content"] and relance[1]["content"] == "pas du json"
 
 
 def test_repli_sur_le_modele_suivant(settings):
-    settings.anthropic_models = ["claude-haiku-5-5", "claude-sonnet-5-5"]
+    settings.anthropic_models = ["claude-sonnet-5-5", "claude-haiku-5-5"]
     vus = []
 
     def handler(req):
         modele = json.loads(req.content)["model"]
         vus.append(modele)
-        return reponse(stop_reason="refusal", texte="") if modele == "claude-haiku-5-5" else reponse(EXEMPLE["ia"])
+        return reponse(stop_reason="refusal", texte="") if modele == "claude-sonnet-5-5" else reponse(EXEMPLE["ia"])
 
     _, modele = client_simule(settings, handler).complete_validated("s", "u", IAOutput.model_validate)
-    assert modele == "claude-sonnet-5-5" and vus == ["claude-haiku-5-5", "claude-sonnet-5-5"]
+    assert modele == "claude-haiku-5-5" and vus == ["claude-sonnet-5-5", "claude-haiku-5-5"]
 
 
 def test_reponse_vide_passe_au_suivant_sans_insister(settings):
@@ -189,7 +205,7 @@ def test_erreur_serveur_une_reprise_puis_echec(settings):
 
 
 def test_requete_refusee_400_passe_au_suivant(settings):
-    settings.anthropic_models = ["a", "claude-haiku-5-5"]
+    settings.anthropic_models = ["a", "claude-sonnet-5-5"]
 
     def handler(req):
         if json.loads(req.content)["model"] == "a":
@@ -197,7 +213,7 @@ def test_requete_refusee_400_passe_au_suivant(settings):
         return reponse(EXEMPLE["ia"])
 
     _, modele = client_simule(settings, handler).complete_validated("s", "u", IAOutput.model_validate)
-    assert modele == "claude-haiku-5-5"
+    assert modele == "claude-sonnet-5-5"
 
 
 def test_budget_de_temps_epuise(settings, monkeypatch):

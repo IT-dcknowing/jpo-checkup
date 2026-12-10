@@ -1,4 +1,4 @@
-"""Clients IA : API Anthropic en direct (Claude Haiku 5.5) ou OpenRouter, avec repli automatique entre modèles."""
+"""Clients IA : API Anthropic en direct (Claude Sonnet 5.5) ou OpenRouter, avec repli automatique entre modèles."""
 from __future__ import annotations
 
 import json
@@ -166,10 +166,11 @@ class OpenRouterClient:
 
 
 class AnthropicClient:
-    """API Anthropic en direct (SDK officiel). Modèle : ANTHROPIC_MODELS (défaut claude-haiku-5-5), effort ANTHROPIC_EFFORT.
+    """API Anthropic en direct (SDK officiel). Modèle : ANTHROPIC_MODELS (défaut claude-sonnet-5-5), effort ANTHROPIC_EFFORT.
 
-    Ni « temperature » ni « top_p » : Claude Haiku 5.5 refuse (HTTP 400) toute valeur autre que celle par défaut.
-    La réflexion adaptative est active par défaut sur ce modèle ; seule la profondeur se règle (effort).
+    Ni « temperature » ni « top_p » : Claude Sonnet 5.5 refuse (HTTP 400) toute valeur autre que celle par défaut.
+    Ni « thinking » (désactivation = 400) ni « tool_choice » forcé. La réflexion adaptative est active par défaut ;
+    seule la profondeur se règle (effort).
     """
 
     MAX_RETRIES = 1  # reprise automatique du SDK (réseau, 429, 5xx) : une seule, pour tenir dans le budget de temps
@@ -182,7 +183,8 @@ class AnthropicClient:
         if self._client is None:
             import anthropic  # import tardif : le SDK n'est chargé que si ce fournisseur est actif
 
-            self._client = anthropic.Anthropic(api_key=self.s.anthropic_api_key, max_retries=self.MAX_RETRIES)
+            entetes = {"anthropic-workspace-id": self.s.anthropic_workspace_id} if self.s.anthropic_workspace_id else None
+            self._client = anthropic.Anthropic(api_key=self.s.anthropic_api_key, max_retries=self.MAX_RETRIES, default_headers=entetes)
         return self._client
 
     # ------------------------------------------------------------------ un appel API

@@ -13,7 +13,9 @@
  *   paragraphe (**gras** autorisé), - puces, 1. listes numérotées
  *   | tableau | GFM |             cellule commençant par {vert} {orange} {rouge} {gris} = pastille de couleur
  *   > [!AVIS|INFO|CONSEIL|ALERTE|OK] Titre   puis lignes "> texte"   = encadré
- *   ```scores``` ```indicateur``` ```graphique repartition``` ```graphique comparaison``` ```action```
+ *   ```scores``` ```indicateur``` ```graphique repartition``` ```graphique comparaison``` ```action``` ```chiffres``` ```decision```
+ *   <!-- table: petit ; largeurs: 30,20,50 -->   avant un tableau : petits caractères et largeurs en %
+ *   | {titre} Groupe | | |        ligne de titre de groupe, sur toute la largeur du tableau
  */
 const fs = require("fs");
 const path = require("path");
@@ -138,8 +140,11 @@ function blocScores(lignes) {
   const w = Math.floor(LARGEUR / items.length) - 60;
   const cells = items.map(([nom, score, note, phrase]) => cell([
     new Paragraph({ children: [new TextRun({ text: nom.toUpperCase(), font: FONT, bold: true, size: 17, color: C.slate, characterSpacing: 20 })], spacing: { after: 40 } }),
-    new Paragraph({ children: [new TextRun({ text: score, font: FONT, bold: true, size: 56 }), new TextRun({ text: " / 100   ", font: FONT, size: 22, color: C.slate }),
-      new TextRun({ text: ` ${note} `, font: FONT, bold: true, size: 30, color: C.gold, shading: { type: ShadingType.CLEAR, fill: C.ink, color: "auto" } })], spacing: { after: 60 } }),
+    new Paragraph({ children: /^\d+$/.test(score)
+      ? [new TextRun({ text: score, font: FONT, bold: true, size: 56 }), new TextRun({ text: " / 100   ", font: FONT, size: 22, color: C.slate }),
+         new TextRun({ text: ` ${note} `, font: FONT, bold: true, size: 30, color: C.gold, shading: { type: ShadingType.CLEAR, fill: C.ink, color: "auto" } })]
+      : [new TextRun({ text: score, font: FONT, bold: true, size: 40 }), ...(note ? [new TextRun({ text: `  ${note}`, font: FONT, size: 20, color: C.slate })] : [])],  // verdict sans note chiffrée
+      spacing: { after: 60 } }),
     new Paragraph({ children: runs(phrase, { size: 21 }), spacing: { after: 0, line: 276, lineRule: LineRuleType.AUTO } }),
   ], w, { shading: { fill: "FFFFFF", type: ShadingType.CLEAR, color: "auto" }, borders: { top: { style: BorderStyle.SINGLE, size: 24, color: C.gold }, bottom: { style: BorderStyle.SINGLE, size: 4, color: C.line }, left: { style: BorderStyle.SINGLE, size: 4, color: C.line }, right: { style: BorderStyle.SINGLE, size: 4, color: C.line } }, margins: { top: 160, bottom: 160, left: 220, right: 220 } }));
   const gap = 120;
@@ -162,6 +167,51 @@ function blocIndicateur(lignes) {
   if (o.conseil) rightParas.push(new Paragraph({ children: [new TextRun({ text: "Notre conseil : ", font: FONT, bold: true, color: C.goldDark }), ...runs(o.conseil)], spacing: { after: 0, line: 288, lineRule: LineRuleType.AUTO } }));
   const right = cell(rightParas, wr, { borders: { ...NOB, bottom: { style: BorderStyle.SINGLE, size: 4, color: C.line } }, verticalAlign: VerticalAlign.CENTER, margins: { top: 140, bottom: 140, left: 240, right: 120 } });
   return [new Table({ width: { size: LARGEUR, type: WidthType.DXA }, columnWidths: [wl, wr], rows: [new TableRow({ cantSplit: true, children: [left, right] })] }), space(200)];
+}
+
+// Chiffres clés : « valeur | texte » par ligne. Une ligne = bandeau sombre ; plusieurs = cartes côte à côte.
+function blocChiffres(lignes) {
+  const items = lignes.map((l) => { const i = l.indexOf("|"); return [l.slice(0, i).trim(), l.slice(i + 1).trim()]; });
+  if (items.length === 1) {
+    const wl = 3000, wr = LARGEUR - wl;
+    const left = cell([new Paragraph({ children: [new TextRun({ text: items[0][0], font: FONT, bold: true, size: 40, color: C.gold })], spacing: { after: 0 } })], wl,
+      { shading: { fill: C.ink, type: ShadingType.CLEAR, color: "auto" }, verticalAlign: VerticalAlign.CENTER, margins: { top: 120, bottom: 120, left: 220, right: 120 } });
+    const right = cell([new Paragraph({ children: runs(items[0][1], { color: "FFFFFF", size: 21 }), spacing: { after: 0, line: 264, lineRule: LineRuleType.AUTO } })], wr,
+      { shading: { fill: C.ink, type: ShadingType.CLEAR, color: "auto" }, verticalAlign: VerticalAlign.CENTER, margins: { top: 120, bottom: 120, left: 120, right: 220 } });
+    return [new Table({ width: { size: LARGEUR, type: WidthType.DXA }, columnWidths: [wl, wr], rows: [new TableRow({ cantSplit: true, children: [left, right] })] }), space(140)];
+  }
+  const gap = 120, w = Math.floor((LARGEUR - gap * (items.length - 1)) / items.length);
+  const colW = [], rowCells = [];
+  items.forEach(([valeur, texte], i) => {
+    if (i) { colW.push(gap); rowCells.push(cell([new Paragraph({ children: [] })], gap)); }
+    colW.push(w);
+    rowCells.push(cell([
+      new Paragraph({ children: [new TextRun({ text: valeur, font: FONT, bold: true, size: 40 })], spacing: { after: 40 } }),
+      new Paragraph({ children: runs(texte, { size: 20 }), spacing: { after: 0, line: 264, lineRule: LineRuleType.AUTO } }),
+    ], w, { shading: { fill: "FFFFFF", type: ShadingType.CLEAR, color: "auto" }, borders: { top: { style: BorderStyle.SINGLE, size: 24, color: C.gold }, bottom: { style: BorderStyle.SINGLE, size: 4, color: C.line }, left: { style: BorderStyle.SINGLE, size: 4, color: C.line }, right: { style: BorderStyle.SINGLE, size: 4, color: C.line } }, margins: { top: 120, bottom: 120, left: 200, right: 200 } }));
+  });
+  return [new Table({ width: { size: colW.reduce((a, b) => a + b, 0), type: WidthType.DXA }, columnWidths: colW, rows: [new TableRow({ cantSplit: true, children: rowCells })] }), space(140)];
+}
+
+// Décision du dirigeant : cases à cocher (« cases: a | b | c ») puis champs à remplir à la main (« champs: Date | Nom et signature »).
+function blocDecision(lignes) {
+  const o = kv(lignes);
+  const liste = (k) => (o[k] || "").split("|").map((x) => x.trim()).filter(Boolean);
+  const cases = liste("cases"), champs = liste("champs");
+  const nCol = Math.max(champs.length, 1);
+  const widths = nCol === 2 ? [2900, LARGEUR - 2900] : Array.from({ length: nCol }, () => Math.floor(LARGEUR / nCol));
+  const ligne = { style: BorderStyle.SINGLE, size: 6, color: C.ink };
+  const bords = { top: ligne, bottom: ligne, left: ligne, right: ligne };
+  const rows = [new TableRow({ cantSplit: true, children: [new TableCell({
+    columnSpan: nCol, width: { size: LARGEUR, type: WidthType.DXA }, borders: bords, shading: { fill: C.goldLight, type: ShadingType.CLEAR, color: "auto" },
+    margins: { top: 110, bottom: 110, left: 200, right: 200 },
+    children: [new Paragraph({ children: cases.map((c) => new TextRun({ text: `□ ${c}          `, font: FONT, bold: true, size: 21 })), spacing: { after: 0 } })],
+  })] })];
+  if (champs.length) rows.push(new TableRow({ cantSplit: true, height: { value: 760, rule: HeightRule.ATLEAST }, children: champs.map((c, j) => new TableCell({
+    width: { size: widths[j], type: WidthType.DXA }, borders: bords, margins: { top: 60, bottom: 60, left: 200, right: 200 },
+    children: [new Paragraph({ children: [new TextRun({ text: c, font: FONT, size: 17, color: C.slate })], spacing: { after: 0 } })],
+  })) }));
+  return [new Table({ width: { size: LARGEUR, type: WidthType.DXA }, columnWidths: widths, rows }), space(140)];
 }
 
 function blocAction(lignes, numero) {
@@ -204,30 +254,50 @@ function blocEncadre(type, titre, lignes) {
   return [table1(ch, t.fill, borders), space(160)];
 }
 
-function tableau(lignes) {
-  const rows = lignes.filter((l) => !/^\|\s*:?-{2,}/.test(l)).map((l) => l.replace(/^\||\|$/g, "").split("|").map((s) => s.trim()));
+function tableau(lignes, opt = {}) {
+  let rows = lignes.filter((l) => !/^\|\s*:?-{2,}/.test(l)).map((l) => l.replace(/^\||\|$/g, "").split("|").map((s) => s.trim()));
+  const sansEntete = rows[0].every((c) => !c); // « | | | » : tableau sans ligne d'en-tête (cases à cocher)
+  if (sansEntete) rows = rows.slice(1);
   const n = rows[0].length;
-  // largeurs : proportionnelles au contenu, bornées
-  const lens = Array.from({ length: n }, (_, j) => Math.max(...rows.map((r) => (r[j] || "").length)));
-  const sum = lens.reduce((a, b) => a + Math.min(Math.max(b, 8), 60), 0);
-  let widths = lens.map((l) => Math.floor((LARGEUR * Math.min(Math.max(l, 8), 60)) / sum));
+  const petit = !!opt.petit, taille = petit ? 18 : 21, marge = petit ? 35 : 90;
+  let widths;
+  if (opt.largeurs && opt.largeurs.length === n) {
+    const tot = opt.largeurs.reduce((a, b) => a + b, 0);
+    widths = opt.largeurs.map((p) => Math.floor((LARGEUR * p) / tot));
+  } else {
+    // largeurs : proportionnelles au contenu, bornées
+    const lens = Array.from({ length: n }, (_, j) => Math.max(...rows.map((r) => (/^\{titre\}/.test(r[0]) ? "" : r[j] || "").length)));
+    const sum = lens.reduce((a, b) => a + Math.min(Math.max(b, 8), 60), 0);
+    widths = lens.map((l) => Math.floor((LARGEUR * Math.min(Math.max(l, 8), 60)) / sum));
+  }
   widths[n - 1] += LARGEUR - widths.reduce((a, b) => a + b, 0);
-  const trs = rows.map((r, i) => new TableRow({
-    cantSplit: true, tableHeader: i === 0,
-    children: r.map((c, j) => {
-      const m = c.match(/^\{(vert|orange|rouge|gris)\}\s*(.*)$/);
-      const st = m ? STATUT[m[1]] : null; const txt = m ? m[2] : c;
-      const head = i === 0;
-      return new TableCell({
-        width: { size: widths[j], type: WidthType.DXA },
-        shading: { fill: head ? C.ink : st ? st.bg : "FFFFFF", type: ShadingType.CLEAR, color: "auto" },
-        borders: { top: NONE, left: NONE, right: NONE, bottom: { style: BorderStyle.SINGLE, size: 4, color: C.line } },
-        margins: { top: 90, bottom: 90, left: 140, right: 140 }, verticalAlign: VerticalAlign.CENTER,
-        children: [new Paragraph({ keepNext: i < rows.length - 1, keepLines: true, children: runs(txt, head ? { bold: true, color: "FFFFFF", size: 20 } : st ? { bold: true, color: st.fg, size: 21 } : { size: 21 }), spacing: { after: 0, line: 264, lineRule: LineRuleType.AUTO } })],
-      });
-    }),
-  }));
-  return [new Table({ width: { size: LARGEUR, type: WidthType.DXA }, columnWidths: widths, rows: trs }), space(160)];
+  const trs = rows.map((r, i) => {
+    const head = i === 0 && !sansEntete;
+    const bordure = { top: NONE, left: NONE, right: NONE, bottom: { style: BorderStyle.SINGLE, size: 4, color: C.line } };
+    const suite = i < rows.length - 1 && rows.length <= 14; // un long tableau (annexe) peut se couper entre deux pages
+    const titre = /^\{titre\}\s*(.*)$/.exec(r[0] || "");
+    if (titre) {
+      return new TableRow({ cantSplit: true, children: [new TableCell({
+        columnSpan: n, width: { size: LARGEUR, type: WidthType.DXA }, shading: { fill: C.goldLight, type: ShadingType.CLEAR, color: "auto" },
+        borders: { ...bordure, bottom: { style: BorderStyle.SINGLE, size: 8, color: C.gold } }, margins: { top: marge, bottom: marge, left: 140, right: 140 },
+        children: [new Paragraph({ keepNext: true, children: runs(titre[1], { bold: true, color: C.goldDark, size: taille }), spacing: { after: 0 } })],
+      })] });
+    }
+    return new TableRow({
+      cantSplit: true, tableHeader: head,
+      children: r.map((c, j) => {
+        const m = c.match(/^\{(vert|orange|rouge|gris)\}\s*(.*)$/);
+        const st = m ? STATUT[m[1]] : null; const txt = m ? m[2] : c;
+        return new TableCell({
+          width: { size: widths[j], type: WidthType.DXA },
+          shading: { fill: head ? C.ink : st ? st.bg : "FFFFFF", type: ShadingType.CLEAR, color: "auto" },
+          borders: bordure, margins: { top: marge, bottom: marge, left: 140, right: 140 }, verticalAlign: VerticalAlign.CENTER,
+          children: [new Paragraph({ keepNext: suite, keepLines: true, children: runs(txt, head ? { bold: true, color: "FFFFFF", size: petit ? 17 : 20 } : st ? { bold: true, color: st.fg, size: taille } : { size: taille }), spacing: { after: 0, line: petit ? 240 : 264, lineRule: LineRuleType.AUTO } })],
+        });
+      }),
+    });
+  });
+  return [new Table({ width: { size: LARGEUR, type: WidthType.DXA }, columnWidths: widths, rows: trs }), space(petit ? 100 : 160)];
 }
 
 // ------------------------------------------------------------------ analyse du Markdown
@@ -240,6 +310,7 @@ function lire(md) {
   const out = [];
   let i = 0, num = 0, actionNo = 0, listeNum = 0;
   let parBuf = [];
+  let optTableau = {}; // <!-- table: petit ; largeurs: 24,13,... --> : s'applique au tableau suivant
   const flushPar = () => { if (parBuf.length) { out.push(para(parBuf.join(" "))); parBuf = []; } };
   while (i < L.length) {
     const l = L[i];
@@ -252,6 +323,8 @@ function lire(md) {
       if (kind[0] === "scores") out.push(...blocScores(body));
       else if (kind[0] === "indicateur") out.push(...blocIndicateur(body));
       else if (kind[0] === "action") out.push(...blocAction(body, ++actionNo));
+      else if (kind[0] === "chiffres") out.push(...blocChiffres(body));
+      else if (kind[0] === "decision") out.push(...blocDecision(body));
       else if (kind[0] === "graphique") {
         const titreL = body.find((b) => b.startsWith("titre:")); const uniteL = body.find((b) => b.startsWith("unite:"));
         const data = body.filter((b) => !/^(titre|unite):/.test(b));
@@ -275,7 +348,7 @@ function lire(md) {
       while (i < L.length && /^>/.test(L[i])) { body.push(L[i].replace(/^>\s?/, "")); i++; }
       out.push(...blocEncadre(m[1], m[2], body)); continue;
     }
-    if (/^\|/.test(l)) { flushPar(); const t = []; while (i < L.length && /^\|/.test(L[i])) { t.push(L[i]); i++; } out.push(...tableau(t)); continue; }
+    if (/^\|/.test(l)) { flushPar(); const t = []; while (i < L.length && /^\|/.test(L[i])) { t.push(L[i]); i++; } out.push(...tableau(t, optTableau)); optTableau = {}; continue; }
     if (/^- /.test(l)) { flushPar(); out.push(new Paragraph({ numbering: { reference: "puces", level: 0 }, children: runs(l.slice(2)), spacing: { after: 80, line: 288, lineRule: LineRuleType.AUTO } })); i++; continue; }
     if (/^\d+\. /.test(l)) {
       flushPar();
@@ -286,6 +359,13 @@ function lire(md) {
     if (!l.trim()) { flushPar(); i++; continue; }
     if (/^<!-- mention -->/.test(l)) { flushPar(); i++; const b = []; while (i < L.length && L[i].trim()) { b.push(L[i].trim()); i++; }
       out.push(new Paragraph({ children: runs(b.join(" "), { size: 17, color: C.slate }), spacing: { before: 60, after: 0, line: 252, lineRule: LineRuleType.AUTO } })); continue; }
+    const ot = /^<!--\s*table:(.*?)-->/.exec(l);
+    if (ot) {
+      optTableau = { petit: /\bpetit\b/.test(ot[1]) };
+      const lg = /largeurs:\s*([\d,\s]+)/.exec(ot[1]);
+      if (lg) optTableau.largeurs = lg[1].split(",").map((x) => parseFloat(x)).filter((x) => x > 0);
+      i++; continue;
+    }
     if (/^<!--/.test(l)) { while (i < L.length && !/-->/.test(L[i])) i++; i++; continue; } // commentaires ignorés
     parBuf.push(l.trim()); i++;
   }

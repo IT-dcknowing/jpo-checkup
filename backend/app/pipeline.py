@@ -7,11 +7,11 @@ import re
 import tempfile
 from pathlib import Path
 
-from . import antivirus, report
+from . import antivirus, report, saisie, satisfaction
 from .anonymize import anonymize
 from .comprehension import comprendre
 from .config import Settings
-from .db import TERMINAUX, Database, now_iso
+from .db import NON_TRAITABLES, Database, now_iso
 from .extraction import DocumentsNonReconnus, Extraction, LectureImpossible, extract
 from .llm import LLMClient, LLMError
 from .pseudonymise import Pseudonymes, pseudonymiser_pdf, pseudonymiser_tableaux
@@ -23,13 +23,19 @@ log = logging.getLogger("jpo.pipeline")
 
 # Statut interne -> (étape affichée par le front, progression minimale %)
 FRONT_ETAPE = {"EN_ATTENTE": "EN_ATTENTE", "LECTURE": "LECTURE", "MAPPING_IA": "MAPPING_IA", "CALCUL": "CALCUL", "RAPPORT": "PDF",
-               "ENVOYE": "ENVOYE", "TERMINE": "ENVOYE", "ERREUR": "ERREUR"}
+               "ENVOYE": "ENVOYE", "TERMINE": "ENVOYE", "ERREUR": "ERREUR",
+               # dossier attendant un conseiller : « A_COMPLETER » ; VALIDE (envoi en cours après validation) reste « en cours ».
+               # « A_VALIDER » (rapport prêt, pas encore envoyé) se calcule dans main.py : jamais une étape en base
+               "A_COMPLETER": "A_COMPLETER", "VALIDE": "PDF"}
 TYPES_FICHIERS = {"balance": "balance générale", "cr": "compte de résultat", "bilan": "bilan", "autre": "autre document"}
 MSG_PUBLIC_LECTURE = "Rapport automatique annulé : vos documents n'ont pas pu être lus de façon fiable. Un conseiller DC-KNOWING vous rappelle pour réaliser votre diagnostic avec vous."
 MSG_PUBLIC_NON_RECONNU = ("Aucun montant comptable exploitable n'a été trouvé dans vos fichiers (ventes, achats, salaires, comptes). "
                           "Déposez de préférence votre balance générale, ou un journal de ventes, d'achats ou de paie ; "
                           "un conseiller DC-KNOWING peut aussi vous rappeler pour le faire avec vous.")
+MSG_PUBLIC_SAISIE = ("Les chiffres saisis ne permettent pas de produire un diagnostic fiable (aucun montant exploitable). "
+                     "Un conseiller DC-KNOWING vous rappelle pour le réaliser avec vous.")
 MSG_PUBLIC_TECH = "Votre diagnostic n'a pas pu être produit automatiquement. Un conseiller DC-KNOWING vous rappelle très vite."
+MSG_A_VALIDER = "Rapport généré · en attente de la validation d'un conseiller avant tout envoi"
 DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 EXT_LECTURE = {".csv", ".xlsx", ".pdf"}
 
@@ -39,8 +45,10 @@ def clean_name(s: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"[\r\n\t*`|<>#\[\]]", " ", s)).strip()
 
 
-def build_data(form: DepotForm, ref: str, ia: dict) -> dict:
-    """Assemble l'entrée du moteur : IA (chiffres) + formulaire (conformité)."""
+def build_data(form: DepotForm, ref: str, ia: dict, mode_donnees: str = "fichiers") -> dict:
+    """Assemble l'entrée du moteur : IA (chiffres) + formulaire (conformité). Les réponses élargies (commune, obligations,
+    financement, cap 2027, type de client) servent au rapport en 6 pages. `mode_donnees` : fichiers, saisie ou mixte
+    (le rapport le mentionne quand les chiffres sont déclarés)."""
     decl = lambda s: s if s in ("A_JOUR", "EN_RETARD") else ND
     if form.secteur_exempte_fne:
         fne = "NON_APPLICABLE"  # jamais d'exemption sur la seule parole du formulaire : elle dépend du secteur
@@ -49,7 +57,12 @@ def build_data(form: DepotForm, ref: str, ia: dict) -> dict:
     return {
         "entreprise": {"nom_affiche": clean_name(form.raison_sociale), "secteur": form.secteur_label, "effectif": form.effectif,
                        "jour_evenement": form.jour_evenement, "reference_job": ref},
-        "formulaire": {"regime_fiscal_declare": form.regime_fiscal, "fne": form.fne, "tva_exoneree": form.tva_exoneree},
+        "formulaire": {"regime_fiscal_declare": form.regime_fiscal, "fne": form.fne, "tva_exoneree": form.tva_exoneree,
+                       "commune": form.commune, "forme_juridique": form.forme_juridique, "tranche_ca": form.tranche_ca,
+                       "factures_mois": form.factures_mois, "activite": form.activite.model_dump(), "obligations": dict(form.obligations),
+                       "financement": form.financement.model_dump() if form.financement else None,
+                       "cap_2027": form.cap_2027.model_dump() if form.cap_2027 else None, "mode_donnees": mode_donnees,
+                       "type_client": form.type_client},
         "ia": {
             "meta": ia["meta"], "compte_resultat": ia["compte_resultat"], "bilan": ia["bilan"],
             "conformite": {
@@ -101,11 +114,13 @@ class Pipeline:
     def process(self, job_id: str, user_token: str | None = None) -> None:
         """Traite un dépôt. `user_token` : jeton du visiteur, transmis à l'Edge Function d'envoi (contrôle de propriété)."""
         job = self.db.get_job(job_id)
-        if not job or job["statut"] in TERMINAUX:
+        if not job or job["statut"] in NON_TRAITABLES:
             return
         form = DepotForm.model_validate(job["form"])
         try:
             self._run(job, form, user_token)
+        except saisie.SaisieInexploitable as e:  # avant LectureImpossible, dont elle hérite
+            self._fail(job, f"chiffres saisis inexploitables : {e}", MSG_PUBLIC_SAISIE, user_token, motif="non_reconnu")
         except DocumentsNonReconnus as e:
             self._fail(job, f"documents non reconnus : {e}", MSG_PUBLIC_NON_RECONNU, user_token, motif="non_reconnu")
         except LectureImpossible as e:
@@ -141,7 +156,15 @@ class Pipeline:
         job_id = job["id"]
         if job["resultat_ia"]:  # reprise : lecture et IA déjà faites
             return job["resultat_ia"]
+        chiffres = job["saisie_manuelle"] if job["mode_donnees"] in ("saisie", "mixte") else None  # montants tapés par le visiteur
         fichiers = self.db.job_documents(job_id)
+        if not fichiers and not chiffres:
+            raise DocumentsNonReconnus("aucun fichier ni chiffre saisi à analyser")
+        if not fichiers:  # saisie seule : ni lecture de fichier ni appel IA
+            self._log(job_id, "LECTURE", 3, "Chiffres saisis par vos soins : analyse sans lecture de documents")
+            saved = saisie.resultat_saisie(form, chiffres)
+            self.db.update_job(job_id, resultat_ia=saved, lecture_partielle=saved["partielle"], modele_ia=saved["modele"])
+            return saved
         self._log(job_id, "LECTURE", 3, f"Fichiers reçus : {len(fichiers)} document{'s' if len(fichiers) > 1 else ''}")
         textes, avertissements, genres = [], [], []
         locaux: list[tuple[str, Path]] = []
@@ -205,22 +228,42 @@ class Pipeline:
             self._log(job_id, "MAPPING_IA", 45, "Documents partiels : le rapport porte sur les parties disponibles (note indicative)")
         saved = {"ia": ext_.ia, "couverture_pct": ext_.couverture_pct, "confiance": ext_.confiance_globale,
                  "partielle": ext_.lecture_partielle, "modele": ext_.modele}
+        if chiffres:  # mode mixte : les montants saisis l'emportent sur ceux lus dans les fichiers
+            saisie.completer_avec_saisie(saved, chiffres)
+            self._log(job_id, "MAPPING_IA", 44, "Vos chiffres déclarés complètent la lecture de vos documents")
         self.db.update_job(job_id, resultat_ia=saved, lecture_partielle=bool(ext_.lecture_partielle), modele_ia=ext_.modele)
         self._purge_uploads(job_id)
         return saved
+
+    def _avis_donne(self, job_id: str, type_client: str) -> bool:
+        """Le client actuel a-t-il répondu à l'enquête de satisfaction ? Le rapport le remercie. Une panne ne bloque pas le rapport."""
+        if type_client == "PROSPECT":
+            return False
+        try:
+            ligne = self.db.satisfaction_for(job_id)
+        except Exception:  # noqa: BLE001
+            log.warning("job %s : satisfaction illisible, remerciement omis", job_id)
+            return False
+        return bool(ligne and satisfaction.est_reponse(ligne))
 
     def _run(self, job: dict, form: DepotForm, user_token: str | None) -> None:
         job_id, ref = job["id"], job["ref"]
         saved = self._extraction(job, form)
 
+        # dossier passé par « à compléter » ou généré par un conseiller : le rapport attend sa validation, et le journal, que le
+        # visiteur peut relire, ne dit rien des résultats
+        validation = bool(job["donnees"].get("validation_requise"))
         self._log(job_id, "CALCUL", 51, "Indicateurs calculés (SYSCOHADA révisé)")
-        data = build_data(form, ref, saved["ia"])
+        data = build_data(form, ref, saved["ia"], job["mode_donnees"])
+        data["formulaire"]["avis_donne"] = self._avis_donne(job_id, form.type_client)
         faits = report.compute(self.s, data)
         self.db.update_job(job_id, score_performance=faits["score_performance"], grade_performance=faits["grade_performance"],
                            score_conformite=faits["score_conformite"], grade_conformite=faits["grade_conformite"],
-                           couverture_pct=faits["couverture_pct"], alertes=faits["alertes"], resume=faits["resume"])
-        self._log(job_id, "CALCUL", 58, f"Performance {faits['score_performance']}/100 ({faits['grade_performance']}) · "
-                                       f"Conformité {faits['score_conformite']}/100 ({faits['grade_conformite']})")
+                           couverture_pct=faits["couverture_pct"], alertes=faits["alertes"], resume=faits["resume"],
+                           analyse_ratios=faits["analyse_ratios"])
+        self._log(job_id, "CALCUL", 58, "Scores calculés" if validation else
+                  f"Performance {faits['score_performance']}/100 ({faits['grade_performance']}) · "
+                  f"Conformité {faits['score_conformite']}/100 ({faits['grade_conformite']})")
 
         self._log(job_id, "RAPPORT", 72, "Rapport rédigé en langage simple", etape="INTERPRETATION")
         with tempfile.TemporaryDirectory(prefix="jpo-rapport-") as tmp:
@@ -230,9 +273,13 @@ class Pipeline:
             self.sb.upload("rapports", f"{base}.md", res.md.read_bytes(), "text/markdown")
         plan = res.resume.get("plan", [])
         self.db.update_job(job_id, docx_path=f"{base}.docx", md_path=f"{base}.md", pages=res.pages, plan_action=plan)
-        self._log(job_id, "RAPPORT", 80, f"Plan d'action : {len(plan)} action{'s' if len(plan) > 1 else ''} priorisée{'s' if len(plan) > 1 else ''}")
-        self._log(job_id, "RAPPORT", 88, "Rapport Word généré · envoi de l'e-mail")
+        self._log(job_id, "RAPPORT", 80, "Plan d'action établi" if validation else
+                  f"Plan d'action : {len(plan)} action{'s' if len(plan) > 1 else ''} priorisée{'s' if len(plan) > 1 else ''}")
+        self._log(job_id, "RAPPORT", 88, "Rapport Word généré" if validation else "Rapport Word généré · envoi de l'e-mail")
         self.db.update_job(job_id, completed_at=now_iso())
+        if validation:  # aucun e-mail : le conseiller valide d'abord (valider_envoi). Étape affichée au visiteur : « en cours »
+            self._log(job_id, "TERMINE", 95, MSG_A_VALIDER, etape="PDF")
+            return
 
         try:  # l'Edge Function vérifie la propriété, signe un lien de 7 jours, envoie l'e-mail et passe le statut à « envoye »
             self._email({"rapport_id": job_id}, user_token)
@@ -245,6 +292,23 @@ class Pipeline:
             self.sb.update("rapports", {"id": f"eq.{job_id}"}, {"statut": "erreur"})  # rapport généré, envoi en échec
             return
         self._log(job_id, "ENVOYE", 100, "E-mail envoyé · ajouté à Mes diagnostics", "ok")
+
+    def valider_envoi(self, job_id: str, conseiller: str) -> None:
+        """Envoie le rapport d'un dossier « à valider » (action conseiller ; l'appelant a déjà passé le dossier de TERMINE à
+        VALIDE, db.prendre_validation). Succès : ENVOYE, avec le conseiller et l'heure de validation. Échec de l'envoi : le
+        dossier redevient « à valider » et l'exception remonte. Lève ValueError si le rapport n'existe plus."""
+        job = self.db.get_job(job_id)
+        if not job or not job["docx_path"]:
+            self._log(job_id, "TERMINE", 95, MSG_A_VALIDER, "alerte", etape="PDF")
+            raise ValueError("Le rapport n'existe plus : relancez le traitement.")
+        self._log(job_id, "VALIDE", 97, f"Rapport validé par {conseiller} · envoi de l'e-mail")
+        try:
+            self._email({"rapport_id": job_id}, None)
+        except Exception:
+            self._log(job_id, "TERMINE", 95, "Envoi de l'e-mail impossible · le rapport reste à valider", "alerte", etape="PDF")
+            raise
+        self.db.update_job(job_id, valide_par=conseiller, valide_le=now_iso())
+        self._log(job_id, "ENVOYE", 100, f"Rapport validé et envoyé par {conseiller}", "ok")
 
     def resend(self, job_id: str) -> None:
         """Renvoie l'e-mail du rapport (action conseiller, avec la clé service_role). Lève ValueError si impossible."""

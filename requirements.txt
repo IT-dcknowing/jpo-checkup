@@ -1,5 +1,5 @@
 # Dépendances de l'API Python déployée sur Vercel (api/index.py) — versions figées (build reproductible).
-# Directes : fastapi, pydantic, python-dotenv, httpx, anthropic, openpyxl, chardet, pdfplumber, sentry-sdk ; le reste est transitif.
+# Directes : fastapi, pydantic, python-dotenv, python-multipart (envoi de documents par un conseiller), httpx, anthropic, openpyxl, chardet, pdfplumber, sentry-sdk ; le reste est transitif.
 # Mise à jour : Dependabot (.github/dependabot.yml) ; contrôle CVE : pip-audit en CI. pandas retiré (jamais importé).
 annotated-doc==0.0.7
 annotated-types==0.8.0
@@ -30,6 +30,7 @@ pydantic==2.14.4
 pydantic_core==2.50.5
 pypdfium2==5.15.2
 python-dotenv==1.2.4
+python-multipart==0.0.34
 sentry-sdk==3.0.1
 sniffio==1.3.1
 starlette==1.10.0

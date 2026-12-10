@@ -19,15 +19,16 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import ValidationError
+from starlette.concurrency import run_in_threadpool
 
-from . import evenement, ics
+from . import antivirus, completion, evenement, ics, satisfaction
+from . import depot as validation_depot
 from .config import Settings, get_settings
-from .db import TERMINAUX, Database, DocumentsIndisponibles, QuotaDepasse, now_iso
+from .db import DATE, NON_TRAITABLES, Database, DocumentsIndisponibles, QuotaDepasse, a_valider, now_iso
 from .llm import LLMClient, make_llm_client
 from .pipeline import FRONT_ETAPE, TYPES_FICHIERS, Pipeline
 from .readers import ALLOWED_EXT
-from .schemas import SECTEURS, DepotForm
+from .schemas import SECTEURS
 from .security import (
     RateLimiter,
     account_fingerprint,
@@ -43,10 +44,20 @@ from .supa import Supabase, SupabaseError
 MIME = {".csv": "text/csv", ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", ".pdf": "application/pdf"}
 ADMIN_COOKIE = "ck_admin"
 MSG_INTERROMPU = "Votre diagnostic n'a pas pu être produit automatiquement. Un conseiller DC-KNOWING vous rappelle très vite."
+MSG_A_COMPLETER = "Dossier enregistré : votre collaborateur DC-KNOWING le complète et vous envoie votre rapport"
+PREFIXE_CABINET = "cabinet-"  # fichiers ajoutés par un conseiller : « {user_id}/cabinet-{uuid}.ext » (les autres viennent du client)
+MSG_NON_MODIFIABLE = "Ce dossier ne peut plus être modifié (rapport déjà envoyé ou traitement en cours)."
+TYPES_CLIENT = ("ACTUEL", "REACTIVER", "PROSPECT")
 
 log = logging.getLogger("jpo.api")
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 HEURE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+
+
+def csv_sur(v):
+    """Anti-injection de formules (Excel, Calc) : un texte qui commence par = + - @ (ou tabulation, retour chariot) est préfixé
+    d'une apostrophe. Un texte vide reste vide."""
+    return "'" + v if isinstance(v, str) and v[:1] in ("=", "+", "-", "@", "\t", "\r") else v
 
 
 def mark_interrupted(db: Database, job: dict) -> None:
@@ -148,7 +159,7 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
 
     docs = (None, None) if s.production else ("/api/docs", "/api/openapi.json")
     app = FastAPI(title="DC-KNOWING — Check-up 360 (JPO)", version="3.1", docs_url=docs[0], openapi_url=docs[1], redoc_url=None)
-    app.add_middleware(CORSMiddleware, allow_origins=s.cors_origins, allow_methods=["GET", "POST", "DELETE"], allow_headers=["*"])
+    app.add_middleware(CORSMiddleware, allow_origins=s.cors_origins, allow_methods=["GET", "POST", "PATCH", "DELETE"], allow_headers=["*"])
     app.state.db, app.state.pipeline, app.state.settings, app.state.sb = db, pipeline, s, sb
 
     @app.middleware("http")
@@ -232,14 +243,20 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
         """URL signée (7 jours) du rapport Word, nommée Diagnostic_DC-KNOWING_<référence>.docx au téléchargement."""
         return sb.signed_url("rapports", job["docx_path"], s.download_ttl, f"Diagnostic_DC-KNOWING_{job['ref']}.docx")
 
+    def statut_visiteur(job: dict) -> str:
+        """Étape affichée au visiteur. Un rapport généré qui attend la validation d'un conseiller reste « en cours » : il n'est
+        jamais présenté comme prêt, ni ses résultats, ni son lien (voir a_valider)."""
+        return "PDF" if a_valider(job) else FRONT_ETAPE[job["statut"]]
+
     def summary(job: dict, booking: dict | None = None) -> dict:
         """Résumé d'un diagnostic pour le visiteur (README du front, « Résumé d'un diagnostic »)."""
-        done = job["statut"] in ("ENVOYE", "TERMINE")
+        attente = a_valider(job)
+        done = job["statut"] in ("ENVOYE", "TERMINE") and not attente
         resume = job["resume"] or {}
-        out = {"job_id": job["id"], "reference": job["ref"], "entreprise": job["form"]["raison_sociale"], "statut": FRONT_ETAPE[job["statut"]],
+        out = {"job_id": job["id"], "reference": job["ref"], "entreprise": job["form"]["raison_sociale"], "statut": statut_visiteur(job),
                "progression": job["progression"], "created_at": job["created_at"], "entretien": booking["heure"] if booking else None,
                "entretien_jour": booking["jour"] if booking else None, "jours_visite": job["jours_visite"],
-               "email_envoye": bool(job["email_envoye_at"]), "rapport_disponible": bool(job["docx_path"])}
+               "email_envoye": bool(job["email_envoye_at"]), "rapport_disponible": bool(job["docx_path"]) and not attente}
         if done:
             out |= {"score_performance": job["score_performance"], "grade_performance": job["grade_performance"],
                     "score_conformite": job["score_conformite"], "grade_conformite": job["grade_conformite"],
@@ -282,8 +299,10 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
         """Étape 1 du dépôt : le serveur vérifie formats, tailles et quotas AVANT tout envoi, crée les lignes documents
         et remet un jeton d'envoi signé par fichier. Les visiteurs n'ont aucun autre droit de dépôt dans Storage."""
         fichiers = payload.get("fichiers") or []
-        if not isinstance(fichiers, list) or not 1 <= len(fichiers) <= s.max_files:
-            raise HTTPException(422, f"Déposez entre 1 et {s.max_files} fichiers.")
+        if not isinstance(fichiers, list) or len(fichiers) > s.max_files:
+            raise HTTPException(422, f"Déposez au plus {s.max_files} fichiers.")
+        if not fichiers:  # les fichiers sont facultatifs (saisie des chiffres, dépôt à compléter par un conseiller)
+            return {"fichiers": []}
         rows, total = [], 0
         for f in fichiers:
             nom = str((f or {}).get("nom", "")).strip()[:200]
@@ -314,7 +333,8 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
 
     @app.post("/api/diagnostics", status_code=202)
     def depot(payload: dict, request: Request, user: dict = Depends(visitor)):
-        """Étape 2 : crée le diagnostic à partir des réponses du formulaire et des documents déposés (étape 1)."""
+        """Étape 2 : crée le diagnostic à partir des réponses du formulaire et des documents déposés (étape 1) et/ou des chiffres
+        saisis. Sans fichier ni chiffre, le dossier est enregistré « à compléter » (a_completer: true)."""
         f = payload
         jours = f.get("jours_visite") or [f.get("jour_evenement")]
         if not isinstance(jours, list) or not jours or not all(isinstance(j, str) and j in s.event_days for j in jours):
@@ -327,19 +347,18 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
                 raise HTTPException(422, "Créneau d'entretien invalide : choisissez-le parmi vos jours de visite.")
             creneau = (jour_c, heure_c)
         try:  # l'e-mail du dépôt est toujours celui de la session, jamais celui du formulaire
-            form = DepotForm(raison_sociale=f.get("raison_sociale"), ncc=f.get("ncc") or None, secteur=f.get("secteur"),
-                             effectif=f.get("effectif"), contact_nom=f.get("contact_nom"), contact_email=user["email"],
-                             contact_telephone=f.get("contact_telephone"), type_client=f.get("type_client"),
-                             jour_evenement=jours[0], jours_visite=jours, regime_fiscal=f.get("regime_fiscal"), fne=f.get("fne"),
-                             dgi=f.get("statut_dgi"), cnps=f.get("statut_cnps"), its=f.get("statut_its"), cmu=f.get("statut_cmu"),
-                             disa=f.get("statut_disa"), tva_exoneree=str(f.get("tva_exoneree")).lower() == "true",
-                             consentement=str(f.get("consentement_artci")).lower() == "true")
-        except ValidationError as e:
-            return JSONResponse(status_code=422, content={"detail": [{"champ": ".".join(map(str, x["loc"])), "msg": x["msg"]} for x in e.errors()]})
-        demandes = payload.get("documents") or []
+            valide = validation_depot.valider(f, user["email"], jours)
+        except validation_depot.ErreursDepot as e:
+            return JSONResponse(status_code=422, content={"detail": e.erreurs})
+        form = valide.form
+        demandes = payload.get("documents") or []  # facultatifs : saisie des chiffres, ou dépôt à compléter par un conseiller
+        if not isinstance(demandes, list):
+            raise HTTPException(422, "Liste de documents invalide.")
         ids = [str(d.get("id", "")) for d in demandes if isinstance(d, dict)]
-        if not 1 <= len(ids) <= s.max_files or not all(UUID.match(i) for i in ids) or len(set(ids)) != len(ids):
-            raise HTTPException(422, f"Déposez entre 1 et {s.max_files} fichiers.")
+        if len(ids) > s.max_files:
+            raise HTTPException(422, f"Déposez au plus {s.max_files} fichiers.")
+        if not all(UUID.match(i) for i in ids) or len(set(ids)) != len(ids):
+            raise HTTPException(422, "Documents introuvables ou déjà utilisés : redéposez vos fichiers.")
         docs = db.documents_for(user["id"], ids)
         if len(docs) != len(ids) or any(d["rapport_id"] for d in docs):
             raise HTTPException(422, "Documents introuvables ou déjà utilisés : redéposez vos fichiers.")
@@ -348,16 +367,34 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
             if ext not in ALLOWED_EXT:
                 raise HTTPException(422, f"Format non accepté pour « {d['nom_fichier']} » (CSV, XLSX ou PDF).")
         categories = {str(d.get("id")): d.get("type") for d in demandes if isinstance(d, dict) and d.get("type") in TYPES_FICHIERS}
+        reponses = form.model_dump(mode="json")
         try:  # quota horaire + rattachement des documents : une seule transaction en base
-            job = db.create_job(user["id"], user["email"], form.model_dump(mode="json"), form.jour_evenement, form.secteur,
+            job = db.create_job(user["id"], user["email"], reponses, form.jour_evenement, form.secteur,
                                 form.raison_sociale, ids, categories, s.rate_limit)
         except QuotaDepasse:
             raise HTTPException(429, "Trop de dépôts : réessayez dans une heure.") from None
         except DocumentsIndisponibles:
             raise HTTPException(422, "Documents introuvables ou déjà utilisés : redéposez vos fichiers.") from None
+        manquants = valide.elements_manquants(len(ids))
+        # réponses d'origine du visiteur (jamais modifiées ensuite : un conseiller complète le dossier ailleurs), mode des
+        # données et chiffres saisis, rangés avec le dossier
+        marqueur = {"validation_requise": True} if manquants else {}  # dossier à compléter : son rapport sera validé avant envoi
+        db.update_job(job["id"], formulaire_origine=reponses, mode_donnees=valide.mode_donnees(len(ids)),
+                      saisie_manuelle=valide.saisie.model_dump() if valide.saisie else None, elements_manquants=manquants, **marqueur)
         db.update_profile(user["id"], nom=form.contact_nom, entreprise=form.raison_sociale, telephone=form.contact_telephone)
         db.audit(job["id"], "visiteur", "depot", client_ip(request))
-        out = {"job_id": job["id"], "reference": job["ref"]}
+        if manquants:  # ni fichier ni chiffre : le dossier attend un conseiller, aucun traitement automatique ne part
+            pct = job["progression"]
+            db.log_event(job["id"], "A_COMPLETER", pct, {"etape": "A_COMPLETER", "progression": pct, "message": MSG_A_COMPLETER,
+                                                          "niveau": "", "t": now_iso()})
+            db.audit(job["id"], "visiteur", "depot_incomplet", client_ip(request))
+        try:  # cap 2027, enquête ou attentes : une réponse perdue ne doit jamais faire échouer le dépôt
+            ligne = satisfaction.ligne(form, job["id"], user["id"], valide.avis, valide.attentes)
+            if ligne:
+                db.insert_satisfaction(ligne)
+        except Exception:  # noqa: BLE001
+            log.exception("dossier %s : réponses de satisfaction non enregistrées", job["id"])
+        out = {"job_id": job["id"], "reference": job["ref"], "a_completer": bool(manquants), "elements_manquants": manquants}
         if creneau:  # le dépôt n'échoue pas si le créneau vient d'être pris : le visiteur en choisira un autre
             pris = db.book_slot(job["id"], user["id"], creneau[0], creneau[1], s.slot_capacity)
             out["entretien_refuse"] = not pris
@@ -370,7 +407,7 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
         """Exécute le traitement (jusqu'à ~5 min). Le front suit l'avancement par /journal pendant ce temps.
         Verrou en base : un deuxième appel pendant le traitement répond tout de suite « en_cours »."""
         job = own_job(job_id, user)
-        if job["statut"] in TERMINAUX:
+        if job["statut"] in NON_TRAITABLES:  # terminé, ou en attente d'un conseiller (A_COMPLETER, VALIDE) : rien à traiter
             return {"etat": "termine"}
         if job["tentatives"] >= s.max_tentatives and db.is_stale(job):
             mark_interrupted(db, job)
@@ -393,8 +430,8 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
                 mark_interrupted(db, job)
                 job = own_job(job_id, user)
         events = job["journal"]
-        return {"evenements": events[max(depuis, 0):], "suivant": len(events), "termine": job["statut"] in TERMINAUX,
-                "statut": FRONT_ETAPE[job["statut"]], "reprendre": reprendre}
+        return {"evenements": events[max(depuis, 0):], "suivant": len(events), "termine": job["statut"] in NON_TRAITABLES,
+                "statut": statut_visiteur(job), "reprendre": reprendre}
 
     @app.get("/api/diagnostics/{job_id}")
     def diagnostic(job_id: str, user: dict = Depends(visitor)):
@@ -404,7 +441,7 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
     @app.get("/api/diagnostics/{job_id}/pdf")
     def lien_rapport(job_id: str, user: dict = Depends(visitor)):
         job = own_job(job_id, user)
-        if not job["docx_path"]:
+        if not job["docx_path"] or a_valider(job):
             raise HTTPException(404, "Rapport indisponible")
         db.audit(job_id, "visiteur", "lien_docx")
         return {"url": signed_report(job), "format": "docx"}
@@ -435,7 +472,7 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
         jour, heure = str(payload.get("jour", "")), str(payload.get("heure", ""))
         if jour not in s.event_days or not HEURE.match(heure) or heure not in s.slots.get(jour, []):
             raise HTTPException(422, "Créneau invalide pour ce jour.")
-        if job["statut"] not in ("ENVOYE", "TERMINE"):
+        if job["statut"] not in ("ENVOYE", "TERMINE") or a_valider(job):
             raise HTTPException(409, "L'entretien se réserve une fois le diagnostic terminé.")
         if not db.book_slot(job_id, user["id"], jour, heure, s.slot_capacity):
             raise HTTPException(409, "Ce créneau vient d'être réservé : choisissez-en un autre.")
@@ -567,11 +604,21 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
         resp.delete_cookie(ADMIN_COOKIE, path="/api/admin", httponly=True, secure=s.on_vercel, samesite="strict")
         return resp
 
+    SANS_CONTACT = ("contact_nom", "contact_email", "contact_telephone")  # le contact figure déjà dans « contact »
+
+    def vue_document(d: dict) -> dict:
+        """Document d'un dossier, sans contenu ni chemin de stockage."""
+        cabinet = d["chemin"].split("/", 1)[-1].startswith(PREFIXE_CABINET)
+        return {"id": d["id"], "type": d.get("categorie") or "autre", "nom": d["nom_fichier"], "taille": d["taille"],
+                "ajoute_par": "cabinet" if cabinet else "client", "cree_le": d["created_at"]}
+
     def admin_view(job: dict, booking: dict | None, detail: bool = False) -> dict:
         form = job["form"]
+        attente = a_valider(job)
         out = {"id": job["id"], "job_id": job["id"], "reference": job["ref"], "nom_reel": form["raison_sociale"], "type_client": form["type_client"],
                "secteur": job["secteur"], "effectif": form["effectif"], "created_at": job["created_at"], "completed_at": job["completed_at"],
-               "statut": FRONT_ETAPE[job["statut"]], "statut_envoi": job["statut_global"], "score_performance": job["score_performance"],
+               "statut": "A_VALIDER" if attente else FRONT_ETAPE[job["statut"]], "a_valider": attente,
+               "statut_envoi": job["statut_global"], "score_performance": job["score_performance"],
                "score_conformite": job["score_conformite"], "grade_performance": job["grade_performance"], "grade_conformite": job["grade_conformite"],
                "couverture_pct": job["couverture_pct"], "indicatif": bool((job["resume"] or {}).get("indicatif")),
                "entretien": booking["heure"] if booking else None, "entretien_jour": booking["jour"] if booking else None,
@@ -579,9 +626,16 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
                "rappel_demande": bool(job["rappel_demande"]), "rappel_effectue": bool(job["rappel_effectue"]), "alertes": job["alertes"],
                "plan_action": job["plan_action"], "erreur": job["erreur"], "pages": job["pages"],
                "lecture_partielle": bool(job["lecture_partielle"]), "modele_ia": job["modele_ia"], "email_envoye_at": job["email_envoye_at"],
+               "mode_donnees": job["mode_donnees"], "elements_manquants": job["elements_manquants"],
                "contact": {"nom": form["contact_nom"], "email": job["email"], "telephone": form["contact_telephone"]}}
         if detail:
-            out |= {"formulaire": {k: v for k, v in form.items() if k not in ("contact_nom", "contact_email", "contact_telephone")},
+            origine = job["formulaire_origine"]
+            out |= {"saisie_manuelle": job["saisie_manuelle"],
+                    "formulaire": {k: v for k, v in form.items() if k not in SANS_CONTACT},
+                    "formulaire_origine": {k: v for k, v in origine.items() if k not in SANS_CONTACT} if origine else None,
+                    "champs_completes": job["champs_completes"], "documents": [vue_document(d) for d in db.job_documents(job["id"])],
+                    "valide_par": job["valide_par"], "valide_le": job["valide_le"],
+                    "satisfaction": satisfaction.vue_dossier(db.satisfaction_for(job["id"])),
                     "avertissements_ia": ((job["resultat_ia"] or {}).get("ia") or {}).get("meta", {}).get("warnings", []),
                     "journal": job["journal"], "audit": db.audit_for(job["id"])}
         return out
@@ -589,7 +643,10 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
     @app.get("/api/admin/diagnostics")
     def admin_liste(request: Request, jour: str | None = None, statut: str | None = None, user: str = Depends(admin_email)):
         db.audit(None, user, "liste", client_ip(request))
-        jobs = db.list_jobs(jour, statut)
+        if statut == "A_VALIDER":  # statut calculé : rapport généré (étape TERMINE) qui attend la validation d'un conseiller
+            jobs = [j for j in db.list_jobs(jour, "TERMINE") if a_valider(j)]
+        else:  # les autres valeurs sont des étapes en base : A_COMPLETER, ERREUR, ENVOYE...
+            jobs = db.list_jobs(jour, statut)
         bookings = db.bookings_for([j["id"] for j in jobs])
         return [admin_view(j, bookings.get(j["id"])) for j in jobs]
 
@@ -601,12 +658,11 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
         buf = io.StringIO()
         w = csv.writer(buf, delimiter=";")
         w.writerow(cols)
-        safe = lambda v: "'" + v if isinstance(v, str) and v[:1] in "=+-@\t\r" else v  # anti-injection de formules Excel
         jobs = db.list_jobs(jour)
         bookings = db.bookings_for([j["id"] for j in jobs])
         for j in jobs:
             a = admin_view(j, bookings.get(j["id"]))
-            w.writerow([safe(x) for x in (a["reference"], a["nom_reel"], a["contact"]["nom"], a["contact"]["email"], a["contact"]["telephone"],
+            w.writerow([csv_sur(x) for x in (a["reference"], a["nom_reel"], a["contact"]["nom"], a["contact"]["email"], a["contact"]["telephone"],
                                           a["type_client"], a["secteur"], a["effectif"], a["statut"], a["score_performance"], a["score_conformite"],
                                           a["couverture_pct"], ", ".join(a["jours_visite"]),
                                           f"{a['entretien_jour']} {a['entretien']}" if a["entretien"] else None, int(a["entretien_realise"]), int(a["rappel_demande"]),
@@ -655,7 +711,7 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
         job = any_job(job_id)
         if job["statut"] != "ERREUR":
             raise HTTPException(409, "Seuls les dépôts en erreur peuvent être relancés")
-        if not job["resultat_ia"] and not db.job_documents(job_id):
+        if not job["resultat_ia"] and not job["saisie_manuelle"] and not db.job_documents(job_id):
             raise HTTPException(409, "Fichiers sources supprimés : le visiteur doit refaire un dépôt")
         db.update_job(job_id, erreur=None, erreur_publique=None, completed_at=None)
         db.log_event(job_id, "EN_ATTENTE", 5, {"etape": "EN_ATTENTE", "progression": 5, "message": "Traitement relancé par un conseiller", "niveau": "", "t": now_iso()})
@@ -677,6 +733,235 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
     @app.post("/api/admin/diagnostics/{job_id}/rappel-effectue")
     def admin_rappel_effectue(job_id: str, request: Request, user: str = Depends(admin_ecriture)):
         return _flag(job_id, user, request, rappel_effectue=True)
+
+    # ------------------------------------------------------------------ compléter un dossier, le générer, le valider (conseillers)
+    def etat_modifiable(job: dict) -> None:
+        if job["statut"] not in ("A_COMPLETER", "ERREUR") and not a_valider(job):
+            raise HTTPException(409, MSG_NON_MODIFIABLE)
+
+    def enregistrer_completion(job: dict, valeurs: dict, saisie: dict | None, nb_documents: int, donnees_modifiees: bool) -> None:
+        """Écrit les `valeurs` du dossier et recalcule le mode des données et les éléments manquants. Chiffres ou documents
+        modifiés : la lecture enregistrée (resultat_ia) est jetée, sinon la génération l'utiliserait telle quelle ; les
+        fichiers d'origine ayant été supprimés après leur analyse, le rapport se refait sur les documents et chiffres présents.
+        Rapport déjà généré (A_VALIDER) : il ne correspond plus aux réponses, le dossier repasse « à compléter »."""
+        perime = a_valider(job)
+        if donnees_modifiees:
+            valeurs["mode_donnees"] = validation_depot.mode_donnees(nb_documents, bool(saisie))
+            if job["resultat_ia"]:
+                valeurs["resultat_ia"] = None
+        a_regenerer = perime or completion.REGENERER in job["elements_manquants"]
+        valeurs["elements_manquants"] = completion.elements_manquants(nb_documents, bool(saisie),
+                                                                      bool(job["resultat_ia"]) and not donnees_modifiees, a_regenerer)
+        db.update_job(job["id"], **valeurs)
+        if perime:
+            db.log_event(job["id"], "A_COMPLETER", 5, {"etape": "A_COMPLETER", "progression": 5, "niveau": "", "t": now_iso(),
+                                                       "message": "Dossier modifié par un conseiller : le rapport est à régénérer"})
+
+    def vue_detail(job_id: str) -> dict:
+        return admin_view(any_job(job_id), db.get_booking(job_id), detail=True)
+
+    @app.patch("/api/admin/diagnostics/{job_id}/reponses")
+    def admin_reponses(job_id: str, payload: dict, request: Request, user: str = Depends(admin_ecriture)):
+        """Corrige les réponses du formulaire et/ou les chiffres saisis (dossier à compléter, en erreur ou à valider).
+        Corps : {"reponses": {...clés du dépôt...}, "saisie_manuelle": {"N": {...}, "N1": {...}}}. Les corrections sont fusionnées
+        avec l'existant, revalidées comme au dépôt, tracées champ par champ (champs_completes) ; les réponses d'origine restent
+        intactes (formulaire_origine)."""
+        job = any_job(job_id)
+        etat_modifiable(job)
+        erreurs: list[dict] = []
+        try:
+            reponses = completion.cles_reponses(payload.get("reponses"))
+        except validation_depot.ErreursDepot as e:
+            reponses, erreurs = {}, erreurs + e.erreurs
+        form = job["form"]
+        jours = form.get("jours_visite") or job["jours_visite"]
+        charge = completion.form_vers_charge(form)
+        try:  # l'ancien formulaire passe par la même validation : un ancien format ne produit pas de faux écarts
+            ancien = validation_depot.valider(charge, job["email"], jours).form.model_dump(mode="json")
+        except validation_depot.ErreursDepot:
+            ancien = form
+        nouveau = None
+        try:
+            nouveau = validation_depot.valider(completion.fusionner(charge, reponses), job["email"], jours).form.model_dump(mode="json")
+        except validation_depot.ErreursDepot as e:
+            erreurs += e.erreurs
+        saisie_avant = saisie_apres = job["saisie_manuelle"]
+        if payload.get("saisie_manuelle") is not None:
+            try:
+                valide = validation_depot.valider_saisie(completion.fusionner_saisie(saisie_avant, payload["saisie_manuelle"]))
+                saisie_apres = valide.model_dump() if valide else None
+            except validation_depot.ErreursDepot as e:
+                erreurs += e.erreurs
+        if erreurs:
+            return JSONResponse(status_code=422, content={"detail": erreurs})
+        changements = completion.champs_modifies(
+            completion.aplatir(completion.form_vers_charge(ancien), saisie_avant),
+            completion.aplatir(completion.form_vers_charge(nouveau), saisie_apres), user, now_iso())
+        if not changements:  # rien à écrire : ni trace, ni audit
+            return vue_detail(job_id)
+        valeurs = {"form": nouveau, "champs_completes": [*job["champs_completes"], *changements]}
+        if not job["formulaire_origine"]:  # filet pour un dossier ancien : la copie d'origine n'est jamais réécrite ensuite
+            valeurs["formulaire_origine"] = form
+        if nouveau["secteur"] != form["secteur"]:
+            valeurs["secteur"] = nouveau["secteur"]
+        if nouveau["raison_sociale"] != form["raison_sociale"]:
+            valeurs["titre"] = f"Diagnostic {job['ref']} — {nouveau['raison_sociale']}"[:200]
+        donnees_modifiees = saisie_apres != saisie_avant
+        if donnees_modifiees:
+            valeurs["saisie_manuelle"] = saisie_apres
+        enregistrer_completion(job, valeurs, saisie_apres, len(db.job_documents(job_id)), donnees_modifiees)
+        db.audit(job_id, user, "completion_reponses : " + ", ".join(c["champ"] for c in changements), client_ip(request))
+        return vue_detail(job_id)
+
+    def ajouter_documents(job_id: str, user: str, recus: list[tuple[str, bytes]], ip: str) -> dict:
+        job = any_job(job_id)
+        etat_modifiable(job)
+        if not recus:
+            raise HTTPException(422, "Ajoutez au moins un fichier.")
+        existants = db.job_documents(job_id)
+        if len(existants) + len(recus) > s.max_files:
+            raise HTTPException(422, f"Un dossier compte {s.max_files} fichiers au plus.")
+        total, fichiers = sum(d["taille"] for d in existants), []
+        for brut, data in recus:
+            nom = re.sub(r"[\x00-\x1f\x7f/\\]", " ", brut).strip()[:200]  # ni chemin, ni retour à la ligne
+            ext = "." + nom.rsplit(".", 1)[-1].lower() if "." in nom else ""
+            if ext not in ALLOWED_EXT:
+                raise HTTPException(422, f"Format non accepté pour « {nom or '?'} » (CSV, XLSX ou PDF).")
+            if not data:
+                raise HTTPException(422, f"« {nom} » est vide.")
+            if len(data) > s.max_upload_bytes:
+                raise HTTPException(413, f"« {nom} » : {s.max_upload_bytes // (1024 * 1024)} Mo maximum par fichier.")
+            total += len(data)
+            fichiers.append((nom, ext, data))
+        if total > s.max_total_bytes:
+            raise HTTPException(413, f"{s.max_total_bytes // (1024 * 1024)} Mo maximum pour l'ensemble des fichiers du dossier.")
+        for nom, ext, data in fichiers:  # contenu actif et antivirus, comme au dépôt du visiteur
+            try:
+                antivirus.verifier(data, nom, ext, s.clamav_host, s.clamav_port, s.clamav_obligatoire)
+            except antivirus.FichierRefuse as e:
+                raise HTTPException(422, str(e)) from e
+        lignes, deposes = [], []
+        try:  # rattachés au client propriétaire du dossier, dans son dossier de stockage
+            for nom, ext, data in fichiers:
+                chemin = f"{job['owner']}/{PREFIXE_CABINET}{uuid.uuid4()}{ext}"
+                sb.upload("documents", chemin, data, MIME[ext])
+                deposes.append(chemin)
+                lignes.append({"user_id": job["owner"], "nom_fichier": nom, "chemin": chemin, "taille": len(data), "type": MIME[ext],
+                               "categorie": "autre", "rapport_id": job_id})
+            db.create_documents(lignes)
+        except Exception:
+            try:
+                sb.remove("documents", deposes)
+            except SupabaseError:
+                log.exception("dossier %s : fichiers déposés non retirés après un échec", job_id)
+            raise
+        enregistrer_completion(job, {}, job["saisie_manuelle"], len(existants) + len(lignes), True)
+        db.audit(job_id, user, "ajout_documents : " + ", ".join(n for n, _, _ in fichiers), ip)
+        return vue_detail(job_id)
+
+    @app.post("/api/admin/diagnostics/{job_id}/documents")
+    async def admin_documents(job_id: str, request: Request, user: str = Depends(admin_ecriture)):
+        """Ajoute des documents (multipart, champ « fichiers », un ou plusieurs) au dossier du client : mêmes contrôles que son
+        dépôt (formats, tailles, contenu actif, antivirus, nombre de fichiers). Sur Vercel, une requête ne dépasse pas 4,5 Mo."""
+        try:
+            declare = int(request.headers.get("content-length") or 0)
+        except ValueError:
+            declare = 0
+        if declare > s.max_total_bytes + 512 * 1024:
+            raise HTTPException(413, f"{s.max_total_bytes // (1024 * 1024)} Mo maximum pour l'ensemble des fichiers du dossier.")
+        etat_modifiable(await run_in_threadpool(any_job, job_id))  # avant de lire les fichiers
+        form = await request.form(max_files=s.max_files + 1)
+        try:
+            recus = []
+            for f in form.getlist("fichiers"):
+                if not hasattr(f, "filename"):  # champ texte du même nom : ignoré
+                    continue
+                if f.size is not None and f.size > s.max_upload_bytes:
+                    raise HTTPException(413, f"« {f.filename} » : {s.max_upload_bytes // (1024 * 1024)} Mo maximum par fichier.")
+                recus.append((f.filename or "", await f.read()))
+        finally:
+            await form.close()
+        return await run_in_threadpool(ajouter_documents, job_id, user, recus, client_ip(request))
+
+    @app.post("/api/admin/diagnostics/{job_id}/generer")
+    def admin_generer(job_id: str, request: Request, user: str = Depends(admin_ecriture)):
+        """Génère le rapport d'un dossier à compléter (ou en erreur) dans cette requête (jusqu'à ~5 min). Le traitement
+        s'arrête au rapport prêt (A_VALIDER) : aucun e-mail ne part avant la validation d'un conseiller."""
+        job = any_job(job_id)
+        if job["statut"] not in ("A_COMPLETER", "ERREUR"):
+            raise HTTPException(409, "Seuls les dossiers à compléter ou en erreur peuvent être générés.")
+        if not (db.job_documents(job_id) or job["saisie_manuelle"] or job["resultat_ia"]):  # resultat_ia : lecture déjà faite
+            raise HTTPException(409, "Ajoutez des documents ou saisissez des chiffres avant de générer le rapport.")
+        db.update_job(job_id, erreur=None, erreur_publique=None, completed_at=None, elements_manquants=[], validation_requise=True)
+        db.log_event(job_id, "EN_ATTENTE", 5, {"etape": "EN_ATTENTE", "progression": 5, "niveau": "", "t": now_iso(),
+                                               "message": "Génération lancée par un conseiller"})
+        db.audit(job_id, user, "generation", client_ip(request))
+        if not db.claim(job_id):
+            raise HTTPException(409, "Un traitement est déjà en cours pour ce dossier.")
+        pipeline.process(job_id)
+        return vue_detail(job_id)
+
+    @app.post("/api/admin/diagnostics/{job_id}/valider-envoi")
+    def admin_valider_envoi(job_id: str, request: Request, user: str = Depends(admin_ecriture)):
+        """Valide le rapport d'un dossier « à valider » et l'envoie au client (VALIDE puis ENVOYE)."""
+        job = any_job(job_id)
+        if not a_valider(job):
+            raise HTTPException(409, "Seuls les rapports en attente de validation peuvent être envoyés.")
+        if not job["docx_path"]:
+            raise HTTPException(409, "Le rapport n'existe plus : régénérez-le.")
+        if not db.prendre_validation(job_id):  # une validation simultanée a déjà pris le dossier
+            raise HTTPException(409, "Ce rapport est déjà en cours de validation.")
+        try:
+            pipeline.valider_envoi(job_id, user)
+        except Exception:  # noqa: BLE001 — le dossier est redevenu « à valider »
+            log.exception("validation et envoi en échec pour le dossier %s", job_id)
+            db.audit(job_id, user, "validation_envoi_echec", client_ip(request))
+            raise HTTPException(502, "Impossible d'envoyer l'e-mail pour le moment : le rapport reste à valider.") from None
+        db.audit(job_id, user, "validation_envoi", client_ip(request))
+        return vue_detail(job_id)
+
+    # ------------------------------------------------------------------ onglet Satisfaction (conseillers)
+    def reponses_filtrees(jour: str | None, offre: str | None, collaborateur: str | None, type_client: str | None) -> list[tuple[dict, dict | None]]:
+        if jour and not DATE.match(jour):
+            raise HTTPException(422, "Date invalide (AAAA-MM-JJ).")
+        if offre and offre not in ("CGA", "CABINET"):
+            raise HTTPException(422, "Offre inconnue (CGA ou CABINET).")
+        if type_client and type_client not in TYPES_CLIENT:
+            raise HTTPException(422, "Type de client inconnu.")
+        if collaborateur and len(collaborateur) > 120:
+            raise HTTPException(422, "Nom de collaborateur trop long.")
+        lignes = [r for r in db.satisfaction_rows(jour, offre, collaborateur, type_client) if satisfaction.est_reponse(r)]
+        rapports = db.rapports_pour_satisfaction([r["rapport_id"] for r in lignes if r.get("rapport_id")])  # absents si purgés
+        return [(satisfaction.reponse(r, rapports.get(r.get("rapport_id"))), rapports.get(r.get("rapport_id"))) for r in lignes]
+
+    @app.get("/api/admin/satisfaction")
+    def admin_satisfaction(request: Request, jour: str | None = None, offre: str | None = None, collaborateur: str | None = None,
+                           type_client: str | None = None, user: str = Depends(admin_email)):
+        """Synthèse, réponses (avec le nom de l'entreprise : visible ici seulement) et alertes à rappeler sous 48 h."""
+        paires = reponses_filtrees(jour, offre, collaborateur, type_client)
+        db.audit(None, user, "consultation_satisfaction", client_ip(request))
+        reps = [r for r, _ in paires]
+        return {"synthese": satisfaction.synthese(reps), "reponses": reps,
+                "alertes": [satisfaction.a_rappeler(r, rapport) for r, rapport in paires if r["alerte"]]}
+
+    @app.get("/api/admin/satisfaction.csv")
+    def admin_satisfaction_csv(request: Request, jour: str | None = None, offre: str | None = None, collaborateur: str | None = None,
+                               type_client: str | None = None, user: str = Depends(admin_ecriture)):
+        paires = reponses_filtrees(jour, offre, collaborateur, type_client)
+        db.audit(None, user, "export_satisfaction", client_ip(request))
+        cols = ["reference", "entreprise", "type_client", "offre", "jour", "cree_le", "note_globale", "note_recommandation", "points_forts",
+                "points_forts_libre", "a_ameliorer", "a_ameliorer_libre", "attentes_2027", "accord_recontact", "alerte", "attentes_cabinet",
+                "comptable_actuel", "manque_actuel", "souhaite_rdv", "cap_2027_categorie", "cap_2027_phrase", "collaborateur"]
+        buf = io.StringIO()
+        w = csv.writer(buf, delimiter=";")
+        w.writerow(cols)
+        for r, _ in paires:
+            ligne = {**r, "reference": r["ref"], "points_forts": ", ".join(r["points_forts"]), "a_ameliorer": ", ".join(r["a_ameliorer"]),
+                     "attentes_cabinet": ", ".join(r["attentes_cabinet"]), "accord_recontact": int(r["accord_recontact"]),
+                     "alerte": int(r["alerte"]), "souhaite_rdv": None if r["souhaite_rdv"] is None else int(r["souhaite_rdv"])}
+            w.writerow([csv_sur(ligne[c]) for c in cols])
+        name = f"satisfaction_{jour or 'tous'}.csv"
+        return Response("\ufeff" + buf.getvalue(), media_type="text/csv; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
     # ------------------------------------------------------------------ front statique en local (sur Vercel : servi par le CDN)
     if s.front_dir and not s.on_vercel:

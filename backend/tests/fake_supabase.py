@@ -39,7 +39,8 @@ class FakeSupabase:
 
     def __init__(self) -> None:
         self.tables: dict[str, list[dict]] = {k: [] for k in ("profiles", "rapports", "documents", "entretiens", "audit_logs", "compteurs",
-                                                              "quotas")}
+                                                              "quotas", "satisfaction")}
+        self.satisfaction_fails = False  # simule une panne d'insertion de la table satisfaction
         self.storage: dict[str, dict[str, bytes]] = {"documents": {}, "rapports": {}}
         self.users: dict[str, dict] = {}       # jeton -> utilisateur
         self.invocations: list[tuple[str, dict, str | None]] = []
@@ -74,6 +75,8 @@ class FakeSupabase:
         return rows[0] if rows else None
 
     def insert(self, table, row):
+        if table == "satisfaction" and self.satisfaction_fails:
+            raise SupabaseError(500, "satisfaction indisponible")
         rows = row if isinstance(row, list) else [row]
         out = []
         for r in rows:
@@ -155,11 +158,12 @@ class FakeSupabase:
             r = next(r for r in self.tables["rapports"] if r["id"] == args["p_id"])
             et = args["p_etape"]
             r.update(etape=et, progression=args["p_progression"], journal=r["journal"] + [args["p_evenement"]],
-                     statut={"ERREUR": "erreur", "ENVOYE": "envoye", "TERMINE": "genere"}.get(et, "en_attente"))
+                     statut={"ERREUR": "erreur", "ENVOYE": "envoye", "TERMINE": "genere", "A_COMPLETER": "a_completer",
+                             "VALIDE": "valide"}.get(et, "en_attente"))
             return None
         if fn == "prendre_traitement":
             r = next((r for r in self.tables["rapports"] if r["id"] == args["p_id"]), None)
-            if not r or r["etape"] in ("TERMINE", "ENVOYE", "ERREUR"):
+            if not r or r["etape"] in ("TERMINE", "ENVOYE", "ERREUR", "A_COMPLETER", "VALIDE"):
                 return False
             limite = (datetime.now(UTC) - timedelta(seconds=args["p_bail_secondes"])).isoformat()
             if r["traitement_depuis"] and r["traitement_depuis"] >= limite:

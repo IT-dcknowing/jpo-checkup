@@ -1,7 +1,10 @@
-"""Étapes E–G : calcul (moteur_rapport), rédaction Markdown (generer_rapport), rendu Word, contrôle 4 pages."""
+"""Étapes E–G : calcul (moteur_rapport), rédaction Markdown (generer_rapport, redaction_360), rendu Word, contrôle 6 pages."""
 from __future__ import annotations
 
+import dataclasses
+import json
 import logging
+import math
 import queue
 import shutil
 import subprocess
@@ -12,10 +15,14 @@ import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import analyse_ratios, conformite_360
 from .config import Settings
 from .textes import VERDICT
 
 log = logging.getLogger("jpo.report")
+
+
+PAGES = 6  # « Le Dossier sur mesure » : prise de mesures, trois mesures, la retouche, l'annexe
 
 
 class RenderError(Exception):
@@ -42,11 +49,59 @@ def _load_engine(settings: Settings):
     return generer_rapport, moteur_rapport
 
 
+# Champs de l'extraction IA -> postes du moteur de ratios (analyse_ratios.POSTES). Les postes que l'extraction ne fournit pas
+# (ventes de marchandises, impôts et taxes, reprises, résultat HAO, stock initial, intérêts, capital) restent absents : le
+# moteur les compte à 0 ou les ignore. « achats » additionne marchandises et matières, comme moteur_rapport.calc.
+_POSTES_IA = {
+    "ca": ("compte_resultat", "chiffre_affaires_ht"), "ca_n1": ("compte_resultat", "chiffre_affaires_n1"),
+    "personnel": ("compte_resultat", "charges_personnel"), "autres_charges": ("compte_resultat", "charges_exploitation_autres"),
+    "dotations": ("compte_resultat", "dotations_amortissements"), "charges_financieres": ("compte_resultat", "charges_financieres"),
+    "produits_financiers": ("compte_resultat", "produits_financiers"), "impot_resultat": ("compte_resultat", "impot_benefices"),
+    "immobilisations": ("bilan", "actif", "immobilisations_nettes"), "stocks": ("bilan", "actif", "stocks"),
+    "creances_clients": ("bilan", "actif", "creances_clients"), "autres_creances": ("bilan", "actif", "autres_creances"),
+    "tresorerie_actif": ("bilan", "actif", "tresorerie_actif"), "capitaux_propres": ("bilan", "passif", "capitaux_propres"),
+    "dettes_financieres": ("bilan", "passif", "dettes_financieres"), "dettes_fournisseurs": ("bilan", "passif", "dettes_fournisseurs"),
+    "dettes_fiscales_sociales": ("bilan", "passif", "dettes_fiscales_sociales"), "tresorerie_passif": ("bilan", "passif", "tresorerie_passif"),
+}
+
+
+def postes_depuis_ia(M, ia: dict) -> dict:
+    """Postes du moteur de ratios tirés de la sortie IA. `M.v` écarte les valeurs non disponibles ou de confiance < 0,60."""
+    postes = {}
+    for poste, chemin in _POSTES_IA.items():
+        noeud = ia
+        for cle in chemin:
+            noeud = noeud.get(cle) if isinstance(noeud, dict) else None
+        postes[poste] = M.v(noeud)
+    achats = [M.v(ia["compte_resultat"].get(c)) for c in ("cout_achats_marchandises", "cout_achats_matieres")]
+    postes["achats"] = None if all(a is None for a in achats) else sum(a or 0 for a in achats)
+    return postes
+
+
+def analyser_ratios(M, data: dict) -> dict:
+    """Analyse du référentiel du cabinet (20 ratios, zones, verdict de bancabilité), prête à ranger en JSON.
+    Le délai clients et fournisseurs se calcule hors taxe pour une entreprise exonérée de TVA."""
+    exoneree = bool((data.get("formulaire") or {}).get("tva_exoneree"))
+    a = analyse_ratios.analyser(postes_depuis_ia(M, data["ia"]), coef_tva=1.0 if exoneree else None)
+    out = dataclasses.asdict(a)
+    for r in out["ratios"]:
+        if r["valeur"] is not None and not math.isfinite(r["valeur"]):  # capacité de remboursement sans CAFG : infini, non sérialisable
+            r["valeur"], r["infini"] = None, True
+    out["referentiel"] = json.loads(analyse_ratios.REFERENTIEL.read_text(encoding="utf-8"))["version"]
+    return out
+
+
 def compute(settings: Settings, data: dict) -> dict:
     """Scores, grades, alertes et couverture (mêmes calculs que le rapport)."""
     _, M = _load_engine(settings)
+    try:  # moteur de ratios du référentiel (pages 2, 4 et 6 du rapport) : il ne doit pas bloquer un dépôt
+        ratios = analyser_ratios(M, data)
+    except Exception:  # noqa: BLE001
+        log.exception("analyse des ratios impossible : le rapport est produit sans elle")
+        ratios = None
     k = M.calc(data)
-    perf, conf = M.score_performance(k), M.score_conformite(data, k)
+    perf = M.score_performance(k)
+    conf = conformite_360.evaluer(data, M.score_conformite(data, k))  # socle + obligations élargies de l'étape 3
     champs = [n for sect in (data["ia"]["compte_resultat"], *data["ia"]["bilan"].values()) for n in sect.values()]
     ok = sum(1 for n in champs if M.v(n) is not None)
 
@@ -71,7 +126,7 @@ def compute(settings: Settings, data: dict) -> dict:
         score_performance=perf["score"], grade_performance=perf["grade"], score_conformite=conf["score"],
         grade_conformite=conf["grade"], couverture_pct=round(ok / len(champs) * 100),
         points_evaluables=perf["couverture"], score_indicatif=perf["indicatif"],
-        alertes=alertes, risque_redressement=conf["risque_redressement"],
+        alertes=alertes, risque_redressement=conf["risque_redressement"], analyse_ratios=ratios,
         resume=dict(verdict=("Note indicative (documents partiels) : " if perf["indicatif"] else "") + VERDICT[perf["grade"]], points_forts=list(dict.fromkeys(forts))[:4],
                     points_a_traiter=list(dict.fromkeys(a_traiter))[:5], alerte_principale=principale.split(" : ")[0].rstrip("."),
                     indicatif=perf["indicatif"]),
@@ -195,8 +250,13 @@ def _count_pages(pdf: Path) -> int | None:
 
 
 def build_report(settings: Settings, data: dict, out_dir: Path, base_name: str) -> ReportResult:
-    """Produit .md, .docx et (si LibreOffice est présent) .pdf ; bascule en mode compact si > 4 pages."""
-    G, _ = _load_engine(settings)
+    """Produit .md, .docx et (si LibreOffice est présent) .pdf ; bascule en mode compact si > 6 pages."""
+    G, M = _load_engine(settings)
+    if "analyse_ratios" not in data:  # calculée une fois pour le rapport (pages 2, 4 et 6) ; absente, ces pages le disent
+        try:
+            data = {**data, "analyse_ratios": analyser_ratios(M, data)}
+        except Exception:  # noqa: BLE001
+            log.exception("analyse des ratios impossible : rapport sans mesures détaillées")
     out_dir.mkdir(parents=True, exist_ok=True)
     md_path, docx_path = out_dir / f"{base_name}.md", out_dir / f"{base_name}.docx"
     pdf, pages, resume, compact = None, None, {}, 0
@@ -207,11 +267,11 @@ def build_report(settings: Settings, data: dict, out_dir: Path, base_name: str) 
         pdf = _to_pdf(settings, docx_path, out_dir)
         pages = _count_pages(pdf) if pdf else None
         if pages is None:
-            # Sans LibreOffice (cas de Vercel), les pages ne sont pas comptées : le contrôle « 4 pages » ne s'applique pas.
-            # Le gabarit normal tient en 4 pages sur les cas types (exemples/) ; écart assumé et documenté (SPEC §8).
-            log.info("contrôle 4 pages non effectué (LibreOffice absent)")
+            # Sans LibreOffice (cas de Vercel), les pages ne sont pas comptées : le contrôle « 6 pages » ne s'applique pas.
+            # Le gabarit normal tient en 6 pages sur les cas types (exemples/) ; écart assumé et documenté (SPEC §8).
+            log.info("contrôle 6 pages non effectué (LibreOffice absent)")
             break
-        if pages <= 4:
+        if pages <= PAGES:
             break
     resume["pages"] = pages
     return ReportResult(docx=docx_path, md=md_path, pdf=pdf, pages=pages, mode_compact=compact, resume=resume)
