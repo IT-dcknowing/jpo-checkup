@@ -246,6 +246,20 @@ class Pipeline:
             return False
         return bool(ligne and satisfaction.est_reponse(ligne))
 
+    def _planning(self, job_id: str, ref: str, data: dict, tmp: Path, base: str) -> int | None:
+        """Planning des obligations 2027 complet (Word) et son agenda (.ics), rangés à côté du rapport sous `<base>-planning.docx` et
+        `<base>-planning.ics`. Renvoie le nombre d'échéances, ou None si le planning n'a pas pu être produit : le rapport part alors sans
+        lui, sans erreur pour le visiteur (un conseiller peut relancer la génération)."""
+        try:
+            res = report.build_planning(self.s, data, tmp, f"Planning_obligations_2027_{ref}")
+            self.sb.upload("rapports", f"{base}-planning.docx", res.docx.read_bytes(), DOCX_MIME)
+            self.sb.upload("rapports", f"{base}-planning.ics", res.ics, "text/calendar")
+        except Exception:  # noqa: BLE001 — le rapport prime sur le planning
+            log.exception("job %s : planning 2027 non produit, le rapport part sans lui", job_id)
+            return None
+        self._log(job_id, "RAPPORT", 84, "Planning des obligations 2027 établi")
+        return res.nb_echeances or None
+
     def _run(self, job: dict, form: DepotForm, user_token: str | None) -> None:
         job_id, ref = job["id"], job["ref"]
         saved = self._extraction(job, form)
@@ -271,8 +285,10 @@ class Pipeline:
             base = f"{job['owner']}/{job_id}"
             self.sb.upload("rapports", f"{base}.docx", res.docx.read_bytes(), DOCX_MIME)
             self.sb.upload("rapports", f"{base}.md", res.md.read_bytes(), "text/markdown")
+            nb_planning = self._planning(job_id, ref, data, Path(tmp), base)
         plan = res.resume.get("plan", [])
-        self.db.update_job(job_id, docx_path=f"{base}.docx", md_path=f"{base}.md", pages=res.pages, plan_action=plan)
+        self.db.update_job(job_id, docx_path=f"{base}.docx", md_path=f"{base}.md", pages=res.pages, plan_action=plan,
+                           **({"resume": {**faits["resume"], "planning": nb_planning}} if nb_planning else {}))
         self._log(job_id, "RAPPORT", 80, "Plan d'action établi" if validation else
                   f"Plan d'action : {len(plan)} action{'s' if len(plan) > 1 else ''} priorisée{'s' if len(plan) > 1 else ''}")
         self._log(job_id, "RAPPORT", 88, "Rapport Word généré" if validation else "Rapport Word généré · envoi de l'e-mail")

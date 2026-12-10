@@ -648,6 +648,8 @@
 <section class="actions" style="display: flex; gap: 12px; flex-wrap: wrap; align-items: center">
 <button type="button" class="btn btn-a btn-lg {{dlCls}}" onClick="{{openReport}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"></path><circle cx="12" cy="12" r="3"></circle></svg>Voir le rapport</button>
 <button type="button" class="btn btn-g btn-lg" data-son="clic" onClick="{{download}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v12M6 10l6 6 6-6M4 20h16"></path></svg>Télécharger le rapport</button>
+<sc-if value="{{hasPlanning}}" hint-placeholder-val="{{true}}"><button type="button" class="btn btn-g btn-lg {{planCls}}" data-son="clic" onClick="{{openPlanning}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="16" rx="2"></rect><path d="M8 3v4M16 3v4M4 10h16"></path></svg>Mon planning 2027</button>
+<button type="button" class="btn btn-g btn-lg" data-son="clic" onClick="{{downloadAgenda}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="16" rx="2"></rect><path d="M8 3v4M16 3v4M4 10h16"></path></svg>Ajouter à mon agenda</button></sc-if>
 <button type="button" class="btn btn-p btn-lg" data-son="clic" onClick="{{openSlot}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="16" rx="2"></rect><path d="M8 3v4M16 3v4M4 10h16"></path></svg>{{slotBtn}}</button>
 <button type="button" class="btn btn-g btn-lg" data-son="clic" onClick="{{openEspace}}" style="margin-left: auto"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg>Mes diagnostics</button>
 </section>
@@ -693,7 +695,7 @@
 <sc-if value="{{x.failed}}" hint-placeholder-val="{{false}}"><p style="font-size: 13px; margin-top: 4px; color: #DC2626">Documents illisibles : un conseiller vous rappelle.</p></sc-if>
 </div>
 <div style="display: flex; gap: 8px; flex-wrap: wrap">
-<sc-if value="{{x.done}}" hint-placeholder-val="{{true}}"><button type="button" class="btn btn-p btn-sm {{x.openCls}}" onClick="{{x.open}}">Ouvrir</button><button type="button" class="btn btn-g btn-sm" data-son="clic" onClick="{{x.download}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="width: 16px; height: 16px"><path d="M12 4v12M6 10l6 6 6-6M4 20h16"></path></svg>Rapport</button></sc-if>
+<sc-if value="{{x.done}}" hint-placeholder-val="{{true}}"><button type="button" class="btn btn-p btn-sm {{x.openCls}}" onClick="{{x.open}}">Ouvrir</button><button type="button" class="btn btn-g btn-sm" data-son="clic" onClick="{{x.download}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="width: 16px; height: 16px"><path d="M12 4v12M6 10l6 6 6-6M4 20h16"></path></svg>Rapport</button><sc-if value="{{x.hasPlanning}}" hint-placeholder-val="{{true}}"><button type="button" class="btn btn-g btn-sm {{x.planCls}}" data-son="clic" onClick="{{x.planning}}">Planning 2027</button><button type="button" class="btn btn-g btn-sm" data-son="clic" onClick="{{x.agenda}}">Agenda .ics</button></sc-if></sc-if>
 <sc-if value="{{x.running}}" hint-placeholder-val="{{false}}"><button type="button" class="btn btn-g btn-sm" onClick="{{x.follow}}">Suivre en direct</button></sc-if>
 <sc-if value="{{x.failed}}" hint-placeholder-val="{{false}}"><button type="button" class="btn btn-g btn-sm" onClick="{{start}}">Redéposer</button></sc-if>
 </div>

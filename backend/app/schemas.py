@@ -279,6 +279,9 @@ CR_FIELDS = ["chiffre_affaires_ht", "chiffre_affaires_n1", "cout_achats_marchand
              "charges_exploitation_autres", "dotations_amortissements", "charges_financieres", "produits_financiers", "impot_benefices"]
 ACTIF_FIELDS = ["immobilisations_nettes", "stocks", "creances_clients", "autres_creances", "tresorerie_actif"]
 PASSIF_FIELDS = ["capitaux_propres", "dettes_financieres", "dettes_fournisseurs", "dettes_fiscales_sociales", "tresorerie_passif"]
+# Détail des dettes d'exploitation pour le calcul du BFR (balance : comptes 44 ; 42 et 43 ; 46 ; 45, 47 et 48 ; ou saisie du visiteur). Groupe à part : ni la
+# couverture des données ni l'équilibre du bilan ne le comptent. « dettes_fiscales_sociales » reste la somme fiscales + sociales.
+DETAIL_FIELDS = ["dettes_fiscales", "dettes_sociales", "dettes_associes", "autres_dettes"]
 
 
 def _group(name: str, fields: list[str]):
@@ -289,11 +292,13 @@ def _group(name: str, fields: list[str]):
 CompteResultat = _group("CompteResultat", CR_FIELDS)
 Actif = _group("Actif", ACTIF_FIELDS)
 Passif = _group("Passif", PASSIF_FIELDS)
+DetailDettes = _group("DetailDettes", DETAIL_FIELDS)
 
 
 class Bilan(BaseModel):
     actif: Actif = Field(default_factory=Actif)  # type: ignore[valid-type]
     passif: Passif = Field(default_factory=Passif)  # type: ignore[valid-type]
+    detail: DetailDettes = Field(default_factory=DetailDettes)  # type: ignore[valid-type]
 
 
 class Meta(BaseModel):
@@ -341,7 +346,7 @@ class IAOutput(BaseModel):
 
 
 # --------------------------------------------------------------------------- saisie manuelle, avis et attentes
-POSTES_SAISIE = ("CA", "ACH", "PER", "AUT", "DOT", "FIN", "IMP", "IMM", "STK", "CLI", "TRA", "CAP", "EMP", "FOU", "FIS", "DEC")
+POSTES_SAISIE = ("CA", "ACH", "PER", "AUT", "DOT", "FIN", "IMP", "IMM", "STK", "CLI", "TRA", "CAP", "EMP", "FOU", "FIS", "SOC", "ASS", "AUD", "DEC")
 ANNEES_SAISIE = ("N", "N1")
 Court = Annotated[str, StringConstraints(strip_whitespace=True, max_length=60)]
 Libre = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]

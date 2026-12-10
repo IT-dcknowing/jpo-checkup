@@ -1,7 +1,8 @@
 // Edge Function « envoyer-rapport » — envoi des e-mails Check-up 360 par Resend.
 //
 // Corps JSON :
-//   { "rapport_id": "<uuid>" }                       → e-mail du rapport (lien signé 7 jours, pièce jointe si < 5 Mo)
+//   { "rapport_id": "<uuid>" }                       → e-mail du rapport (lien signé 7 jours, pièce jointe si < 5 Mo), avec le planning des
+//                                                       obligations 2027 et son agenda .ics quand ils existent à côté du rapport
 //   { "rapport_id": "<uuid>", "type": "excuse" }      → e-mail d'excuse après un échec de lecture
 //   { "rapport_id": "<uuid>", "type": "rappel", "jour_long", "accroche", "programme": [], "entretien" } → veille (serveur)
 //   { "type": "invitation", "nom", "jour_long", "horaire", "entretien", "ics_base64" } → invitation (à l'adresse de la session)
@@ -111,6 +112,13 @@ async function envoyer(to: string, subject: string, html: string, text: string, 
   });
   if (!r.ok) throw new Error(`Resend HTTP ${r.status} : ${(await r.text()).slice(0, 300)}`);
   return await r.json();
+}
+
+// Pièce jointe lue dans le bucket « rapports » ; null si l'objet n'existe pas ou dépasse la limite d'une pièce jointe.
+async function pieceStockee(chemin: string, nom: string, type: string): Promise<PieceJointe | null> {
+  const { data } = await admin.storage.from("rapports").download(chemin);
+  if (!data || data.size >= PIECE_JOINTE_MAX) return null;
+  return { filename: nom, content: base64(new Uint8Array(await data.arrayBuffer())), content_type: type };
 }
 
 function base64(bytes: Uint8Array): string {
@@ -238,6 +246,17 @@ Deno.serve(async (req) => {
     if (fichier && fichier.size < PIECE_JOINTE_MAX) {
       pj.push({ filename: nomFichier, content: base64(new Uint8Array(await fichier.arrayBuffer())), content_type: DOCX });
     }
+    const rapportJoint = pj.length > 0; // le planning joint ensuite ne doit pas faire croire que le rapport l'est aussi
+    // Planning des obligations 2027 et son agenda : rangés à côté du rapport (« <rapport>-planning.docx » et « .ics »). Absents d'un
+    // rapport plus ancien ou si leur génération a échoué : l'e-mail part alors sans eux.
+    const racine = rapport.chemin_fichier.replace(/\.docx$/, "");
+    const planning = await pieceStockee(`${racine}-planning.docx`, `Planning_obligations_2027_${rapport.reference}.docx`, DOCX);
+    const agenda = planning ? await pieceStockee(`${racine}-planning.ics`, `Planning_obligations_2027_${rapport.reference}.ics`, "text/calendar") : null;
+    if (planning) pj.push(planning);
+    if (agenda) pj.push(agenda);
+    const ligne_planning = planning
+      ? `Votre <b>planning des obligations 2027</b> est joint${agenda ? ", avec son agenda (.ics) : chaque échéance y figure, avec un rappel avant la date" : ""}.`
+      : "";
 
     const resume = ((rapport.donnees as Record<string, unknown>)?.resume ?? {}) as Record<string, unknown>;
     const verdict = String(resume.verdict ?? "");
@@ -248,15 +267,16 @@ Deno.serve(async (req) => {
       page([`Bonjour ${esc(nom)},`, `Votre diagnostic est prêt : <b>performance ${esc(p)}</b> et <b>conformité ${esc(c)}</b>.`,
         `En bref : ${esc(verdict)}`,
         `Il est aussi rangé dans ${espace}, avec le programme. Votre conseiller vous attend pour un entretien individuel.`,
-        pj.length ? "Le rapport Word est joint à cet e-mail." : "Téléchargez votre rapport avec le bouton ci-dessous.",
+        rapportJoint ? "Le rapport Word est joint à cet e-mail." : "Téléchargez votre rapport avec le bouton ci-dessous.",
+        ...(ligne_planning ? [ligne_planning] : []),
         `Vous n'êtes pas encore inscrit ? <a href="${INSCRIPTION}" style="color:#000;font-weight:700">Réservez votre place</a>.`],
         ["Télécharger mon rapport", signe.signedUrl],
         "Lien sécurisé valable 7 jours. Ce diagnostic ne constitue ni un audit, ni une certification des comptes, ni un avis juridique. Vos fichiers bruts sont supprimés sous 24 h."),
-      `Bonjour ${nom},\n\nVotre diagnostic est prêt : performance ${p} et conformité ${c}.\nEn bref : ${verdict}\n\nTélécharger mon rapport (lien sécurisé valable 7 jours) : ${signe.signedUrl}\n\nVous n'êtes pas encore inscrit ? Réservez votre place : ${INSCRIPTION}\n\nCe diagnostic ne constitue ni un audit, ni une certification des comptes, ni un avis juridique.\n\n${PIED}\n`,
+      `Bonjour ${nom},\n\nVotre diagnostic est prêt : performance ${p} et conformité ${c}.\nEn bref : ${verdict}\n\nTélécharger mon rapport (lien sécurisé valable 7 jours) : ${signe.signedUrl}\n${planning ? "\nVotre planning des obligations 2027 est joint" + (agenda ? ", avec son agenda (.ics) : chaque échéance y figure, avec un rappel avant la date" : "") + ".\n" : ""}\nVous n'êtes pas encore inscrit ? Réservez votre place : ${INSCRIPTION}\n\nCe diagnostic ne constitue ni un audit, ni une certification des comptes, ni un avis juridique.\n\n${PIED}\n`,
       pj, true);
 
     await admin.from("rapports").update({ statut: "envoye", envoye_le: new Date().toISOString(), erreur: null }).eq("id", id);
-    return json(200, { ok: true, piece_jointe: pj.length > 0 });
+    return json(200, { ok: true, piece_jointe: rapportJoint });
   } catch (e) {
     console.error("rapport", e);
     await admin.from("rapports").update({ statut: "erreur", erreur: `e-mail non envoyé : ${String(e).slice(0, 300)}` }).eq("id", id);

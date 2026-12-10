@@ -39,9 +39,9 @@ window.CheckupFormulaire = {
       CHIFFRES: [
         { t: 'Votre activité', rows: [['CA', 'Chiffre d’affaires (ventes)'], ['ACH', 'Achats de marchandises et de matières'], ['PER', 'Salaires et charges sociales'], ['AUT', 'Autres charges (loyer, transport, services…)'], ['DOT', 'Amortissements'], ['FIN', 'Intérêts et frais bancaires'], ['IMP', 'Impôt sur le résultat']] },
         { t: 'Ce que l’entreprise possède', rows: [['IMM', 'Immobilisations (matériel, véhicules, locaux)'], ['STK', 'Stocks'], ['CLI', 'Factures clients non encore payées'], ['TRA', 'Caisse et banque']] },
-        { t: 'Ce que l’entreprise doit', rows: [['CAP', 'Capitaux propres (capital et bénéfices gardés)'], ['EMP', 'Emprunts bancaires'], ['FOU', 'Factures fournisseurs non encore payées'], ['FIS', 'Impôts et cotisations restant dus'], ['DEC', 'Découvert bancaire']] }
+        { t: 'Ce que l’entreprise doit', rows: [['CAP', 'Capitaux propres (capital et bénéfices gardés)'], ['EMP', 'Emprunts bancaires'], ['FOU', 'Factures fournisseurs non encore payées'], ['FIS', 'Impôts et taxes restant dus (dettes fiscales)'], ['SOC', 'Salaires et cotisations sociales restant dus (dettes sociales)'], ['ASS', 'Sommes dues aux associés (comptes courants)'], ['AUD', 'Autres dettes'], ['DEC', 'Découvert bancaire']] }
       ],
-      ACTIF: ['IMM', 'STK', 'CLI', 'TRA'], PASSIF: ['CAP', 'EMP', 'FOU', 'FIS', 'DEC'],
+      ACTIF: ['IMM', 'STK', 'CLI', 'TRA'], PASSIF: ['CAP', 'EMP', 'FOU', 'FIS', 'DEC'], PASSIF_PLUS: ['SOC', 'ASS', 'AUD'], /* dettes d’exploitation facultatives : comptées pour 0 si elles sont vides */
       /* Avis des clients actuels et attentes des nouveaux visiteurs (spec « Enquête de satisfaction ») */
       POINTS: [['reactivite', 'Réactivité'], ['echeances', 'Respect des échéances'], ['conseils', 'Qualité des conseils'], ['disponibilite', 'Disponibilité de l’interlocuteur'], ['honoraires', 'Clarté des honoraires'], ['flow', 'Applications Flow'], ['autre', 'Autre']],
       ATTENTES: [['comptabilite', 'Tenue de la comptabilité'], ['declarations', 'Déclarations fiscales et sociales'], ['paie', 'Paie'], ['conseil', 'Conseil et pilotage'], ['financement', 'Accès au financement'], ['juridique', 'Juridique'], ['outils_numeriques', 'Outils numériques'], ['interlocuteur', 'Disponibilité d’un interlocuteur'], ['prix', 'Prix maîtrisé']],

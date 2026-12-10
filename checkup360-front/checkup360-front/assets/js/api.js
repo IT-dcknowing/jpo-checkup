@@ -141,7 +141,9 @@
       entretienJour: d.entretien_jour || d.entretienJour || null,
       joursVisite: d.jours_visite || d.joursVisite || [],
       emailEnvoye: d.email_envoye !== false,
-      rapportDispo: d.rapport_disponible !== false
+      rapportDispo: d.rapport_disponible !== false,
+      /* planning des obligations 2027 (Word + agenda .ics) : annoncé par le serveur ; en démo, les boutons s'affichent pour les voir */
+      planningDispo: cfg.mock ? true : d.planning_disponible === true
     };
   }
 
@@ -303,6 +305,16 @@
       return req('GET', '/diagnostics/' + encodeURIComponent(id) + '/pdf');
     },
 
+    /* -- Planning des obligations 2027 : document Word (lien signé) et agenda .ics, produits avec le rapport -- */
+    planningUrl: function (id) {
+      if (cfg.mock) return Promise.resolve({ url: null, demo: true });
+      return req('GET', '/diagnostics/' + encodeURIComponent(id) + '/planning');
+    },
+    downloadPlanningIcs: function (id, ref) {
+      if (cfg.mock) return Promise.resolve({ demo: true });
+      return downloadBlob('/diagnostics/' + encodeURIComponent(id) + '/planning.ics', 'Planning_obligations_2027_' + ref + '.ics', false);
+    },
+
     /* -- Entretien et invitation -- */
     slots: function (jour) {
       if (cfg.mock) return sleep(150).then(function () { return { pris: ['09:45', '14:45'] }; });
@@ -347,6 +359,7 @@
       markInterview: function (id) { return req('POST', '/admin/diagnostics/' + encodeURIComponent(id) + '/entretien-realise', null, { admin: true }); },
       markCalled: function (id) { return req('POST', '/admin/diagnostics/' + encodeURIComponent(id) + '/rappel-effectue', null, { admin: true }); },
       pdf: function (id) { return req('GET', '/admin/diagnostics/' + encodeURIComponent(id) + '/pdf', null, { admin: true }); },
+      planning: function (id) { return cfg.mock ? Promise.resolve({ url: null, demo: true }) : req('GET', '/admin/diagnostics/' + encodeURIComponent(id) + '/planning', null, { admin: true }); },
       detail: function (id) { return req('GET', '/admin/diagnostics/' + encodeURIComponent(id), null, { admin: true }); },
       /* Dossier à compléter : modifications tracées, documents ajoutés pour le client, génération puis validation de l'envoi */
       completer: function (id, body) { return req('PATCH', '/admin/diagnostics/' + encodeURIComponent(id) + '/reponses', body, { admin: true }); },

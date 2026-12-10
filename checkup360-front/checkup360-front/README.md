@@ -76,6 +76,8 @@ Règles affichées à l'écran : code à 6 chiffres, valable 10 minutes, 3 essai
 | GET | `/api/diagnostics/{id}/sse` | flux d'avancement (voir plus bas) |
 | GET | `/api/diagnostics/{id}` | résumé du diagnostic (champs ci-dessous) |
 | GET | `/api/diagnostics/{id}/pdf` | `{ "url" }` — lien signé valable 7 jours |
+| GET | `/api/diagnostics/{id}/planning` | planning des obligations 2027 (Word) : `{ "url", "format": "docx" }` ; 404 s'il n'existe pas ou tant que le conseiller n'a pas validé l'envoi. Annoncé par `planning_disponible` dans le résumé |
+| GET | `/api/diagnostics/{id}/planning.ics` | agenda des échéances 2027 (une date par échéance, rappels 7 jours et 1 jour avant), même condition |
 | GET | `/api/me/diagnostics` | liste des diagnostics de l'e-mail connecté (tableau ou `{ "items": [...] }`) |
 | POST | `/api/diagnostics/{id}/rappel` | demande de rappel après un échec de lecture |
 | GET | `/api/entretiens/creneaux?jour=2026-12-16` | `{ "pris": ["09:30", "10:30"] }` |
@@ -100,8 +102,10 @@ téléphone, jours de visite et consentement). Les définitions des listes de r�
   Pour les secteurs exemptés de FNE, la question n'est pas posée et `fne = NON_APPLICABLE`.
 - Financement : `financement` `{ credit (NON|OUI), mensualite, besoin (NON|TRESORERIE|EQUIPEMENT|MARCHE|AUTRE), montant, factures_attente (NON|OUI) }`.
 - Cap 2027 : `cap_2027` `{ categorie, phrase (200 caractères) }`.
-- Chiffres saisis à la place de documents (facultatif) : `saisie_manuelle` `{ "N": { "CA": …, … }, "N1": { … } }` en F CFA, 16 postes
-  (`CA ACH PER AUT DOT FIN IMP IMM STK CLI TRA CAP EMP FOU FIS DEC`) ; une case vide est ignorée.
+- Chiffres saisis à la place de documents (facultatif) : `saisie_manuelle` `{ "N": { "CA": …, … }, "N1": { … } }` en F CFA, 19 postes
+  (`CA ACH PER AUT DOT FIN IMP IMM STK CLI TRA CAP EMP FOU FIS SOC ASS AUD DEC`) ; une case vide est ignorée. Les dettes d'exploitation
+  sont détaillées pour le calcul du BFR du rapport (réunion du 10 décembre) : `FIS` dettes fiscales, `SOC` dettes sociales, `ASS` sommes dues aux associés,
+  `AUD` autres dettes (`SOC`, `ASS` et `AUD` sont facultatifs ; sans eux le BFR retombe sur une ligne « dettes fiscales et sociales »).
 - Avis : `avis` (clients actuels : notes, points forts et à améliorer, attentes 2027, accord de recontact) ou `attentes` (prospects) ; ils ne figurent pas dans le rapport.
 - `consentement_artci` (`true`) et `documents` (liste, **peut être vide**).
 
@@ -126,6 +130,7 @@ Le front ferme le flux sur `ENVOYE` ou `ERREUR`, puis appelle `GET /api/diagnost
 | POST | `/api/admin/login` | `{ "email", "password", "code"? }` → `{ "token", "role" }` (code TOTP si activé pour le compte ; jeton conservé en sessionStorage, 4 h) |
 | GET | `/api/admin/diagnostics?jour=2026-12-16` | liste du jour, rechargée toutes les 10 s |
 | GET | `/api/admin/diagnostics/{id}/pdf` | `{ "url" }` |
+| GET | `/api/admin/diagnostics/{id}/planning` | `{ "url" }` — planning 2027 du dossier, lisible avant la validation (`planning_disponible` dans la liste et le détail) |
 | POST | `/api/admin/diagnostics/{id}/renvoyer` | renvoi de l'e-mail |
 | POST | `/api/admin/diagnostics/{id}/relancer` | relance d'un traitement en erreur |
 | POST | `/api/admin/diagnostics/{id}/entretien-realise` | |

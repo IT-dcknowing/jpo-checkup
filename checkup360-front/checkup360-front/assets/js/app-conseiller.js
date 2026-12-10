@@ -57,7 +57,7 @@ class Component extends DCLogic {
       ent: d.entretien_realise ? 'Fait' : d.rappel_effectue ? 'Rappelé' : (d.entretien ? (d.entretien_jour && !(d.jours_visite || []).every((j) => j === d.entretien_jour) ? d.entretien_jour.slice(8) + '/12 ' : '') + d.entretien : null), indicatif: !!d.indicatif,
       alertes: (d.alertes || []).map((a) => Array.isArray(a) ? a : [niv[(a.niveau || '').toLowerCase()] || a.niveau || 'Info', a.texte || a.message || '']),
       plan: (d.plan_action || []).map((p) => Array.isArray(p) ? p : [p.priorite || p.prio, p.action, mod(p.module || p.outil)]),
-      errMsg: d.erreur || null, journal: d.journal || null, auditApi: d.audit || null, manquants: d.elements_manquants || [], mode: d.mode_donnees || 'fichiers'
+      errMsg: d.erreur || null, journal: d.journal || null, auditApi: d.audit || null, manquants: d.elements_manquants || [], mode: d.mode_donnees || 'fichiers', planning: !!d.planning_disponible
     };
   }
   /* ---------- Compléter le dossier ---------- */
@@ -297,7 +297,7 @@ class Component extends DCLogic {
       couvL: j.couv != null ? j.couv + ' %' : '—',
       entL: j.ent === 'Fait' ? 'Réalisé' : j.ent === 'Rappelé' ? 'Client rappelé' : j.ent ? 'Réservé ' + j.ent : j.statut === 'ERREUR' ? 'Rappel à faire' : '—',
       entDone: j.ent === 'Fait', entBtn: j.ent === 'Fait' ? 'Entretien réalisé' : 'Marquer l’entretien réalisé',
-      effectif: j.eff, isErr: j.statut === 'ERREUR', isComp: j.statut === 'A_COMPLETER', isVal: j.statut === 'A_VALIDER', isEnv: j.statut === 'ENVOYE', showEnvBtns: has && j.statut === 'ENVOYE',
+      effectif: j.eff, isErr: j.statut === 'ERREUR', isComp: j.statut === 'A_COMPLETER', isVal: j.statut === 'A_VALIDER', isEnv: j.statut === 'ENVOYE', showEnvBtns: has && j.statut === 'ENVOYE', hasPlanning: has && (MOCK || !!j.planning),
       manquants: (j.manquants || []).map((t, i) => ({ k: i, t })), hasManquants: (j.manquants || []).length > 0,
       ringPCls: has && j.perf < 40 ? 'ring bad' : 'ring gold',
       perfAria: 'Performance ' + j.perf + ' sur 100', confAria: 'Conformité ' + j.conf + ' sur 100',
@@ -442,6 +442,7 @@ class Component extends DCLogic {
       hasSel: !!selJob, sel,
       closeSel: () => this.setState({ selId: null }),
       openReport: () => { if (MOCK) { window.open('rapport.html', '_blank', 'noopener'); return; } API.admin.pdf(s.selId).then((r) => window.open(r.url, '_blank', 'noopener')).catch((err) => this.toast('bad', 'Rapport indisponible', err.message)); },
+      openPlanning: () => { if (MOCK) { this.toast('info', 'Planning des obligations 2027', 'Mode démo : le planning est produit par le serveur avec le rapport.'); return; } API.admin.planning(s.selId).then((r) => window.open(r.url, '_blank', 'noopener')).catch((err) => this.toast('bad', 'Planning indisponible', err.message)); },
       ovClick: (e) => { if (e.target === e.currentTarget) this.setState({ selId: null }); },
       ovKey: (e) => { if (e.key === 'Escape') this.setState({ selId: null }); },
       resendCls: s.busy === 'resend' ? 'loading' : '', retryCls: s.busy === 'retry' ? 'loading' : '',

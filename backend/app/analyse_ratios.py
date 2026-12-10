@@ -23,6 +23,8 @@ POSTES = (
     "stocks", "stocks_debut", "creances_clients", "autres_creances", "tresorerie_actif",
     "capitaux_propres", "capital_social", "dettes_financieres", "dettes_fournisseurs",
     "dettes_fiscales_sociales", "tresorerie_passif",
+    # détail des dettes d'exploitation (balance, saisie) ; absents d'un document lu par l'IA : le moteur retombe sur « dettes_fiscales_sociales »
+    "dettes_fiscales", "dettes_sociales", "dettes_associes", "autres_dettes",
 )
 
 
@@ -39,10 +41,25 @@ def _sub(*xs):
     return xs[0] - sum(xs[1:])
 
 
+def detail_bfr(g: dict, s: dict, detail_fs: bool) -> list[dict] | None:
+    """Lignes du calcul du BFR, dans l'ordre où le client les lit : [{"cle", "libelle", "signe", "montant"}] ; None si le BFR n'est pas calculable.
+    Sans détail fiscal / social (document lu par l'IA), une seule ligne « dettes fiscales et sociales »."""
+    if s["bfr"] is None:
+        return None
+    lignes = [("stocks", "Stocks", "+", g["stocks"]), ("creances", "Créances", "+", g["creances_clients"] + g["autres_creances"]),
+              ("fournisseurs", "Dettes fournisseurs", "-", g["dettes_fournisseurs"])]
+    if detail_fs:
+        lignes += [("fiscales", "Dettes fiscales", "-", g["dettes_fiscales"] or 0), ("sociales", "Dettes sociales", "-", g["dettes_sociales"] or 0)]
+    else:
+        lignes.append(("fiscales_sociales", "Dettes fiscales et sociales", "-", g["dettes_fiscales_sociales"]))
+    lignes += [("associes", "Dettes envers les associés", "-", g["dettes_associes"]), ("autres", "Autres dettes", "-", g["autres_dettes"])]
+    return [{"cle": c, "libelle": lib, "signe": sg, "montant": m} for c, lib, sg, m in lignes]
+
+
 def soldes(p: dict) -> dict:
     """Soldes intermédiaires de gestion et bilan fonctionnel (SYSCOHADA)."""
     g = {k: p.get(k) for k in POSTES}
-    for k in ("impots_taxes", "reprises", "produits_financiers", "resultat_hao", "autres_creances"):
+    for k in ("impots_taxes", "reprises", "produits_financiers", "resultat_hao", "autres_creances", "dettes_associes", "autres_dettes"):
         g[k] = g[k] or 0
     ventes = g["ventes_marchandises"] if g["ventes_marchandises"] is not None else g["ca"]
     s = {}
@@ -58,8 +75,14 @@ def soldes(p: dict) -> dict:
     ress_stables = None if g["capitaux_propres"] is None or g["dettes_financieres"] is None else g["capitaux_propres"] + g["dettes_financieres"]
     s["fonds_roulement"] = _sub(ress_stables, g["immobilisations"])
     actif_circ = None if g["stocks"] is None or g["creances_clients"] is None else g["stocks"] + g["creances_clients"] + g["autres_creances"]
-    passif_circ = None if g["dettes_fournisseurs"] is None or g["dettes_fiscales_sociales"] is None else g["dettes_fournisseurs"] + g["dettes_fiscales_sociales"]
-    s["bfr"] = _sub(actif_circ, passif_circ)
+    # dettes fiscales et sociales : somme du détail quand il existe, sinon la ligne unique (document lu par l'IA, anciens résultats)
+    detail_fs = g["dettes_fiscales"] is not None or g["dettes_sociales"] is not None
+    fisc_soc = (g["dettes_fiscales"] or 0) + (g["dettes_sociales"] or 0) if detail_fs else g["dettes_fiscales_sociales"]
+    passif_circ = None if g["dettes_fournisseurs"] is None or fisc_soc is None else g["dettes_fournisseurs"] + fisc_soc
+    # BFR : stocks + créances − fournisseurs − dettes fiscales − dettes sociales − dettes d'associés − autres dettes. Les ratios de liquidité et
+    # d'autonomie gardent leur définition (passif circulant sans associés ni autres dettes) : seul le BFR est détaillé.
+    s["bfr"] = _sub(actif_circ, passif_circ, g["dettes_associes"], g["autres_dettes"])
+    s["bfr_detail"] = detail_bfr(g, s, detail_fs)
     s["tresorerie_nette"] = _sub(g["tresorerie_actif"], g["tresorerie_passif"])
     s["actif_court_terme"] = None if actif_circ is None or g["tresorerie_actif"] is None else actif_circ + g["tresorerie_actif"]
     s["dettes_court_terme"] = None if passif_circ is None or g["tresorerie_passif"] is None else passif_circ + g["tresorerie_passif"]
@@ -145,6 +168,9 @@ class Analyse:
     verdict: str = ""
     ratios_signature_respectes: int = 0
     capacite_endettement: float | None = None
+    bfr: float | None = None
+    bfr_detail: list[dict] | None = None  # lignes du calcul du BFR (voir detail_bfr)
+    tresorerie_nette: float | None = None
 
 
 def _fmt_m(x):
@@ -186,6 +212,7 @@ def analyser(postes: dict, ref_path: Path = REFERENTIEL, coef_tva: float | None 
         out.verdict = "bancable_a_renforcer"
     else:
         out.verdict = "pas_encore_bancable"
+    out.bfr, out.bfr_detail, out.tresorerie_nette = s["bfr"], s["bfr_detail"], s["tresorerie_nette"]
     g = s["_postes"]
     if s["cafg"] is not None and g["dettes_financieres"] is not None and g["capitaux_propres"] is not None:
         cap = min(4 * s["cafg"] - g["dettes_financieres"], g["capitaux_propres"] - g["dettes_financieres"])

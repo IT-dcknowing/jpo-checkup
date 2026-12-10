@@ -62,6 +62,9 @@ _POSTES_IA = {
     "tresorerie_actif": ("bilan", "actif", "tresorerie_actif"), "capitaux_propres": ("bilan", "passif", "capitaux_propres"),
     "dettes_financieres": ("bilan", "passif", "dettes_financieres"), "dettes_fournisseurs": ("bilan", "passif", "dettes_fournisseurs"),
     "dettes_fiscales_sociales": ("bilan", "passif", "dettes_fiscales_sociales"), "tresorerie_passif": ("bilan", "passif", "tresorerie_passif"),
+    # détail des dettes d'exploitation (BFR détaillé) : balance ou saisie ; absent d'un document lu par l'IA
+    "dettes_fiscales": ("bilan", "detail", "dettes_fiscales"), "dettes_sociales": ("bilan", "detail", "dettes_sociales"),
+    "dettes_associes": ("bilan", "detail", "dettes_associes"), "autres_dettes": ("bilan", "detail", "autres_dettes"),
 }
 
 
@@ -102,7 +105,8 @@ def compute(settings: Settings, data: dict) -> dict:
     k = M.calc(data)
     perf = M.score_performance(k)
     conf = conformite_360.evaluer(data, M.score_conformite(data, k))  # socle + obligations élargies de l'étape 3
-    champs = [n for sect in (data["ia"]["compte_resultat"], *data["ia"]["bilan"].values()) for n in sect.values()]
+    bilan = data["ia"]["bilan"]
+    champs = [n for sect in (data["ia"]["compte_resultat"], bilan["actif"], bilan["passif"]) for n in sect.values()]  # hors détail des dettes
     ok = sum(1 for n in champs if M.v(n) is not None)
 
     # Alertes pour les conseillers : [{niveau, texte}], de la plus grave à la moins grave
@@ -247,6 +251,31 @@ def _count_pages(pdf: Path) -> int | None:
             return len(p.pages)
     except Exception:
         return None
+
+
+@dataclass
+class PlanningResult:
+    docx: Path
+    md: Path
+    ics: bytes
+    pages: int | None
+    nb_echeances: int
+
+
+def build_planning(settings: Settings, data: dict, out_dir: Path, base_name: str) -> PlanningResult:
+    """Planning des obligations 2027 complet : .md, .docx (même moteur que le rapport) et agenda .ics. Les pages ne sont comptées que si
+    LibreOffice est présent (pas sur Vercel) ; le planning n'a pas de nombre de pages imposé."""
+    from . import ics, planning_document  # noqa: WPS433  (importés ici : le rapport seul n'en a pas besoin)
+
+    _, M = _load_engine(settings)
+    plan = planning_document.construire(data, M)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    md_path, docx_path = out_dir / f"{base_name}.md", out_dir / f"{base_name}.docx"
+    md_path.write_text(plan.md, encoding="utf-8")
+    _render_docx(settings, md_path, docx_path)
+    pdf = _to_pdf(settings, docx_path, out_dir)
+    return PlanningResult(docx=docx_path, md=md_path, ics=ics.build_planning_ics(plan.evenements), pages=_count_pages(pdf) if pdf else None,
+                          nb_echeances=plan.nb_echeances)
 
 
 def build_report(settings: Settings, data: dict, out_dir: Path, base_name: str) -> ReportResult:
