@@ -105,7 +105,8 @@ téléphone, jours de visite et consentement). Les définitions des listes de r�
 - Avis : `avis` (clients actuels : notes, points forts et à améliorer, attentes 2027, accord de recontact) ou `attentes` (prospects) ; ils ne figurent pas dans le rapport.
 - `consentement_artci` (`true`) et `documents` (liste, **peut être vide**).
 
-**Dépôt incomplet.** Sans fichier ni chiffre (ou avec d'autres éléments manquants), la réponse du POST contient
+**Dépôt incomplet.** Sans fichier ni chiffre, ou avec une question restée sans réponse parmi la forme juridique, la tranche de chiffre d'affaires,
+les factures par mois, les obligations, le financement et le cap 2027 (« Je ne sais pas » est une réponse), la réponse du POST contient
 `a_completer: true` et `elements_manquants[]` ; le dossier passe en `A_COMPLETER` (affiché « À compléter » dans « Mes diagnostics »),
 aucun rapport n'est envoyé au client : un collaborateur complète le dossier, génère le rapport, le relit et valide l'envoi.
 

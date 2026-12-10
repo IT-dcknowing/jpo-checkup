@@ -1,7 +1,8 @@
 """Validation du dépôt (POST /api/diagnostics) : réponses du formulaire, chiffres saisis, avis ou attentes.
 
 Tout est facultatif sauf l'identité du dossier (raison sociale, secteur, effectif, contact, type de client, jours de visite,
-consentement). Un dépôt sans fichier ni chiffre saisi est enregistré « à compléter » : un conseiller le termine.
+consentement). Un dépôt sans fichier ni chiffre saisi, ou dont des questions du formulaire sont restées vides
+(ELEMENTS_FORMULAIRE), est enregistré « à compléter » : un conseiller le termine, aucun rapport ne part avant sa validation.
 """
 from __future__ import annotations
 
@@ -12,6 +13,30 @@ from pydantic import ValidationError
 from .schemas import Attentes, Avis, DepotForm, SaisieManuelle
 
 ELEMENT_DONNEES = "Documents comptables ou chiffres"  # ce qui manque à un dépôt sans fichier ni montant saisi
+# Réponses du formulaire dont l'absence retient le dossier pour un conseiller (« pas de rapport partiel » : le client ne reçoit
+# rien avant qu'il soit complété, généré et validé). « Je ne sais pas » est une réponse ; seule une question laissée vide manque.
+# Pas d'autre liste à tenir : pour retenir moins de dossiers, retirer une ligne ici.
+ELEMENTS_FORMULAIRE = (
+    ("forme_juridique", "Forme juridique"),
+    ("tranche_ca", "Tranche de chiffre d'affaires"),
+    ("factures_mois", "Factures émises par mois"),
+    ("obligations", "Obligations (étape 3)"),
+    ("financement", "Financement (étape 4)"),
+    ("cap_2027", "Cap 2027 (étape 5)"),
+)
+
+
+def _repondu(valeur) -> bool:
+    """Un bloc de réponses (dictionnaire) compte s'il contient au moins une réponse : `{}` ou des champs tous vides = sans réponse."""
+    if isinstance(valeur, dict):
+        return any(_repondu(v) for v in valeur.values())
+    return valeur is not None and valeur != ""
+
+
+def formulaire_incomplet(form: dict | DepotForm) -> list[str]:
+    """Libellés des questions du formulaire restées sans réponse (dossier enregistré, au format du dépôt ou ancien)."""
+    reponses = form if isinstance(form, dict) else form.model_dump(mode="json")
+    return [libelle for cle, libelle in ELEMENTS_FORMULAIRE if not _repondu(reponses.get(cle))]
 
 
 def mode_donnees(nb_fichiers: int, avec_saisie: bool) -> str:
@@ -40,7 +65,9 @@ class DepotValide:
         return mode_donnees(nb_fichiers, bool(self.saisie))
 
     def elements_manquants(self, nb_fichiers: int) -> list[str]:
-        return [] if nb_fichiers or self.saisie else [ELEMENT_DONNEES]
+        """Ce qui retient le dossier : ni fichier ni chiffre, et les questions du formulaire laissées sans réponse."""
+        donnees = [] if nb_fichiers or self.saisie else [ELEMENT_DONNEES]
+        return [*donnees, *formulaire_incomplet(self.form)]
 
 
 def _erreurs(e: ValidationError, prefixe: str = "") -> list[dict]:
