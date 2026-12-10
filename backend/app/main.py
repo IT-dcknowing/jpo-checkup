@@ -334,7 +334,8 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
     @app.post("/api/diagnostics", status_code=202)
     def depot(payload: dict, request: Request, user: dict = Depends(visitor)):
         """Étape 2 : crée le diagnostic à partir des réponses du formulaire et des documents déposés (étape 1) et/ou des chiffres
-        saisis. Sans fichier ni chiffre, le dossier est enregistré « à compléter » (a_completer: true)."""
+        saisis. Sans fichier ni chiffre, ou avec des questions du formulaire restées vides (depot.ELEMENTS_FORMULAIRE), le dossier
+        est enregistré « à compléter » (a_completer: true) : un conseiller le complète avant tout envoi."""
         f = payload
         jours = f.get("jours_visite") or [f.get("jour_evenement")]
         if not isinstance(jours, list) or not jours or not all(isinstance(j, str) and j in s.event_days for j in jours):
@@ -383,7 +384,7 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
                       saisie_manuelle=valide.saisie.model_dump() if valide.saisie else None, elements_manquants=manquants, **marqueur)
         db.update_profile(user["id"], nom=form.contact_nom, entreprise=form.raison_sociale, telephone=form.contact_telephone)
         db.audit(job["id"], "visiteur", "depot", client_ip(request))
-        if manquants:  # ni fichier ni chiffre : le dossier attend un conseiller, aucun traitement automatique ne part
+        if manquants:  # ni fichier ni chiffre, ou questions sans réponse : le dossier attend un conseiller, aucun traitement ne part
             pct = job["progression"]
             db.log_event(job["id"], "A_COMPLETER", pct, {"etape": "A_COMPLETER", "progression": pct, "message": MSG_A_COMPLETER,
                                                           "niveau": "", "t": now_iso()})
@@ -750,8 +751,11 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
             if job["resultat_ia"]:
                 valeurs["resultat_ia"] = None
         a_regenerer = perime or completion.REGENERER in job["elements_manquants"]
+        # tant que le dossier attend un conseiller (A_COMPLETER, ou rapport périmé qui y revient), la liste suit le formulaire
+        attente = job["statut"] == "A_COMPLETER" or perime
         valeurs["elements_manquants"] = completion.elements_manquants(nb_documents, bool(saisie),
-                                                                      bool(job["resultat_ia"]) and not donnees_modifiees, a_regenerer)
+                                                                      bool(job["resultat_ia"]) and not donnees_modifiees, a_regenerer,
+                                                                      (valeurs.get("form") or job["form"]) if attente else None)
         db.update_job(job["id"], **valeurs)
         if perime:
             db.log_event(job["id"], "A_COMPLETER", 5, {"etape": "A_COMPLETER", "progression": 5, "niveau": "", "t": now_iso(),

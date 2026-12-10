@@ -383,7 +383,7 @@ class Component extends DCLogic {
       const id = r.job_id || r.id;
       this.clearDraft();
       if (r.entretien_refuse) this.toast('info', 'Créneau déjà pris', 'Choisissez un autre créneau d’entretien depuis votre résultat.');
-      if (r.a_completer) {  // dossier enregistré sans fichier ni chiffre : le cabinet le complète, aucun rapport partiel n'est envoyé
+      if (r.a_completer) {  // dossier sans fichier ni chiffre, ou à questions sans réponse : le cabinet le complète, aucun rapport partiel n'est envoyé
         const rdv = f.creneau && !r.entretien_refuse ? { jour: f.creneau.split(' ')[0], heure: f.creneau.split(' ')[1] } : null;
         this.setState({ rdv, busy: false, screen: 'enregistre', job: r.reference || id, jobId: id });
         this.refreshDiags();

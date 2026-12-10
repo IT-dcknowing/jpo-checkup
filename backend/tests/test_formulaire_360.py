@@ -4,10 +4,10 @@ import copy
 
 import pytest
 from app import pipeline, report, saisie, satisfaction
-from app.depot import ELEMENT_DONNEES
+from app.depot import ELEMENT_DONNEES, ELEMENTS_FORMULAIRE
 from app.schemas import OBLIGATIONS_CODES, Attentes, Avis, DepotForm, SaisieManuelle
 from conftest import EXEMPLE, FORM
-from test_api import ADMIN, auth, client, deposer_fichier, tok, traiter  # noqa: F401 (fixtures)
+from test_api import ADMIN, admin_headers, auth, client, deposer_fichier, tok, traiter  # noqa: F401 (fixtures)
 
 # Chiffres d'un petit commerce, en F CFA : actif et passif de 50 millions
 SAISIE = {"N": {"CA": "100 000 000", "ACH": 60_000_000, "PER": 15_000_000, "AUT": 10_000_000, "DOT": 3_000_000, "FIN": 1_000_000,
@@ -46,14 +46,67 @@ FACULTATIFS = ("regime_fiscal", "fne", "statut_dgi", "statut_cnps", "statut_its"
 
 
 # ------------------------------------------------------------------ anciens dépôts et champs facultatifs
-def test_ancien_depot_reste_valide(client, tok):
+BLOCS_FORMULAIRE = tuple(cle for cle, _ in ELEMENTS_FORMULAIRE)
+LIBELLES = dict(ELEMENTS_FORMULAIRE)
+
+
+def test_depot_complet_avec_fichier_est_traite_sans_conseiller(client, tok):
     r = avec_fichier(client, tok)
     assert r.status_code == 202 and r.json()["a_completer"] is False and r.json()["elements_manquants"] == []
     row = rapport(client)
     assert row["mode_donnees"] == "fichiers" and row["saisie_manuelle"] is None and row["elements_manquants"] == []
     assert row["formulaire_origine"] == row["formulaire"]
-    assert client.sb.tables["satisfaction"] == []
+    assert len(client.sb.tables["satisfaction"]) == 1  # le cap 2027 est répondu
     assert traiter(client, tok, r.json()["job_id"])["statut"] == "ENVOYE"
+
+
+def test_ancien_depot_reste_accepte_mais_retenu_pour_le_cabinet(client, tok):
+    """Format d'avant le 9 décembre : accepté, mais sans les nouvelles questions le dossier attend un conseiller."""
+    r = avec_fichier(client, tok, retirer=BLOCS_FORMULAIRE)
+    assert r.status_code == 202 and r.json()["a_completer"] is True
+    assert r.json()["elements_manquants"] == list(LIBELLES.values())
+    row = rapport(client)
+    assert row["etape"] == "A_COMPLETER" and row["mode_donnees"] == "fichiers" and row["saisie_manuelle"] is None
+    assert row["formulaire_origine"] == row["formulaire"] and client.sb.tables["satisfaction"] == []
+
+
+@pytest.mark.parametrize("bloc", BLOCS_FORMULAIRE)
+def test_question_sans_reponse_retient_le_dossier_meme_avec_fichier(client, tok, bloc):
+    r = avec_fichier(client, tok, retirer=(bloc,))
+    assert r.status_code == 202, r.text
+    assert r.json()["a_completer"] is True and r.json()["elements_manquants"] == [LIBELLES[bloc]]
+    job = r.json()["job_id"]
+    row = rapport(client)
+    assert row["etape"] == "A_COMPLETER" and row["statut"] == "a_completer" and row["donnees"]["validation_requise"] is True
+    assert len(client.sb.tables["documents"]) == 1  # le fichier attend le conseiller
+    assert client.post(f"/api/diagnostics/{job}/traiter", headers=auth(tok)).json() == {"etat": "termine"}
+    assert client.llm.prompts == [] and rapport(client)["tentatives"] == 0  # aucun rapport ne part seul
+
+
+@pytest.mark.parametrize("vide", [{"obligations": {}}, {"financement": {}}, {"financement": {"credit": "", "besoin": None}},
+                                  {"cap_2027": {}}, {"cap_2027": {"categorie": "", "phrase": ""}}, {"forme_juridique": ""}])
+def test_bloc_vide_compte_comme_sans_reponse(client, tok, vide):
+    r = avec_fichier(client, tok, **vide)
+    assert r.status_code == 202 and r.json()["a_completer"] is True and len(r.json()["elements_manquants"]) == 1
+
+
+def test_je_ne_sais_pas_est_une_reponse(client, tok):
+    r = avec_fichier(client, tok, obligations={"it_contrats": "NE_SAIT_PAS"}, regime_fiscal="NON_DISPONIBLE", statut_dgi="NON_DISPONIBLE")
+    assert r.status_code == 202 and r.json()["a_completer"] is False and r.json()["elements_manquants"] == []
+
+
+def test_conseiller_complete_les_blocs_puis_genere_sur_le_fichier_du_client(client, tok):
+    job = avec_fichier(client, tok, retirer=("tranche_ca", "financement")).json()["job_id"]
+    h = admin_headers(client)
+    url = f"/api/admin/diagnostics/{job}"
+    r = client.patch(url + "/reponses", json={"reponses": {"tranche_ca": "50_200"}}, headers=h)
+    assert r.status_code == 200 and r.json()["elements_manquants"] == [LIBELLES["financement"]]
+    r = client.patch(url + "/reponses", json={"reponses": {"financement": {"credit": "NON", "besoin": "NON"}}}, headers=h)
+    assert r.status_code == 200 and r.json()["elements_manquants"] == [] and r.json()["statut"] == "A_COMPLETER"
+    assert {c["champ"] for c in r.json()["champs_completes"]} == {"tranche_ca", "financement.credit", "financement.besoin"}
+    r = client.post(url + "/generer", headers=h)
+    assert r.status_code == 200 and r.json()["statut"] == "A_VALIDER" and client.llm.prompts  # lecture du fichier du client
+    assert client.post(url + "/valider-envoi", headers=h).json()["statut"] == "ENVOYE"
 
 
 @pytest.mark.parametrize("envoi", [{"retirer": FACULTATIFS}, dict.fromkeys(FACULTATIFS, ""), dict.fromkeys(FACULTATIFS)])
@@ -304,7 +357,7 @@ def test_attentes_des_prospects_enregistrees(client, tok):
 
 
 def test_attentes_d_un_client_actuel_ignorees(client, tok):
-    avec_fichier(client, tok, type_client="ACTUEL", attentes=ATTENTES)
+    avec_fichier(client, tok, retirer=("cap_2027",), type_client="ACTUEL", attentes=ATTENTES)
     assert lignes(client) == []
 
 

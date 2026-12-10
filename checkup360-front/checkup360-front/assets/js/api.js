@@ -229,13 +229,15 @@
         return sleep(800).then(function () {
           var id = 'JPO-2026-' + String(25 + Math.floor(Math.random() * 900)).padStart(4, '0');
           var rdv = form.creneau_entretien || {};
-          /* Même règle que le serveur : sans fichier ni chiffre saisi, le dossier attend le cabinet (étape A_COMPLETER) */
+          /* Même règle que le serveur : sans fichier ni chiffre saisi, ou avec des questions du formulaire sans réponse, le dossier attend le cabinet (étape A_COMPLETER) */
           var chiffres = form.saisie_manuelle ? Object.keys(form.saisie_manuelle).some(function (an) { return Object.keys(form.saisie_manuelle[an]).some(function (k) { return form.saisie_manuelle[an][k] != null; }); }) : false;
-          var aCompleter = !Object.keys(files || {}).length && !chiffres;
+          var vide = function (v) { return v == null || v === '' || (typeof v === 'object' && !Object.keys(v).some(function (k) { return !!v[k] || v[k] === 0; })); };
+          var manquants = (!Object.keys(files || {}).length && !chiffres ? ['Documents comptables ou chiffres'] : []).concat([['forme_juridique', 'Forme juridique'], ['tranche_ca', 'Tranche de chiffre d’affaires'], ['factures_mois', 'Factures émises par mois'], ['obligations', 'Obligations (étape 3)'], ['financement', 'Financement (étape 4)'], ['cap_2027', 'Cap 2027 (étape 5)']].filter(function (c) { return vide(form[c[0]]); }).map(function (c) { return c[1]; }));
+          var aCompleter = manquants.length > 0;
           var list = mockList().filter(function (d) { return d.id !== id; });
           list.unshift({ id: id, reference: id, entreprise: form.raison_sociale, date: 'À l’instant', statut: aCompleter ? 'A_COMPLETER' : 'EN_ATTENTE', progression: 0, jours_visite: form.jours_visite, entretien: rdv.heure || null, entretien_jour: rdv.jour || null });
           mockSave(list);
-          return { job_id: id, reference: id, a_completer: aCompleter, elements_manquants: aCompleter ? ['Documents comptables ou chiffres'] : [] };
+          return { job_id: id, reference: id, a_completer: aCompleter, elements_manquants: manquants };
         });
       }
       /* 1. l'API vérifie formats, tailles et quotas AVANT tout envoi, crée les lignes documents et remet un jeton signé

@@ -19,6 +19,10 @@ FORM = {
     "type_client": "PROSPECT", "jour_evenement": "2026-12-16", "regime_fiscal": "REEL_SIMPLIFIE", "fne": "NON_ACTIVE",
     "statut_dgi": "A_JOUR", "statut_cnps": "A_JOUR", "statut_its": "A_JOUR", "statut_cmu": "EN_RETARD", "statut_disa": "A_JOUR",
     "tva_exoneree": "false", "consentement_artci": "true",
+    # dossier complet : sans l'un de ces blocs, le dépôt est retenu « à compléter » (depot.ELEMENTS_FORMULAIRE)
+    "forme_juridique": "SARL", "tranche_ca": "50_200", "factures_mois": "50_200", "obligations": {"it_contrats": "NE_SAIT_PAS"},
+    "financement": {"credit": "NON", "besoin": "TRESORERIE", "factures_attente": "OUI"},
+    "cap_2027": {"categorie": "financement", "phrase": "Obtenir un financement pour un second dépôt."},
 }
 
 

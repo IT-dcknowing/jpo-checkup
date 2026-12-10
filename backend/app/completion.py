@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .depot import ELEMENT_DONNEES, ErreursDepot
+from .depot import ELEMENT_DONNEES, ErreursDepot, formulaire_incomplet
 
 # Clés acceptées par PATCH /api/admin/diagnostics/{id}/reponses : celles de la charge utile du dépôt (noms du front).
 # Ni le type de client, ni les jours de visite, ni l'e-mail, ni le consentement : ils restent ceux du dépôt.
@@ -96,8 +96,12 @@ def champs_modifies(avant: dict[str, Any], apres: dict[str, Any], par: str, le: 
             for cle in dict.fromkeys([*apres, *avant]) if avant.get(cle) != apres.get(cle)]
 
 
-def elements_manquants(nb_documents: int, avec_saisie: bool, extraction_conservee: bool, a_regenerer: bool) -> list[str]:
-    """Ce qui empêche de générer le rapport : aucune donnée (ni document, ni chiffre, ni lecture déjà faite), et la mention
-    « Rapport à régénérer » quand un rapport déjà généré ne correspond plus aux réponses."""
+def elements_manquants(nb_documents: int, avec_saisie: bool, extraction_conservee: bool, a_regenerer: bool,
+                       form: dict | None = None) -> list[str]:
+    """Ce qui reste à compléter : aucune donnée (ni document, ni chiffre, ni lecture déjà faite), les questions du formulaire
+    `form` laissées sans réponse (si le formulaire est donné), et la mention « Rapport à régénérer » quand un rapport déjà
+    généré ne correspond plus aux réponses. Seule l'absence de données empêche la génération : le conseiller décide du reste."""
     manquants = [] if nb_documents or avec_saisie or extraction_conservee else [ELEMENT_DONNEES]
+    if form is not None:
+        manquants += formulaire_incomplet(form)
     return [*manquants, REGENERER] if a_regenerer else manquants
