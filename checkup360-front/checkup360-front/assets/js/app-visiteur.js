@@ -13,7 +13,7 @@ class Component extends DCLogic {
     this.poll = null;
     this.K = {
       ...window.CheckupFormulaire,
-      JOUR: [['2026-12-16', 'Mer. 16 · 08h30'], ['2026-12-17', 'Jeu. 17 · 10h30'], ['2026-12-18', 'Ven. 18 · 08h30']],
+      JOUR: [['2026-12-16', 'Mer. 16 · 08h30'], ['2026-12-17', 'Jeu. 17 · 08h30'], ['2026-12-18', 'Ven. 18 · 08h30']],
       JOURL: { '2026-12-16': 'Mercredi 16 décembre 2026', '2026-12-17': 'Jeudi 17 décembre 2026', '2026-12-18': 'Vendredi 18 décembre 2026' },
       MAX_FILES: 10,
       DOCS: [['balance', 'Balance générale', 'Le plus complet : il suffit souvent à lui seul.', true], ['cr', 'Compte de résultat', 'Chiffre d’affaires, achats, charges et résultat.', false], ['bilan', 'Bilan', 'Actif, passif, trésorerie et dettes.', false], ['autre', 'Autres documents', 'Plusieurs fichiers possibles : journaux de ventes, d’achats, de paie, grand livre…', false]],
@@ -29,7 +29,7 @@ class Component extends DCLogic {
       JOURS: ['2026-12-16', '2026-12-17', '2026-12-18'],
       COURT: { '2026-12-16': 'Mer. 16', '2026-12-17': 'Jeu. 17', '2026-12-18': 'Ven. 18' },
       MOYEN: { '2026-12-16': 'Mercredi 16 décembre', '2026-12-17': 'Jeudi 17 décembre', '2026-12-18': 'Vendredi 18 décembre' },
-      VISITE: { '2026-12-16': ['Mercredi 16 décembre · 08h30', 'Ouverture et entretiens individuels'], '2026-12-17': ['Jeudi 17 décembre · 10h30', 'Panels (fiscalité, bénéficiaire effectif, IA) et entretiens individuels'], '2026-12-18': ['Vendredi 18 décembre · 08h30', 'Plénière de clôture et démonstration de La Suite Flow'] },
+      VISITE: { '2026-12-16': ['Mercredi 16 décembre · 08h30', 'Ouverture et entretiens individuels'], '2026-12-17': ['Jeudi 17 décembre · 08h30', 'Panels (fiscalité, bénéficiaire effectif, IA) et entretiens individuels'], '2026-12-18': ['Vendredi 18 décembre · 08h30', 'Plénière de clôture et démonstration de La Suite Flow'] },
       /* Un entretien occupe 45 minutes. Mêmes créneaux côté serveur (backend/app/evenement.py). */
       SLOTS: { '2026-12-16': ['09:00', '09:45', '10:30', '11:15', '12:00', '14:00', '14:45', '15:30'], '2026-12-17': ['14:15', '15:00', '15:45', '16:30'], '2026-12-18': ['14:00', '14:45'] },
       STAGES: [['Lecture', 'Fichiers, encodage, OCR'], ['Analyse', 'Extraction IA et contrôles'], ['Calcul', 'Indicateurs et scores'], ['Rapport', 'Interprétation et rapport Word'], ['Envoyé', 'E-mail et Mes diagnostics']],
@@ -44,7 +44,7 @@ class Component extends DCLogic {
           ['14:00', 'Entretiens individuels Check-up 360', 'Sur rendez-vous, jusqu’à 16h30', 'diag']
         ],
         '2026-12-17': [
-          ['10:30', 'Accueil des participants', 'Enregistrement, café, mot d’introduction'],
+          ['08:30', 'Accueil des participants', 'Enregistrement, café, mot d’introduction'],
           ['11:00', 'Panel 1 · Fiscalité 2027 : ce qui change pour votre entreprise', 'FNE, contrôles, régime fiscal, pénalités · échanges et questions du public', 'panel', ''],
           ['11:45', 'Panel 2 · Bénéficiaire effectif : qui possède vraiment votre entreprise ?', 'Obligations de déclaration, risques, exigences des banques · échanges et questions', 'panel', ''],
           ['12:30', 'Panel 3 · L’intelligence artificielle dans l’entreprise', 'Ce que l’IA peut faire dès aujourd’hui dans une PME, et ses limites · échanges et questions', 'panel', ''],
