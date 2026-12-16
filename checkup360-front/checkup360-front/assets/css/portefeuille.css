@@ -1,0 +1,48 @@
+/* Portefeuille JPO : liste d'accueil, fiche à compléter, check-up KPI d'une page (imprimable). */
+.pf{max-width:1320px;margin:0 auto;padding:20px 24px 60px;font-family:"Plus Jakarta Sans",Inter,system-ui,sans-serif;color:#000}
+.pf-top{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:18px}
+.pf-top h1{font-size:24px;margin:0;flex:1;min-width:220px}
+.pf-stats{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.pf-stat{padding:10px 16px;border:1px solid #E0E0E0;border-radius:16px;background:#fff;font-size:13px}
+.pf-stat b{display:block;font-size:22px}
+.pf-filtres{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.pf-filtres .in{width:auto;min-width:220px;flex:1}
+.pf table{width:100%;border-collapse:separate;border-spacing:0;font-size:14px}
+.pf td{padding:10px 12px;border-bottom:1px solid #EDEDED;vertical-align:middle}
+.pf tr.venu td{background:#F3FBF4}
+.pf .venu-box{display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:600;white-space:nowrap}
+.pf .venu-box input{width:22px;height:22px;accent-color:#16A34A;cursor:pointer}
+.pf .note{display:block;font-size:12px;color:#525252;margin-top:2px}
+.pf .ok{background:#DCFCE7;color:#166534}
+.pf .ko{background:#FEF3C7;color:#92400E}
+.pf-grille{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px}
+.pf-sec{padding:20px;margin-bottom:16px}
+.pf-sec h2{font-size:17px;margin:0 0 14px}
+.pf-cases{display:flex;flex-wrap:wrap;gap:8px}
+.pf-erreur{padding:12px 16px;border-radius:14px;background:#FEE2E2;color:#991B1B;margin-bottom:12px;font-size:14px}
+.pf-info{padding:12px 16px;border-radius:14px;background:#FEF9E7;margin-bottom:12px;font-size:14px}
+.pf-barre{position:sticky;bottom:0;background:rgba(255,255,255,.95);border-top:1px solid #E0E0E0;padding:12px 0;display:flex;gap:10px;flex-wrap:wrap}
+.pf textarea.in{min-height:80px;padding:10px 16px;resize:vertical}
+/* Fiche KPI : une page A4 */
+.kpi{max-width:820px;margin:0 auto;background:#fff;padding:28px 32px;border:1px solid #E0E0E0;border-radius:20px}
+.kpi h1{font-size:22px;margin:0}
+.kpi h2{font-size:15px;margin:18px 0 8px;text-transform:uppercase;letter-spacing:.06em}
+.kpi .verdict{font-size:20px;font-weight:800;padding:12px 16px;border-radius:14px;margin-top:12px}
+.kpi .v-rentable{background:#DCFCE7}.kpi .v-equilibre{background:#FEF3C7}.kpi .v-deficitaire{background:#FEE2E2}.kpi .v-inconnu{background:#EDEDED}
+.kpi .tuiles{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.kpi .tuile{border:1px solid #E0E0E0;border-radius:14px;padding:10px 12px;font-size:12px;color:#525252}
+.kpi .tuile b{display:block;font-size:17px;color:#000}
+.kpi table{width:100%;border-collapse:collapse;font-size:13px}
+.kpi td,.kpi th{padding:6px 8px;border-bottom:1px solid #EDEDED;text-align:left}
+.kpi td.n,.kpi th.n{text-align:right;white-space:nowrap}
+.kpi ol{margin:0;padding-left:20px;font-size:14px}
+.kpi li{margin-bottom:6px}
+.kpi .total{font-weight:800;font-size:15px}
+@media print{
+  .no-print{display:none!important}
+  body{background:#fff}
+  .pf{padding:0}
+  .kpi{border:0;padding:0;max-width:none;font-size:12px}
+  .kpi h2{margin-top:12px}
+  @page{size:A4;margin:14mm}
+}

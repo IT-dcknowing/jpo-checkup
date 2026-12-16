@@ -78,7 +78,7 @@
       ]
     },
     {
-      "source": "/conseiller.html",
+      "source": "/(conseiller|portefeuille).html",
       "headers": [
         {
           "key": "X-Robots-Tag",

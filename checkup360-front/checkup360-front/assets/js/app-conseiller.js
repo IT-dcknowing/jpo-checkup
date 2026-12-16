@@ -427,7 +427,7 @@ class Component extends DCLogic {
       chips: [chip('all', 'Tous', dayJobs.length), chip('comp', 'À compléter', aCompleter), chip('val', 'À valider', aValider), chip('run', 'En cours', run), chip('sent', 'Envoyés', sentJ.length), chip('err', 'Erreurs', err)],
       aCompleter, aValiderN: aValider, hasTodo: aCompleter + aValider > 0, showTodoComp: aCompleter > 0, showTodoVal: aValider > 0, todoComp: () => this.setState({ filter: 'comp' }), todoVal: () => this.setState({ filter: 'val' }),
       showListe: s.view === 'liste', showComp: s.view === 'completer', showSat: s.view === 'satisfaction',
-      views: [['liste', 'Diagnostics'], ['satisfaction', 'Satisfaction']].map(([v, l]) => ({ l, cls: s.view === v || (v === 'liste' && s.view === 'completer') ? 'tab on' : 'tab', pressed: s.view === v ? 'true' : 'false', pick: () => (v === 'satisfaction' ? this.openSat() : this.setState({ view: 'liste', comp: null })) })),
+      views: [['portefeuille', 'Portefeuille JPO'], ['liste', 'Diagnostics'], ['satisfaction', 'Satisfaction']].map(([v, l]) => ({ l, cls: s.view === v || (v === 'liste' && s.view === 'completer') ? 'tab on' : 'tab', pressed: s.view === v ? 'true' : 'false', pick: () => (v === 'portefeuille' ? window.location.assign('portefeuille.html') : v === 'satisfaction' ? this.openSat() : this.setState({ view: 'liste', comp: null })) })),
       comp: this.valsCompletion(), sat: this.valsSatisfaction(),
       openComp: () => this.openComp(s.selId), valider: () => this.validerEnvoi(s.selId), validerCls: s.busy === 'valider' ? 'loading' : '',
       q: s.q, typeF: s.typeF,
