@@ -369,7 +369,16 @@
       satisfaction: function (p) { return req('GET', '/admin/satisfaction' + qs(p), null, { admin: true }); },
       exportSatisfaction: function (p) { return downloadBlob('/admin/satisfaction.csv' + qs(p), 'satisfaction.csv', true); },
       exportUrl: function (jour) { return cfg.apiBase + '/admin/diagnostics.csv?jour=' + encodeURIComponent(jour); },
-      exportCsv: function (jour) { return downloadBlob('/admin/diagnostics.csv?jour=' + encodeURIComponent(jour), 'diagnostics_' + jour + '.csv', true); }
+      exportCsv: function (jour) { return downloadBlob('/admin/diagnostics.csv?jour=' + encodeURIComponent(jour), 'diagnostics_' + jour + '.csv', true); },
+      /* Portefeuille JPO : fiches pré-remplies, case « Venu », check-up KPI et offre 2027 */
+      portefeuille: function () { return req('GET', '/admin/portefeuille', null, { admin: true }); },
+      client: function (id) { return req('GET', '/admin/portefeuille/' + encodeURIComponent(id), null, { admin: true }); },
+      majClient: function (id, body) { return req('PATCH', '/admin/portefeuille/' + encodeURIComponent(id), body, { admin: true }); },
+      venu: function (id, venu) { return req('POST', '/admin/portefeuille/' + encodeURIComponent(id) + '/venu', { venu: venu }, { admin: true }); },
+      ajouterClient: function (body) { return req('POST', '/admin/portefeuille', body, { admin: true }); },
+      importerPortefeuille: function (texte) { return req('POST', '/admin/portefeuille/import', { csv: texte }, { admin: true }); },
+      tarifs: function (prix) { return req('PUT', '/admin/tarifs', prix, { admin: true }); },
+      exportPlan: function () { return downloadBlob('/admin/portefeuille.csv', 'plan-2027-portefeuille.csv', true); }
     }
   };
 

@@ -188,4 +188,22 @@ select pg_temp.ok(public.reserver_entretien((select id from public.rapports), 'a
 select pg_temp.ok(not public.reserver_entretien((select id from public.rapports), 'bbbbbbbb-0000-0000-0000-000000000002', '2026-12-18', '14:00', 1),
   'créneau complet refusé');
 
+-- ---------------------------------------------------------------- portefeuille JPO et tarifs 2027 : serveur uniquement
+select pg_temp.ok((select count(*) from public.offre_tarifs where prix_mensuel is null) = 5, 'cinq applications, prix à compléter');
+set role service_role;
+insert into public.portefeuille (raison_sociale, cle) values ('Atelier Démo', 'ATELIERDEMO');
+update public.portefeuille set venu = true, venu_le = now(), chiffres = '{"ca": 1000}' where cle = 'ATELIERDEMO';
+update public.offre_tarifs set prix_mensuel = 25000 where code = 'comptaflow';
+reset role;
+select pg_temp.ok((select venu from public.portefeuille where cle = 'ATELIERDEMO'), 'case Venu enregistrée par le serveur');
+select pg_temp.refus('insert into public.portefeuille (raison_sociale, cle) values (''Doublon'', ''ATELIERDEMO'')', 'clé d''import unique');
+select pg_temp.refus('insert into public.offre_tarifs (code, libelle) values (''autre'', ''Autre'')', 'application inconnue refusée');
+set role anon;
+select pg_temp.refus('select * from public.portefeuille', 'portefeuille illisible en anonyme');
+select pg_temp.refus('select * from public.offre_tarifs', 'tarifs illisibles en anonyme');
+reset role;
+set role authenticated;
+select pg_temp.refus('select * from public.portefeuille', 'portefeuille illisible pour un visiteur connecté');
+reset role;
+
 \echo 'Tous les tests SQL sont passés.'

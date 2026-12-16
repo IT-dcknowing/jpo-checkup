@@ -39,7 +39,10 @@ class FakeSupabase:
 
     def __init__(self) -> None:
         self.tables: dict[str, list[dict]] = {k: [] for k in ("profiles", "rapports", "documents", "entretiens", "audit_logs", "compteurs",
-                                                              "quotas", "satisfaction")}
+                                                              "quotas", "satisfaction", "portefeuille", "offre_tarifs")}
+        self.tables["offre_tarifs"] = [{"code": c, "libelle": n, "description": "", "prix_mensuel": None, "maj_le": _now(), "maj_par": None}
+                                       for c, n in (("comptaflow", "ComptaFlow"), ("sellflow", "SellFlow"), ("rhflow", "RH Flow"),
+                                                    ("legalflow", "LegalFlow"), ("taskflow", "TaskFlow"))]
         self.satisfaction_fails = False  # simule une panne d'insertion de la table satisfaction
         self.storage: dict[str, dict[str, bytes]] = {"documents": {}, "rapports": {}}
         self.users: dict[str, dict] = {}       # jeton -> utilisateur

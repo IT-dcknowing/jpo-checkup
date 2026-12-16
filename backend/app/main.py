@@ -21,7 +21,7 @@ from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from . import antivirus, completion, evenement, ics, satisfaction
+from . import antivirus, completion, evenement, ics, portefeuille, satisfaction
 from . import depot as validation_depot
 from .config import Settings, get_settings
 from .db import DATE, NON_TRAITABLES, Database, DocumentsIndisponibles, QuotaDepasse, a_valider, now_iso
@@ -1008,6 +1008,153 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
             w.writerow([csv_sur(ligne[c]) for c in cols])
         name = f"satisfaction_{jour or 'tous'}.csv"
         return Response("\ufeff" + buf.getvalue(), media_type="text/csv; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+    # ------------------------------------------------------------------ portefeuille JPO : fiche pré-remplie, case « Venu », KPI, offre 2027
+    def pf_get(pid: str) -> dict:
+        c = sb.select_one("portefeuille", {"id": f"eq.{pid}"}) if UUID.match(pid) else None
+        if not c:
+            raise HTTPException(404, "Client introuvable dans le portefeuille")
+        return c
+
+    def pf_tarifs() -> dict[str, dict]:
+        return {t["code"]: t for t in sb.select("offre_tarifs", {"select": "*"})}
+
+    def pf_vue(c: dict, tarifs: dict[str, dict]) -> dict:
+        return {**c, "kpi": portefeuille.fiche_kpi(c), "offre_2027": portefeuille.offre_chiffree(c, tarifs)}
+
+    def pf_invalide(e: portefeuille.Invalide) -> JSONResponse:
+        return JSONResponse(status_code=422, content={"detail": e.erreurs})
+
+    @app.get("/api/admin/portefeuille")
+    def admin_portefeuille(request: Request, user: str = Depends(admin_email)):
+        """Tout le portefeuille, trié par nom : la liste de l'accueil et des conseillers."""
+        lignes = sb.select("portefeuille", {"select": "id,numero,raison_sociale,telephone,email_contact,ncc,collaborateur,notes_appel,"
+                                            "comptes_apps,prestations,honoraires_mensuels,jour_prevu,venu,venu_le,venu_par,chiffres,offre,maj_le",
+                                            "order": "raison_sociale.asc"})
+        db.audit(None, user, "portefeuille_liste", client_ip(request))
+        for c in lignes:
+            c["a_chiffres"] = bool((c.pop("chiffres", None) or {}).get("ca"))
+        return {"clients": lignes, "tarifs": list(pf_tarifs().values()), "applications": portefeuille.NOMS_APPS,
+                "prestations": portefeuille.PRESTATIONS, "role": s.admin_accounts[user]["role"]}
+
+    @app.get("/api/admin/portefeuille.csv")
+    def admin_portefeuille_csv(request: Request, user: str = Depends(admin_ecriture)):
+        """Plan de départ 2027 : ce que fait le cabinet, honoraires actuels, applications retenues et montant 2027."""
+        tarifs = pf_tarifs()
+        clients = sb.select("portefeuille", {"select": "*", "order": "raison_sociale.asc"})
+        db.audit(None, user, "export_portefeuille", client_ip(request))
+        cols = ["numero", "entreprise", "collaborateur", "venu", "ce_que_fait_le_cabinet", "honoraires_actuels", "applications_2027",
+                "honoraires_base_2027", "total_2027", "a_completer", "note_collaboration", "perspectives_2027"]
+        buf = io.StringIO()
+        w = csv.writer(buf, delimiter=";")
+        w.writerow(cols)
+        for c in clients:
+            ligne = portefeuille.plan_ligne(c, tarifs)
+            w.writerow([csv_sur(ligne[k]) for k in cols])
+        return Response("﻿" + buf.getvalue(), media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": 'attachment; filename="plan-2027-portefeuille.csv"'})
+
+    @app.get("/api/admin/portefeuille/{pid}")
+    def admin_portefeuille_detail(pid: str, request: Request, user: str = Depends(admin_email)):
+        c = pf_get(pid)
+        db.audit(None, user, f"portefeuille_consultation:{pid}", client_ip(request))
+        return pf_vue(c, pf_tarifs())
+
+    @app.patch("/api/admin/portefeuille/{pid}")
+    def admin_portefeuille_maj(pid: str, payload: dict, request: Request, user: str = Depends(admin_ecriture)):
+        """Compléter une fiche : champs absents inchangés ; chiffres, entretien et offre remplacés en bloc."""
+        c = pf_get(pid)
+        try:
+            valeurs = portefeuille.valider(payload)
+        except portefeuille.Invalide as e:
+            return pf_invalide(e)
+        if "raison_sociale" in valeurs:
+            valeurs["cle"] = portefeuille.cle(valeurs["raison_sociale"])
+            autre = sb.select_one("portefeuille", {"cle": f"eq.{valeurs['cle']}"})
+            if autre and autre["id"] != pid:
+                raise HTTPException(409, "Une autre fiche porte déjà ce nom")
+        valeurs.update(maj_le=now_iso(), maj_par=user)
+        c = sb.update("portefeuille", {"id": f"eq.{pid}"}, valeurs)[0]
+        db.audit(None, user, f"portefeuille_maj:{pid}:" + ",".join(sorted(payload))[:80], client_ip(request))
+        return pf_vue(c, pf_tarifs())
+
+    @app.post("/api/admin/portefeuille/{pid}/venu")
+    def admin_portefeuille_venu(pid: str, payload: dict, request: Request, user: str = Depends(admin_ecriture)):
+        """Case « Venu » de l'accueil : {"venu": true|false}."""
+        pf_get(pid)
+        venu = payload.get("venu")
+        if not isinstance(venu, bool):
+            raise HTTPException(422, "venu : true ou false")
+        c = sb.update("portefeuille", {"id": f"eq.{pid}"}, {"venu": venu, "venu_le": now_iso() if venu else None,
+                                                             "venu_par": user if venu else None, "maj_le": now_iso(), "maj_par": user})[0]
+        db.audit(None, user, f"portefeuille_venu:{pid}:{int(venu)}", client_ip(request))
+        return {"ok": True, "venu": c["venu"], "venu_le": c["venu_le"]}
+
+    @app.post("/api/admin/portefeuille")
+    def admin_portefeuille_ajout(payload: dict, request: Request, user: str = Depends(admin_ecriture)):
+        """Client absent de la liste (arrivé sans être inscrit) : nouvelle fiche."""
+        try:
+            valeurs = portefeuille.valider(payload)
+        except portefeuille.Invalide as e:
+            return pf_invalide(e)
+        if not valeurs.get("raison_sociale"):
+            return JSONResponse(status_code=422, content={"detail": ["raison_sociale : obligatoire"]})
+        ligne = {**portefeuille.ligne_vide(valeurs["raison_sociale"]), **valeurs, "maj_le": now_iso(), "maj_par": user}
+        if sb.select_one("portefeuille", {"cle": f"eq.{ligne['cle']}"}):
+            raise HTTPException(409, "Ce client est déjà dans le portefeuille")
+        c = sb.insert("portefeuille", ligne)[0]
+        db.audit(None, user, f"portefeuille_ajout:{c['id']}", client_ip(request))
+        return pf_vue(c, pf_tarifs())
+
+    @app.post("/api/admin/portefeuille/import")
+    def admin_portefeuille_import(payload: dict, request: Request, user: str = Depends(admin_ecriture)):
+        """Import CSV du fichier de suivi : {"csv": "..."}. Crée les fiches absentes, complète les autres sans rien effacer."""
+        texte = payload.get("csv")
+        if not isinstance(texte, str) or not texte.strip() or len(texte) > 1_000_000:
+            raise HTTPException(422, "csv : texte CSV attendu (1 Mo au plus)")
+        try:
+            lignes, erreurs = portefeuille.lire_import(texte)
+        except portefeuille.Invalide as e:
+            return pf_invalide(e)
+        existants = {c["cle"]: c for c in sb.select("portefeuille", {"select": "id,cle,numero,telephone,email_contact,ncc,collaborateur,"
+                                                                      "notes_appel,comptes_apps,venu,jour_prevu"})}
+        nouveaux, maj, vus = [], 0, set()
+        for ligne in lignes:
+            if ligne["cle"] in vus:
+                erreurs.append(f"{ligne['raison_sociale']} : en double dans le fichier, ligne ignorée")
+                continue
+            vus.add(ligne["cle"])
+            if ex := existants.get(ligne["cle"]):
+                if diff := portefeuille.fusion_import(ex, ligne):
+                    if diff.get("venu"):
+                        diff.update(venu_le=now_iso(), venu_par=user)
+                    sb.update("portefeuille", {"id": f"eq.{ex['id']}"}, {**diff, "maj_le": now_iso(), "maj_par": user})
+                    maj += 1
+            else:
+                n = {**portefeuille.ligne_vide(ligne["raison_sociale"]), **ligne, "maj_le": now_iso(), "maj_par": user}
+                if n["venu"]:
+                    n.update(venu_le=now_iso(), venu_par=user)
+                nouveaux.append(n)
+        for i in range(0, len(nouveaux), 200):
+            sb.insert("portefeuille", nouveaux[i:i + 200])
+        db.audit(None, user, f"portefeuille_import:{len(nouveaux)}+{maj}", client_ip(request))
+        return {"crees": len(nouveaux), "mis_a_jour": maj, "erreurs": erreurs[:50], "nb_erreurs": len(erreurs)}
+
+    @app.get("/api/admin/tarifs")
+    def admin_tarifs(user: str = Depends(admin_email)):
+        return {"tarifs": list(pf_tarifs().values())}
+
+    @app.put("/api/admin/tarifs")
+    def admin_tarifs_maj(payload: dict, request: Request, user: str = Depends(admin_ecriture)):
+        """Prix mensuels 2027 des applications : {"comptaflow": 25000, "sellflow": null, ...} (null = à compléter)."""
+        try:
+            prix = portefeuille.valider_tarifs(payload)
+        except portefeuille.Invalide as e:
+            return pf_invalide(e)
+        for code, p in prix.items():
+            sb.update("offre_tarifs", {"code": f"eq.{code}"}, {"prix_mensuel": p, "maj_le": now_iso(), "maj_par": user})
+        db.audit(None, user, "tarifs_maj:" + ",".join(sorted(prix)), client_ip(request))
+        return {"tarifs": list(pf_tarifs().values())}
 
     # ------------------------------------------------------------------ front statique en local (sur Vercel : servi par le CDN)
     if s.front_dir and not s.on_vercel:
