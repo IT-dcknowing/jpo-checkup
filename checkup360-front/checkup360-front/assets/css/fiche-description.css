@@ -93,3 +93,21 @@ body{background:#F5F5F0;margin:0}
 .fd-lignes>div{height:7mm;border-bottom:.6px dotted #9A9A9A}
 .fd table.fd-vierge td{height:6.4mm}
 .fd-base em.fd-blanc{min-width:46mm;display:inline-block}
+
+/* D'où vient l'argent, où il va ; conseils */
+.fd-garde{break-inside:avoid;page-break-inside:avoid}
+.fd-detail{margin:2mm 0 1mm;font-size:0}
+.fd-detail>div{display:inline-block;vertical-align:top;width:48.5%;margin:0 0 3mm;font-size:9pt;break-inside:avoid}
+.fd-detail>div:nth-child(odd){margin-right:3%}
+.fd-detail>div>b{display:block;font-size:9.5pt}
+.fd-detail table{margin-top:1mm;width:100%;table-layout:fixed}
+.fd-detail td{padding:1mm 1.2mm;font-size:8pt;overflow-wrap:anywhere}
+.fd-detail td:nth-child(1){width:42%}
+.fd-detail td:nth-child(2){width:27%;white-space:nowrap}
+.fd-detail .fd-pbar{width:17%;vertical-align:middle}
+.fd-detail td:nth-child(4){width:14%;white-space:nowrap}
+.fd-jauge{height:2mm;background:#F2F2F2;border-radius:1mm;overflow:hidden}
+.fd-jauge i{display:block;height:100%;background:#FFD700}
+.fd-conseils{margin:2mm 0;padding-left:6mm;display:flex;flex-direction:column;gap:2mm}
+.fd-conseils li{break-inside:avoid;font-size:9pt}
+.fd-conseils p{margin:.5mm 0 0;color:#404040;font-size:8.5pt}

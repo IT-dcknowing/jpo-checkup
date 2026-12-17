@@ -162,7 +162,7 @@
         + (ro ? 'Un conseiller peut déposer ses fichiers ou saisir ses montants.' : 'Déposez ses fichiers (balance, grand livre, ventes, achats, charges…) '
         + 'ou saisissez ses montants pour obtenir le chiffre d’affaires, les charges, les impôts payés et dus, la FNE, les risques et le plan pas à pas.')));
     }
-    return h('div', { class: 'ap' }, tete, this.entete(a), this.kpi(a), this.risques(a), this.impots(a, ro), this.fne(a, ro), this.mois(a),
+    return h('div', { class: 'ap' }, tete, this.entete(a), this.kpi(a), this.risques(a), this.detail(a), this.conseils(a), this.impots(a, ro), this.fne(a, ro), this.mois(a),
       this.plan(a, ro), this.chiffres(a, ro));
   };
 
@@ -204,6 +204,30 @@
         return h('li', { key: x.code, class: 'n-' + x.niveau }, h('span', { class: 'ap-badge' }, NIVEAU[x.niveau]),
           h('div', null, h('b', null, x.titre), x.montant ? ' · ' + fmt(x.montant) : '', h('p', null, x.detail)));
       })) : h('p', { class: 'muted' }, 'Aucun risque repéré dans les fichiers.'));
+  };
+
+  function partTxt(x) { return String(x).replace('.', ',') + ' %'; }
+
+  // D'où vient l'argent, où il va : clients, produits, dépenses, fournisseurs, avec la part de chacun.
+  Analyse.prototype.detail = function (a) {
+    var blocs = a.detail || [];
+    if (!blocs.length) return null;
+    return h('div', { class: 'ap-bloc' }, h('h3', null, 'D’où vient l’argent, où il va'),
+      h('div', { class: 'ap-detail' }, blocs.map(function (b) {
+        return h('div', { key: b.code },
+          h('h4', null, b.titre), h('small', { class: 'muted' }, 'Lu dans : ' + b.source + ' · total ' + fmt(b.total)),
+          h('table', { class: 'ap-table' }, h('tbody', null, b.lignes.map(function (l, i) {
+            return h('tr', { key: i }, h('td', null, l.autres ? h('i', null, l.libelle) : l.libelle), h('td', { class: 'n' }, fmt(l.montant)),
+              h('td', { class: 'ap-barre' }, h('span', { style: 'width:' + Math.min(100, l.part) + '%' })), h('td', { class: 'n' }, partTxt(l.part)));
+          }))));
+      })));
+  };
+
+  Analyse.prototype.conseils = function (a) {
+    var c = a.conseils || [];
+    if (!c.length) return null;
+    return h('div', { class: 'ap-bloc' }, h('h3', null, 'Conseils pour faire avancer l’entreprise'),
+      h('ol', { class: 'ap-conseils' }, c.map(function (x) { return h('li', { key: x.code }, h('b', null, x.titre), h('p', null, x.detail)); })));
   };
 
   Analyse.prototype.impots = function (a, ro) {

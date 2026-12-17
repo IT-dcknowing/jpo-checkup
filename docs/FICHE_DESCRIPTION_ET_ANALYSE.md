@@ -1,4 +1,4 @@
-# Analyse préalable et fiche de description (branche `fiche-description-sources`)
+# Analyse préalable et fiche de description (branches `fiche-description-sources` puis `fiche-description-details-conseils`)
 
 Partie « nouvelle logique JPO ». La note de passation générale est `docs/NOUVELLE_LOGIQUE_JPO.md`
 (branche `parcours-jpo-section-dediee`) ; cette note ne couvre que l'analyse et la fiche de description.
@@ -23,6 +23,26 @@ vide (`None`), jamais 0 : pas de « reste dû 0 F » ni de « aucun impôt ne re
 Chaque montant garde son origine (« fichier des ventes », « saisi à la main »…), affichée dans la fiche.
 
 Quand une balance et un fichier des ventes sont déposés ensemble, un point d'attention compare les deux CA.
+
+## Détail et conseils (branche `fiche-description-details-conseils`)
+
+Chaque analyse porte aussi :
+
+- `detail` : jusqu'à cinq blocs, les 5 plus gros montants et « Autres », avec la part de chacun :
+  ce qui rapporte le plus (comptes 70 ou colonne produit du fichier des ventes), les clients qui achètent le plus
+  (sous-comptes 411, TTC, ou colonne client), où part l'argent (comptes de classe 6, ou natures du fichier des charges,
+  achats et salaires), ce que l'entreprise achète le plus et les fournisseurs principaux (sous-comptes 401 ou colonnes
+  fournisseur et désignation). Pour chaque bloc, la source qui donne le plus de lignes l'emporte.
+- `perso` : dépenses dont le libellé évoque le dirigeant ou sa famille (villa, école, scolarité, enfants, mariage…),
+  en classe 6 hors personnel, dans la balance, le grand livre ou le fichier des charges. Toujours présenté comme
+  « semble personnel, à justifier ». Les comptes 46 débiteurs (associés) sont lus dans `valeurs.associes_debiteurs`.
+- `conseils` (calculés par `vue()`, au plus 8) : séparer l'argent personnel, revenir à l'équilibre, réserve de
+  trésorerie, déposer les recettes en banque, marge sur achats, dépendance à un client (≥ 30 %) ou à un fournisseur
+  (≥ 40 %), produit qui rapporte le plus, premier poste de dépenses, délai d'encaissement, et toujours
+  « Ne pas toucher au fonds de commerce ». Chaque conseil cite le chiffre qui le justifie.
+- Deux nouveaux points d'attention : `depenses_personnelles`, `associes_debiteurs`.
+
+Les analyses déjà enregistrées n'ont pas `detail` ni `perso` : la fiche les affiche dès la prochaine analyse.
 
 ## Points d'entrée
 
@@ -55,7 +75,9 @@ Données synthétiques uniquement : le dépôt est public, aucune donnée client
 
 ## Fusion
 
-Branche partie de `main` (9e00eb2). Elle fusionne sans conflit dans `main`.
+`fiche-description-sources` part de `main` (9e00eb2) ; `fiche-description-details-conseils` part de
+`fiche-description-sources` et la contient. Fusionner la seconde suffit (ou les deux dans cet ordre).
+Elles fusionnent sans conflit dans `main`.
 Avec `parcours-jpo-section-dediee`, un seul conflit, dans `assets/js/fiche-description.js`
 (deux messages « Aucune analyse pour ce client… ») : garder la version de cette branche-ci,
 qui dit déjà « section « Analyse préalable » ».

@@ -102,14 +102,17 @@
       annees(f.annees),
       bande('03', 'Chiffre d’affaires et charges', (VIERGE ? 'Exercice …………' : 'Exercice ' + (ex || 'non lu')) + ' · en % du chiffre d’affaires'),
       chiffres(a),
-      bande('04', 'Impôts et cotisations', 'Estimé · ' + (COL_COMPTA[a.niveau] || 'comptabilisé').toLowerCase() + ' · payé · reste dû · déclaré'),
+      detailBloc(a),
+      bande('05', 'Impôts et cotisations', 'Estimé · ' + (COL_COMPTA[a.niveau] || 'comptabilisé').toLowerCase() + ' · payé · reste dû · déclaré'),
       impots(a),
       fneBloc(a),
-      bande('06', 'Points d’attention', 'Classés du plus urgent au moins urgent'),
+      bande('07', 'Points d’attention', 'Classés du plus urgent au moins urgent'),
       risques(a),
-      bande('07', 'Ce que vous devez faire', 'Étapes dans l’ordre, avec l’application qui aide'),
+      bande('08', 'Conseils pour faire avancer l’entreprise', 'Tirés des chiffres de l’exercice'),
+      conseils(a),
+      bande('09', 'Ce que vous devez faire', 'Étapes dans l’ordre, avec l’application qui aide'),
       plan(a),
-      bande('08', 'Les applications qui vous aident', 'Suite Flow DC Knowing · tarifs mensuels HT'),
+      bande('10', 'Les applications qui vous aident', 'Suite Flow DC Knowing · tarifs mensuels HT'),
       applications(f.applications),
       f.ca_reference ? h('div', { class: 'fd-base' }, h('b', null, 'Chiffre d’affaires retenu pour l’honoraire 2027 (exercice '
         + (f.ca_reference.exercice || '…………') + ')'), h('em', { class: VIERGE ? 'fd-blanc' : '' }, fmt(f.ca_reference.montant) || '\u00a0')) : null,
@@ -172,6 +175,33 @@
       })));
   }
 
+  function partTxt(x) { return x === null || x === undefined ? '' : String(x).replace('.', ',') + ' %'; }
+
+  // D'où vient l'argent, où il va : ce qui rapporte, les clients, les dépenses, les fournisseurs, avec la part de chacun.
+  function detailBloc(a) {
+    var blocs = a.detail || [];
+    if (!blocs.length) return null;
+    return h('section', { class: 'fd-garde' }, bande('04', 'D’où vient l’argent, où il va', VIERGE ? 'Exercice ………… · les plus gros montants et leur part'
+      : 'Exercice ' + (((a.exercice || {}).annee) || 'non lu') + ' · les plus gros montants et leur part'),
+      h('div', { class: 'fd-detail' }, blocs.map(function (b) {
+        var lignes = VIERGE ? [0, 1, 2, 3].map(function () { return { libelle: '', montant: null, part: null }; }) : b.lignes;
+        return h('div', { key: b.code },
+          h('b', null, b.titre), VIERGE ? null : h('small', { class: 'fd-note' }, b.source + ' · total ' + fmt(b.total)),
+          h('table', { class: VIERGE ? 'fd-vierge' : '' }, h('tbody', null, lignes.map(function (l, i) {
+            return h('tr', { key: i }, h('td', null, l.autres ? h('i', null, l.libelle) : l.libelle || '\u00a0'), h('td', { class: 'n' }, fmt(l.montant)),
+              h('td', { class: 'fd-pbar' }, l.part ? h('div', { class: 'fd-jauge' }, h('i', { style: 'width:' + Math.min(100, l.part) + '%' })) : null),
+              h('td', { class: 'n' }, partTxt(l.part)));
+          }))));
+      })));
+  }
+
+  function conseils(a) {
+    var c = a.conseils || [];
+    if (!c.length) return VIERGE ? lignesVides(6) : h('p', { class: 'fd-vide' }, 'Pas de conseil particulier tiré des éléments analysés.');
+    var liste = h('ol', { class: 'fd-conseils' }, c.map(function (x) { return h('li', { key: x.code }, h('b', null, x.titre), h('p', null, x.detail)); }));
+    return VIERGE ? [liste, lignesVides(5)] : liste;
+  }
+
   function impots(a) {
     var f = a.fiscal || [];
     if (!f.length) return h('p', { class: 'fd-vide' }, 'Le détail des impôts demande la balance ou le grand livre (les états financiers seuls ne le donnent pas).');
@@ -191,7 +221,7 @@
     var f = a.fne || {};
     if (!f.ca_ht && !VIERGE) return null;
     var couverture = VIERGE ? '' : f.couverture_pct === undefined ? 'à vérifier' : String(f.couverture_pct).replace('.', ',') + ' % (' + (FNE[f.statut] || f.statut) + ')';
-    return [bande('05', 'Facture normalisée électronique (FNE)', 'Ventes et achats couverts par une FNE'),
+    return [bande('06', 'Facture normalisée électronique (FNE)', 'Ventes et achats couverts par une FNE'),
       h('div', { class: 'fd-tuiles', style: 'grid-template-columns:repeat(4,1fr)' },
         h('div', { class: 'fd-tuile' }, h('small', null, 'CA hors taxes'), h('b', null, fmt(f.ca_ht))),
         h('div', { class: 'fd-tuile' }, h('small', null, 'CA facturé en FNE'), h('b', null, fmt(f.ca_fne))),

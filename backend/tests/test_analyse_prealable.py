@@ -411,3 +411,65 @@ def test_api_montants_et_fiche_vierge(client, h, pid):
     assert [x["niveau"] for x in f["annees"]] == ["pieces", "saisie"] and f["ca_reference"] == {"montant": 100 * M, "exercice": 2025}
     v = client.get("/api/admin/fiche-description/vierge", headers=h)
     assert v.status_code == 200 and v.json()["vierge"] is True
+
+
+# ------------------------------------------------------------------------------------------ détail et conseils
+VENTES_DETAIL = ("Date;N° facture;Client;Produit;Montant HT;TVA\n01/02/2025;F1;Client A;Ciment;50000000;9000000\n"
+                 "01/03/2025;F2;Client A;Fer;20000000;3600000\n01/04/2025;F3;Client B;Ciment;20000000;3600000\n"
+                 "01/05/2025;F4;Clients comptant;Peinture;10000000;1800000\n")
+ACHATS_DETAIL = "Date;Fournisseur;Désignation;HT;TVA\n10/02/2025;Usine X;Ciment;60000000;10800000\n12/03/2025;Usine Y;Fer;20000000;3600000\n"
+CHARGES_DETAIL = ("Date;Nature;Montant HT\n01/03/2025;Loyer du magasin;6000000\n01/04/2025;Electricité;1200000\n"
+                  "01/05/2025;Frais de scolarité des enfants du gérant;1500000\n")
+
+
+def test_detail_et_conseils_pieces(tmp_path):
+    b = ap.analyser([ecrire(tmp_path, "ventes 2025.csv", VENTES_DETAIL), ecrire(tmp_path, "achats 2025.csv", ACHATS_DETAIL),
+                     ecrire(tmp_path, "charges 2025.csv", CHARGES_DETAIL), ecrire(tmp_path, "livre de paie 2025.csv", PAIE)])
+    blocs = {x["code"]: x for x in b["detail"]}
+    assert [x["code"] for x in b["detail"]] == ["ventes_produits", "ventes_clients", "depenses", "achats_articles", "achats_fournisseurs"]
+    assert [(x["libelle"], x["part"]) for x in blocs["ventes_clients"]["lignes"]] == [("Client A", 70.0), ("Client B", 20.0), ("Clients comptant", 10.0)]
+    assert blocs["ventes_produits"]["lignes"][0] == {"libelle": "Ciment", "montant": 70 * M, "part": 70.0}
+    assert blocs["achats_fournisseurs"]["lignes"][0]["part"] == 75.0 and blocs["ventes_clients"]["total"] == 100 * M
+    dep = [x["libelle"] for x in blocs["depenses"]["lignes"]]
+    assert dep[:2] == ["Achats de marchandises", "Salaires bruts"] and "Loyer du magasin" in dep
+    assert b["perso"] == {"total": 1_500_000, "nb": 1, "lignes": [{"libelle": "Frais de scolarité des enfants du gérant",
+                                                                  "montant": 1_500_000, "source": "fichier des charges"}]}
+    vu = ap.vue(b)
+    codes = [c["code"] for c in vu["conseils"]]
+    assert codes[0] == "separer_tresorerie" and "1 500 000 F" in vu["conseils"][0]["detail"]
+    assert {"clients", "fournisseurs", "produit_phare", "marge", "fonds_de_commerce"} <= set(codes)
+    assert next(c for c in vu["conseils"] if c["code"] == "clients")["titre"] == "Moins dépendre de Client A"
+    assert next(c for c in vu["conseils"] if c["code"] == "depense_principale")["titre"].endswith("Loyer du magasin")
+    assert "depenses_personnelles" in {r["code"] for r in vu["risques"]}
+    assert len(codes) <= 8
+
+
+def test_detail_balance_comptes_tiers(tmp_path):
+    lignes = ["Compte;Intitulé;Débit;Crédit;Débit;Crédit;Débit;Crédit",
+              "101000;Capital;;5000000;;;;5000000", "411100;Client Alpha;;;59000000;50000000;9000000;",
+              "411200;Client Beta;;;59000000;59000000;;", "401100;Fournisseur Un;;;40000000;47200000;;7200000",
+              "401200;Fournisseur Deux;;;11800000;11800000;;", "443100;TVA facturée;;;;18000000;;18000000",
+              "445200;TVA récupérable;;;9000000;;9000000;", "521000;Banque;5000000;;109000000;51800000;62200000;",
+              "571000;Caisse;;;;;;", "701100;Ventes de ciment;;;;70000000;;70000000", "706000;Prestations;;;;30000000;;30000000",
+              "601000;Achats de marchandises;;;50000000;;50000000;", "622300;Loyer villa du gérant;;;3600000;;3600000;",
+              "622200;Loyer du magasin;;;6000000;;6000000;", "4620;Compte courant associé;;;2000000;;2000000;"]
+    b = ap.analyser([ecrire(tmp_path, "balance 2025.csv", "\n".join(["BALANCE 2025;;;;;;;", ";;Solde initial;;Mouvements;;Solde final;"] + lignes))])
+    blocs = {x["code"]: x for x in b["detail"]}
+    assert [x["libelle"] for x in blocs["ventes_produits"]["lignes"]] == ["Ventes de ciment", "Prestations"]
+    assert blocs["ventes_clients"]["source"].startswith("comptes clients") and blocs["ventes_clients"]["lignes"][0]["part"] == 50.0
+    assert blocs["achats_fournisseurs"]["lignes"][0]["libelle"] == "Fournisseur Un"
+    assert b["perso"]["lignes"][0]["libelle"] == "Loyer villa du gérant" and b["valeurs"]["associes_debiteurs"] == 2 * M
+    vu = ap.vue(b)
+    sep = next(c for c in vu["conseils"] if c["code"] == "separer_tresorerie")
+    assert "3 600 000 F" in sep["detail"] and "2 000 000 F" in sep["detail"]
+    assert {"depenses_personnelles", "associes_debiteurs"} <= {r["code"] for r in vu["risques"]}
+
+
+def test_conseils_de_fond_toujours_donnes(tmp_path):
+    b = ap.analyser_montants(ap.valider_montants({"exercice": "2025", "ca": 50 * M, "achats": 20 * M, "tresorerie": 10 * M}))
+    vu = ap.vue(b)
+    codes = [c["code"] for c in vu["conseils"]]
+    assert codes == ["fonds_de_commerce", "separer_tresorerie"] and b["detail"] == [] and b["perso"] is None
+    assert vu["conseils"][1]["titre"].startswith("Garder séparés")
+    v = ap.fiche_vierge({})["analyse"]
+    assert {c["code"] for c in v["conseils"]} == {"fonds_de_commerce", "separer_tresorerie"} and len(v["detail"]) == 4

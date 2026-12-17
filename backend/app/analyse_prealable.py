@@ -61,6 +61,21 @@ class Lecture:
     journal_fne: float | None = None             # total HT d'un export de factures FNE (journal des ventes)
     annees: list[int] = field(default_factory=list)  # années lues dans les titres (« Balance au 31/12/2025 ») et les noms de fichiers
     pieces: dict[str, dict] = field(default_factory=dict)  # fichiers de ventes, d'achats, de charges, de salaires (sans comptes)
+    detail: dict[str, dict[str, list]] = field(default_factory=dict)  # bloc -> clé -> [libellé affiché, montant] (clients, produits…)
+    perso: dict[str, list] = field(default_factory=dict)   # clé -> [libellé, montant, source] : dépenses qui semblent personnelles
+
+    def ajoute(self, bloc: str, libelle, montant: float) -> None:
+        lib = " ".join(str(libelle or "").split())[:60]
+        if not lib or not montant:
+            return
+        g = self.detail.setdefault(bloc, {}).setdefault(_norm(lib), [lib, 0.0])
+        g[1] += montant
+
+    def personnel(self, libelle, montant: float, source: str) -> None:
+        lib = " ".join(str(libelle or "").split())[:80]
+        if lib and montant > 0:
+            g = self.perso.setdefault(_norm(lib), [lib, 0.0, source])
+            g[1] += montant
 
 
 def _annees(textes) -> list[int]:
@@ -225,6 +240,8 @@ def _lire_grand_livre(lec: Lecture, nom: str, rows: list[list], ent: list[str]) 
             continue
         x = lec.comptes.setdefault(cpt, Compte(libelle=libelles.get(cpt, "")))
         lib = _norm(r[jl]) if jl is not None and jl < len(r) else ""
+        if d > c and _depense_personnelle(cpt, lib):
+            lec.personnel(r[jl], d - c, "grand livre")
         dt = _date(r[jd]) if jd is not None and jd < len(r) else None
         if dt:
             lec.debut = min(lec.debut or dt, dt)
@@ -306,6 +323,19 @@ def _feuilles_pdf(path: Path) -> tuple[list[tuple[str, list[list]]], list[str]]:
     return tableaux, texte
 
 
+# Libellés qui font penser à une dépense personnelle payée par l'entreprise (à vérifier avec le dirigeant, jamais affirmé).
+PERSO = re.compile(r"\bperso\b|personnel(le)? du (gerant|dirigeant|patron)|depenses? personnelles?|(du|au) (gerant|dirigeant|patron)\b|"
+                   r"domicile|villa|ecole|scolarit|famill|epouse|\benfants?\b|mariage|funerailles|obseques|deces|bapteme|anniversaire|"
+                   r"\bdot\b|vacances|loisir")
+
+
+def _depense_personnelle(compte: str | None, texte: str) -> bool:
+    """Charge (classe 6 hors personnel) dont le libellé évoque une dépense du dirigeant ou de sa famille."""
+    if compte is not None and (not compte.startswith("6") or compte.startswith("66")):
+        return False
+    return bool(PERSO.search(texte)) and not re.search(r"salaire|remuneration|prime|cnps|cotisation", texte)
+
+
 # Fichiers de pièces (journaux de ventes, d'achats, de charges, livre de paie) : des montants sans numéros de comptes.
 NATURES_PIECES = (
     ("salaires", r"salaire|livre de paie|\bpaie\b|masse salariale|bulletin"),
@@ -352,6 +382,11 @@ def _lire_pieces(lec: Lecture, nom: str, nature: str, rows: list[list], ent: lis
         jt = _col(ent, r"\btva\b", sauf=(r"ttc", r"taux", r"\bht\b", r"hors"))
         jttc = _col(ent, r"\bttc\b")
         jm = _col(ent, r"montant", r"total", sauf=(r"tva",)) if jh is None and jttc is None else None
+        sans_num = (r"^n\b", r"^no\b", r"numero", r"^code", r"\bid\b", r"ncc", r"contact", r"telephone", r"adresse")
+        jtiers = _col(ent, *{"ventes": (r"client", r"acheteur"), "achats": (r"fournisseur", r"prestataire")}.get(nature, (r"fournisseur", r"beneficiaire", r"prestataire")),
+                      r"tiers", sauf=sans_num)
+        jart = _col(ent, r"produit", r"article", r"designation", r"prestation", r"description", r"libelle", r"objet", r"nature",
+                    r"categorie", r"rubrique", sauf=sans_num + (r"client", r"fournisseur"))
         for r in corps:
             tva = _val(r, jt) if jt is not None else None
             if jh is not None:
@@ -361,6 +396,17 @@ def _lire_pieces(lec: Lecture, nom: str, nature: str, rows: list[list], ent: lis
             else:
                 ht = _val(r, jm)
             p["ht"] += ht
+            cell = lambda j, r=r: r[j] if j is not None and j < len(r) and r[j] not in (None, "") else None  # noqa: E731
+            bloc_t, bloc_a = {"ventes": ("ventes_clients", "ventes_produits"), "achats": ("achats_fournisseurs", "achats_articles")}.get(
+                nature, (None, "charges_natures"))
+            if bloc_t and cell(jtiers) is not None:
+                lec.ajoute(bloc_t, cell(jtiers), ht)
+            if cell(jart) is not None:
+                lec.ajoute(bloc_a, cell(jart), ht)
+            if nature == "charges":
+                texte = _norm(" ".join(str(c) for c in r if isinstance(c, str)))
+                if _depense_personnelle(None, texte):
+                    lec.personnel(cell(jart) or cell(jtiers) or texte, ht, LIBELLES_PIECES[nature])
             if tva is not None:
                 p["tva"] = (p["tva"] or 0) + tva
             if nature == "charges":
@@ -813,6 +859,7 @@ def _base_montants(m: dict, origine: dict, ctx: dict, niveau: str, lec: Lecture 
         "chiffres": garde, "valeurs": {k: _r(x) for k, x in v.items() if isinstance(x, (int, float))},
         "fiscal": fiscal, "regime": regime, "mois_payes": [], "fne": fne, "anomalies": [], "nb_comptes": 0,
         "montants": m if niveau == "saisie" else None, "pieces": _resume_pieces(lec.pieces),
+        **dict(zip(("detail", "perso"), _detail(lec), strict=True)),
     }
 
 
@@ -821,6 +868,85 @@ def _resume_pieces(pieces: dict) -> dict | None:
         return None
     return {n: {"ht": _r(p["ht"]), "tva": _r(p["tva"]) if p.get("tva") is not None else None, "lignes": p["lignes"],
                 "fichiers": p["fichiers"][:10], "libelle": LIBELLES_PIECES[n]} for n, p in pieces.items()}
+
+
+# --------------------------------------------------------------------------------------------- détail : d'où vient l'argent, où il va
+DETAIL = (  # code, titre, ce que mesure la part
+    ("ventes_produits", "Ce qui rapporte le plus", "des ventes"),
+    ("ventes_clients", "Les clients qui achètent le plus", "des ventes"),
+    ("depenses", "Où part l'argent : les plus grosses dépenses", "des dépenses"),
+    ("achats_articles", "Ce que l'entreprise achète le plus", "des achats"),
+    ("achats_fournisseurs", "Les fournisseurs principaux", "des achats"),
+)
+LIBELLES_POSTES = {"services": "Services extérieurs (loyer, honoraires, entretien…)", "transports": "Transports et carburant",
+                   "autres_achats": "Eau, électricité, fournitures", "impots_taxes": "Impôts et taxes", "personnel": "Personnel",
+                   "financier": "Frais bancaires et financiers"}
+
+
+def _top(groupes: list[tuple[str, float]], n: int = 5) -> dict | None:
+    items = sorted(((lib, m) for lib, m in groupes if m > 0.5), key=lambda t: -t[1])
+    total = sum(m for _, m in items)
+    if not items or total <= 0:
+        return None
+    part = lambda m: round(100 * m / total, 1)  # noqa: E731
+    lignes = [{"libelle": lib, "montant": _r(m), "part": part(m)} for lib, m in items[:n]]
+    if len(items) > n:
+        reste = sum(m for _, m in items[n:])
+        lignes.append({"libelle": f"Autres ({len(items) - n})", "montant": _r(reste), "part": part(reste), "autres": True})
+    return {"total": _r(total), "nb": len(items), "lignes": lignes}
+
+
+def _detail(lec: Lecture) -> tuple[list[dict], dict | None]:
+    """Répartition des ventes, des dépenses et des achats (clients, produits, fournisseurs, postes), et dépenses qui semblent personnelles.
+    Pour chaque bloc, la source la plus détaillée l'emporte : comptes de la balance ou du grand livre, ou fichiers de pièces."""
+    cands: dict[str, list[tuple[dict, str]]] = defaultdict(list)
+
+    def ajoute(code, groupes, source):
+        if (t := _top(groupes)) is not None:
+            cands[code].append((t, source))
+
+    feuilles = _feuilles(lec.comptes) if lec.comptes else {}
+    net = (lambda c: c.mvt_d - c.mvt_c) if lec.mouvements else (lambda c: c.clo)
+    lib = lambda k, c: c.libelle or f"Compte {k}"  # noqa: E731
+    if feuilles:
+        ajoute("ventes_produits", [(lib(k, c), -net(c)) for k, c in feuilles.items() if k.startswith("70")], "comptes de ventes (70)")
+        ajoute("depenses", [(lib(k, c), net(c)) for k, c in feuilles.items() if k.startswith("6") and not k.startswith("603")],
+               "comptes de charges (classe 6)")
+        if lec.mouvements:
+            for code, pref, sens, source in (("ventes_clients", "411", "d", "comptes clients (411), TTC"),
+                                             ("achats_fournisseurs", "401", "c", "comptes fournisseurs (401), TTC")):
+                g = [(lib(k, c), c.mvt_d if sens == "d" else c.mvt_c) for k, c in feuilles.items() if k.startswith(pref) and c.libelle]
+                if len(g) >= 2:
+                    ajoute(code, g, source)
+        for k, c in feuilles.items():
+            if _depense_personnelle(k, _norm(c.libelle)) and net(c) > 0:
+                lec.personnel(c.libelle, net(c), "balance")
+    for code in ("ventes_clients", "ventes_produits", "achats_fournisseurs", "achats_articles"):
+        if code in lec.detail:
+            nature = "ventes" if code.startswith("ventes") else "achats"
+            ajoute(code, [tuple(x) for x in lec.detail[code].values()], LIBELLES_PIECES[nature])
+    p = lec.pieces
+    if p:
+        g = [tuple(x) for x in lec.detail.get("charges_natures", {}).values()]
+        if not g and p.get("charges"):
+            g = [(LIBELLES_POSTES.get(k, k), m) for k, m in p["charges"]["postes"].items()]
+        if p.get("achats"):
+            g.append(("Achats de marchandises", p["achats"]["ht"]))
+        if p.get("salaires"):
+            g.append(("Salaires bruts", p["salaires"]["ht"]))
+        if len(g) >= 2:
+            ajoute("depenses", g, "fichiers d'achats, de charges et de paie")
+    blocs = []
+    for code, titre, mesure in DETAIL:
+        if cands.get(code):
+            t, source = max(cands[code], key=lambda x: x[0]["nb"])
+            blocs.append({"code": code, "titre": titre, "mesure": mesure, "source": source, **t})
+    perso = None
+    if lec.perso:
+        items = sorted(lec.perso.values(), key=lambda x: -x[1])
+        perso = {"total": _r(sum(x[1] for x in items)), "nb": len(items),
+                 "lignes": [{"libelle": x[0], "montant": _r(x[1]), "source": x[2]} for x in items[:5]]}
+    return blocs, perso
 
 
 def analyser_montants(montants: dict, contexte: dict | None = None) -> dict:
@@ -839,6 +965,8 @@ def analyser(fichiers: list[tuple[str, Path]], contexte: dict | None = None) -> 
     s = Soldes(lec.comptes)
     if lec.comptes:
         chiffres, v = _chiffres_comptes(s, lec)
+        v.update(caisse=s.clo("57"), banque=s.clo("52"), stocks=s.clo("3"), fonds_commercial=s.clo("215", "216"),
+                 associes_debiteurs=s.deb("46"))
         fiscal, regime = _fiscal(s, v, lec.mouvements, ctx)
         ecart = s.clo("1", "2", "3", "4", "5", "6", "7", "8")
         equilibre = {"ecart": _r(ecart), "ok": abs(ecart) <= max(1000.0, sum(abs(x.clo) for x in lec.comptes.values()) * 1e-4)}
@@ -866,6 +994,7 @@ def analyser(fichiers: list[tuple[str, Path]], contexte: dict | None = None) -> 
         "chiffres": chiffres, "valeurs": {k: _r(x) for k, x in v.items() if isinstance(x, (int, float))},
         "fiscal": fiscal, "regime": regime, "mois_payes": _mois_payes(lec), "fne": fne, "anomalies": anomalies,
         "nb_comptes": len(lec.comptes), "pieces": _resume_pieces(lec.pieces),
+        **dict(zip(("detail", "perso"), _detail(lec), strict=True)),
     }
 
 
@@ -1057,17 +1186,123 @@ def vue(base: dict, saisies: dict | None = None) -> dict:
                "(export de la plateforme, ou montant saisi ici) et demander des FNE aux fournisseurs : sans elles, charges et TVA déductible "
                "peuvent être rejetées en cas de contrôle.", fne.get("charges_concernees"))
 
+    perso = base.get("perso") or {}
+    if perso.get("total"):
+        risque("moyen", "depenses_personnelles", "Dépenses qui semblent personnelles",
+               f"{_f(perso['total'])} de dépenses dont le libellé évoque le dirigeant ou sa famille (" +
+               ", ".join(f"« {x['libelle']} »" for x in perso["lignes"][:2]) + ") : à justifier, sinon non déductibles.", perso["total"])
+    if (v.get("associes_debiteurs") or 0) > 0:
+        risque("moyen", "associes_debiteurs", "Associés débiteurs envers l'entreprise",
+               f"{_f(v['associes_debiteurs'])} sortis de l'entreprise au profit des associés (compte 46 débiteur).", v["associes_debiteurs"])
+
     ordre = {"eleve": 0, "moyen": 1, "faible": 2}
     risques.sort(key=lambda r: (ordre[r["niveau"]], -(r["montant"] or 0)))
     reste_total = sum(x["reste_du"] or 0 for x in fiscal)
     plan = _plan(base, fiscal, risques, fne, sa.get("suivi") or {}, declare, reste_total, v)
+    conseils = _conseils(base, v, ca, exonere)
     nb = {n: sum(1 for r in risques if r["niveau"] == n) for n in ordre}
-    return {**base, "fiscal": fiscal, "fne": fne, "risques": risques, "plan": plan, "saisies": sa,
+    return {**base, "fiscal": fiscal, "fne": fne, "risques": risques, "plan": plan, "conseils": conseils, "saisies": sa,
             "kpi": {"ca": _r(ca) if ca else None, "charges": v.get("total_charges"), "resultat": v.get("resultat"),
                     "reste_du_etat": _r(reste_total) if any(x["reste_du"] is not None for x in fiscal) else None, "non_declare": _r(sum(x["non_declare"] or 0 for x in fiscal)),
                     "risques_eleves": nb["eleve"], "risques_moyens": nb["moyen"],
                     "declarations_a_verifier": sum(1 for x in fiscal if x["statut"] == "a_verifier")},
             "chiffres_fiche": chiffres_fiche(base, fne_ca)}
+
+
+def _pc(x: float) -> str:
+    return str(round(x, 1)).replace(".", ",").removesuffix(",0") + " %"
+
+
+def _conseils(base: dict, v: dict, ca: float, exonere: bool) -> list[dict]:
+    """Conseils pour faire avancer l'entreprise, tirés des chiffres analysés (du plus important au moins important).
+    Chaque conseil cite le chiffre qui le justifie ; les deux conseils de fond (argent personnel, fonds de commerce) sont toujours donnés."""
+    out: list[tuple[int, dict]] = []
+
+    def conseil(rang, code, titre, detail):
+        out.append((rang, {"code": code, "titre": titre, "detail": detail}))
+
+    blocs = {b["code"]: b for b in base.get("detail") or []}
+
+    def tete(code, sauf=None):
+        """Première ligne d'un bloc de détail (hors « Autres » et hors libellés génériques)."""
+        return next((x for x in (blocs.get(code) or {}).get("lignes", []) if not x.get("autres")
+                     and not (sauf and re.search(sauf, _norm(x["libelle"])))), None)
+    generique = r"comptant|divers|passage|ordinaire|^clients?$|^fournisseurs?$"
+    perso, ad = base.get("perso") or {}, v.get("associes_debiteurs") or 0
+    separer = ("Ouvrir un compte bancaire personnel distinct de celui de l'entreprise, se verser chaque mois une rémunération fixe "
+               "décidée à l'avance, et payer toute dépense personnelle depuis le compte personnel.")
+    if perso.get("total") or ad > 0:
+        faits = []
+        if perso.get("total"):
+            faits.append(f"{_f(perso['total'])} de dépenses semblent personnelles (" + ", ".join(f"« {x['libelle']} »" for x in perso["lignes"][:2]) + ")")
+        if ad > 0:
+            faits.append(f"les associés doivent {_f(ad)} à l'entreprise")
+        conseil(0, "separer_tresorerie", "Séparer l'argent de l'entreprise et l'argent personnel",
+                "Dans les comptes, " + " et ".join(faits) + ". " + separer + " Ces dépenses ne sont pas déductibles et vident la trésorerie.")
+    else:
+        conseil(8, "separer_tresorerie", "Garder séparés l'argent de l'entreprise et l'argent personnel",
+                ("Aucune dépense personnelle n'apparaît dans les éléments analysés. Pour que cela dure : " + separer[0].lower() + separer[1:])
+                if base else separer)
+    res = v.get("resultat")
+    if res is not None and res < 0:
+        d = tete("depenses", r"achat|marchandise")
+        conseil(1, "equilibre", "Revenir à l'équilibre",
+                f"L'exercice se termine sur une perte de {_f(-res)} : il faut autant de marge en plus ou de dépenses en moins"
+                + (f", en commençant par les {_f(perso['total'])} de dépenses qui semblent personnelles." if perso.get("total")
+                   else f", en commençant par « {d['libelle']} », le premier poste de dépenses." if d else "."))
+    charges_hors_achats = (v.get("total_charges") or 0) - (v.get("achats") or 0)
+    treso = v.get("tresorerie")
+    if treso is not None and charges_hors_achats > 0:
+        mois = treso / (charges_hors_achats / 12)
+        if mois < 1:
+            m = charges_hors_achats / 12
+            conseil(2, "reserve", "Constituer une réserve de trésorerie",
+                    ("La trésorerie est négative à la clôture" if treso < 0 else f"La trésorerie couvre moins d'un mois de charges hors achats ({_f(treso)})")
+                    + f". Mettre de côté chaque mois une part des encaissements jusqu'à couvrir 2 à 3 mois de charges ({_f(2 * m)} à {_f(3 * m)}), "
+                    "pour payer salaires et impôts à l'heure.")
+    caisse, banque = v.get("caisse") or 0, v.get("banque") or 0
+    if caisse > 1_000_000 and caisse > banque:
+        conseil(3, "banque", "Déposer les recettes en banque",
+                f"{_f(caisse)} sont gardés en caisse contre {_f(max(banque, 0))} en banque. Déposer les encaissements chaque semaine : "
+                "l'argent est en sécurité, chaque paiement laisse une trace, et la banque connaît l'entreprise pour un futur crédit.")
+    achats = v.get("achats") or 0
+    if ca and achats > 0:
+        taux = 100 * (ca - achats) / ca
+        if taux < 25:
+            conseil(3, "marge", "Revoir les prix de vente et d'achat",
+                    f"Après les achats de marchandises, il reste {_pc(taux)} du chiffre d'affaires pour payer toutes les autres charges. "
+                    "Calculer la marge de chaque produit, relever les prix trop bas et renégocier les achats.")
+    c = tete("ventes_clients", generique)
+    if c and c["part"] >= 30:
+        conseil(4, "clients", f"Moins dépendre de {c['libelle']}",
+                f"{c['libelle']} représente {_pc(c['part'])} des ventes : si ce client s'en va ou paie en retard, toute l'activité en souffre. "
+                "Chercher de nouveaux clients et fixer avec celui-ci des conditions de paiement écrites.")
+    f = tete("achats_fournisseurs", generique)
+    if f and f["part"] >= 40:
+        conseil(5, "fournisseurs", "Avoir un deuxième fournisseur",
+                f"{f['libelle']} fournit {_pc(f['part'])} des achats : demander des devis à un autre fournisseur et négocier prix et délais de paiement.")
+    pr = tete("ventes_produits")
+    if pr and blocs["ventes_produits"]["nb"] >= 2:
+        conseil(5, "produit_phare", "Miser sur ce qui rapporte le plus",
+                f"« {pr['libelle']} » apporte {_pc(pr['part'])} des ventes : le mettre en avant, ne jamais le laisser en rupture "
+                "et vérifier qu'il dégage une bonne marge.")
+    d = tete("depenses", r"achat|marchandise|salaire|remuneration|personnel|social|cnps|impot|taxe|patente|dotation|amortissement")
+    if d:
+        conseil(6, "depense_principale", f"Maîtriser le premier poste de dépenses : {d['libelle']}",
+                f"{_f(d['montant'])}, soit {_pc(d['part'])} des dépenses. Vérifier chaque facture, renégocier le contrat "
+                "ou comparer avec d'autres offres, et fixer un budget mensuel pour ce poste.")
+    if ca and v.get("creances_clients"):
+        jours = round(360 * v["creances_clients"] / (ca * (1 if exonere else 1.18)))
+        if jours > 60:
+            conseil(6, "encaisser", "Encaisser plus vite", f"Les clients mettent environ {jours} jours à payer : facturer dès la livraison, "
+                    "demander un acompte sur les grosses commandes et relancer chaque semaine.")
+    fonds = "Le stock, la clientèle, le matériel et le local font tourner l'entreprise : ne pas les vendre, les mettre en gage ou les prélever " \
+            "pour couvrir une dépense personnelle ou une dette sans en parler au cabinet."
+    extra = "".join(t for t in (f" Stock à la clôture : {_f(v['stocks'])}." if (v.get("stocks") or 0) > 0 else "",
+                                f" Fonds commercial au bilan : {_f(v['fonds_commercial'])}." if (v.get("fonds_commercial") or 0) > 0 else ""))
+    conseil(7, "fonds_de_commerce", "Ne pas toucher au fonds de commerce", fonds + extra)
+    out.sort(key=lambda t: t[0])
+    return [c for _, c in out[:8]]
 
 
 def _plan(base, fiscal, risques, fne, suivi, declare, reste_total, v) -> list[dict]:
@@ -1224,6 +1459,10 @@ def fiche_vierge(tarifs: dict[str, dict]) -> dict:
     analyse = {"exercice": {"annee": None}, "niveau": None, "kpi": {}, "valeurs": {}, "fichiers": [], "risques": [],
                "chiffres": [{"code": c, "libelle": lib, "comptes": "", "montant": None} for c, lib in postes],
                "fiscal": [{"code": c, "impot": lib, **vide} for c, lib in impots], "fne": {"ca_ht": None},
+               "detail": [{"code": c, "titre": t, "mesure": m, "source": "", "total": None, "lignes": []} for c, t, m in DETAIL[:3]] +
+                         [{"code": "achats_fournisseurs", "titre": "Les fournisseurs principaux", "mesure": "des achats", "source": "", "total": None,
+                           "lignes": []}],
+               "conseils": [c for c in _conseils({}, {}, 0, False) if c["code"] in ("separer_tresorerie", "fonds_de_commerce")],
                "plan": [{"code": c, "ordre": i, "titre": t, "detail": d, "appli": ap, "statut": None} for i, (c, t, d, ap) in enumerate(plan, 1)]}
     applications = [{"code": c, "nom": portefeuille.NOMS_APPS[c], "description": portefeuille.DESC_APPS.get(c, ""),
                      "prix_mensuel": (tarifs.get(c) or {}).get("prix_mensuel"), "utile_pour": []} for c in portefeuille.APPS]
