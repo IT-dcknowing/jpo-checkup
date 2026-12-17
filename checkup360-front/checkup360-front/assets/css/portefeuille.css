@@ -52,8 +52,12 @@
 .fh *{box-sizing:border-box}
 .fh small{display:block;font:700 5.6pt "Plus Jakarta Sans",sans-serif;text-transform:uppercase;letter-spacing:.04em;color:#525252}
 .fh-tete{display:flex;justify-content:space-between;align-items:flex-end;margin-top:1mm}
-.fh-tete img{width:44mm;height:auto}
-.fh-tete>div{text-align:right}
+.fh-tete>img{width:44mm;height:auto}
+.fh-tete>div:last-child{text-align:right}
+.fh-qr{display:flex;gap:4mm;align-self:center}
+.fh-qr figure{margin:0;display:flex;flex-direction:column;align-items:center;gap:.6mm}
+.fh-tete .fh-qr img{width:15mm;height:15mm}
+.fh-qr figcaption{font:700 5.4pt "Plus Jakarta Sans",sans-serif;color:#525252;white-space:nowrap}
 .fh-micro{margin:0;font:700 6.6pt "Plus Jakarta Sans",sans-serif;text-transform:uppercase;color:#525252}
 .fh-tete h1{margin:0;font:800 19pt/1.15 Sora,sans-serif;letter-spacing:-.02em}
 .fh-sous{margin:0;font-size:7.4pt;color:#525252}

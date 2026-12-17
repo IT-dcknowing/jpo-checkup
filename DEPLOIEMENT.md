@@ -79,6 +79,7 @@ dans le SQL Editor de Supabase. Tant que ces deux migrations manquent, la page P
   Le CA se saisit sur la fiche ; sinon il est repris des chiffres du client (dont « Reporter ces chiffres » de l'analyse de la balance).
 - Partie 03 : **perspective 2027, adhésion CGA** : lignes libellé + montant (8 au plus) et total. Aucun montant n'est fixé dans le code.
 - Les anciennes fiches (montants par mission) restent lues : leurs montants cochés comptent dans l'honoraire actuel.
+- En-tête de chaque fiche : deux codes QR (`assets/img/qr-portail-dck.svg` vers https://portaildck.dc-knowing.com/, `assets/img/qr-jpo.svg` vers https://jpo-checkup.vercel.app/).
 
 Tests des migrations et de l'isolation (Postgres local ou CI) : `supabase/tests/run.sh`.
 
