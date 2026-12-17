@@ -1,0 +1,91 @@
+/* Fiche de description du check-up : A4, jaune, or, blanc, un peu de noir (même famille que la fiche honoraires). */
+body{background:#F5F5F0;margin:0}
+.fd-barre{position:sticky;top:0;z-index:2;display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:12px 20px;background:rgba(255,255,255,.96);border-bottom:1px solid #E0E0E0}
+.fd-barre span{flex:1;font-size:13px;color:#525252;min-width:200px}
+.fd-msg{max-width:700px;margin:40px auto;padding:20px;border-radius:16px;background:#fff;border:1px solid #E0E0E0;font:600 15px/1.5 "Plus Jakarta Sans",sans-serif}
+.fd-pile{display:flex;flex-direction:column;align-items:center;gap:20px;padding:20px 0 60px}
+.fd{width:194mm;min-height:281mm;padding:7mm 8mm;background:#fff;border:1px solid #E0E0E0;border-top:3mm solid #FFD700;box-shadow:inset 0 .8mm 0 #000;
+  font:500 8.6pt/1.35 "Plus Jakarta Sans",Inter,sans-serif;color:#000;display:flex;flex-direction:column;gap:2.6mm;box-sizing:border-box;
+  -webkit-print-color-adjust:exact;print-color-adjust:exact}
+.fd *{box-sizing:border-box}
+.fd small{display:block;font:700 5.8pt "Plus Jakarta Sans",sans-serif;text-transform:uppercase;letter-spacing:.04em;color:#525252}
+.fd-tete{display:flex;justify-content:space-between;align-items:flex-end}
+.fd-tete img{width:44mm;height:auto}
+.fd-tete>div{text-align:right}
+.fd-micro{margin:0;font:700 6.6pt "Plus Jakarta Sans",sans-serif;text-transform:uppercase;color:#525252}
+.fd-tete h1{margin:0;white-space:nowrap;font:800 16pt/1.15 Sora,sans-serif;letter-spacing:-.02em}
+.fd-sous{margin:0;font-size:7.4pt;color:#525252}
+.fd-client{display:flex;border:1px solid #000;border-radius:2.4mm;background:#FEF9E7;overflow:hidden}
+.fd-num{flex:0 0 20mm;background:#000;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.fd-num small{color:#FFD700}
+.fd-num b{font:800 15pt "JetBrains Mono",monospace}
+.fd-id{flex:1;padding:2mm 4mm;display:flex;flex-direction:column;gap:1.4mm}
+.fd-id>b{font:800 13pt/1.1 Sora,sans-serif;text-transform:uppercase}
+.fd-infos{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:3mm}
+.fd-infos span{display:block;font-weight:700;font-size:7.6pt;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fd-band{display:flex;align-items:center;gap:3mm;background:#000;color:#fff;border-radius:1.8mm;padding:1.2mm 3mm 1.2mm 2mm;break-after:avoid;page-break-after:avoid}
+.fd-band b{font:800 10pt Sora,sans-serif;flex:1}
+.fd-band small{color:#FFD700;text-transform:none;letter-spacing:0;font-weight:600;font-size:6.6pt}
+.fd-n{background:#FFD700;color:#000;border-radius:1mm;padding:.3mm 2.4mm;font:800 8pt "JetBrains Mono",monospace}
+.fd-sit{display:grid;grid-template-columns:1.25fr 1fr;gap:4mm;align-items:start}
+.fd-sit ul{margin:0;padding-left:4mm}
+.fd-sit li{margin-bottom:.8mm}
+.fd-tuiles{display:grid;grid-template-columns:1fr 1fr;gap:1.6mm}
+.fd-tuile{border:.6px solid #000;border-radius:1.6mm;padding:1.2mm 2mm}
+.fd-tuile b{font:800 9.4pt "JetBrains Mono",monospace}
+.fd-tuile.or{background:#FFD700}
+.fd-tuile.noir{background:#000;color:#fff}.fd-tuile.noir small{color:#FFD700}
+.fd table{width:100%;border-collapse:collapse;font-size:7.6pt}
+.fd th{background:#FEF9E7;border-bottom:1px solid #000;text-align:left;padding:1mm 1.4mm;font:800 6.6pt "Plus Jakarta Sans",sans-serif;text-transform:uppercase;letter-spacing:.03em}
+.fd td{padding:.9mm 1.4mm;border-bottom:.4px solid #E0E0E0;vertical-align:top}
+.fd td.n,.fd th.n{text-align:right;white-space:nowrap;font-family:"JetBrains Mono",monospace}
+.fd td .fd-note{display:block;font-size:6.2pt;color:#6B6B6B}
+.fd tr{break-inside:avoid;page-break-inside:avoid}
+.fd-statut{display:inline-block;padding:.2mm 1.6mm;border-radius:2mm;font-weight:800;font-size:6.6pt;white-space:nowrap;border:.5px solid #000}
+.fd-statut.s-conforme,.fd-statut.s-fait{background:#DCFCE7}
+.fd-statut.s-sous_declare,.fd-statut.s-a_faire{background:#FEE2E2}
+.fd-statut.s-a_verifier,.fd-statut.s-sur_declare{background:#FEF3C7}
+.fd-ko{color:#991B1B;font-weight:800}
+.fd-risques{display:grid;grid-template-columns:1fr 1fr;gap:1.6mm}
+.fd-risque{border-left:1.4mm solid #B8860B;background:#FFFDF2;border-radius:1mm;padding:1mm 2mm;break-inside:avoid}
+.fd-risque.n-eleve{border-left-color:#991B1B;background:#FEF2F2}
+.fd-risque b{font-size:7.8pt}
+.fd-risque p{margin:.4mm 0 0;font-size:7pt;color:#404040}
+.fd-plan{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:1.2mm}
+.fd-plan li{display:grid;grid-template-columns:4.4mm 5mm minmax(0,1fr) 22mm;gap:1.6mm;align-items:start;break-inside:avoid}
+.fd-plan .fd-ordre{font:800 8pt "JetBrains Mono",monospace}
+.fd-plan p{margin:.3mm 0 0;font-size:7pt;color:#404040}
+.fd-case{display:inline-block;width:3.6mm;height:3.6mm;border:.8px solid #000;border-radius:.6mm;background:#fff;position:relative;margin-top:.4mm}
+.fd-case.on::after{content:"";position:absolute;left:1mm;top:.2mm;width:1.1mm;height:2mm;border:solid #000;border-width:0 1.3px 1.3px 0;transform:rotate(45deg)}
+.fd-appli{display:inline-block;margin-left:1.6mm;font-size:6.2pt;font-weight:800;padding:0 1.6mm;border-radius:1mm;background:#FFD700}
+.fd-apps{display:grid;grid-template-columns:1fr 1fr;gap:1.6mm}
+.fd-app{display:grid;grid-template-columns:minmax(0,1fr) 26mm;gap:2mm;border:.6px solid #000;border-radius:1.6mm;padding:1.2mm 2mm;break-inside:avoid}
+.fd-app.utile{background:#FEF9E7;border-width:1.2px}
+.fd-app b{font:800 9pt Sora,sans-serif}
+.fd-app p{margin:.3mm 0 0;font-size:7pt}
+.fd-app em{display:block;font-style:normal;font-size:6.6pt;color:#525252;margin-top:.4mm}
+.fd-app .fd-prix{text-align:right;font:800 8.6pt "JetBrains Mono",monospace;align-self:center}
+.fd-app .fd-prix i{display:block;font:700 5.8pt "Plus Jakarta Sans",sans-serif;font-style:normal;color:#525252}
+.fd-base{display:flex;gap:3mm;align-items:center;background:#000;color:#fff;border-radius:2mm;padding:2mm 3mm}
+.fd-base b{font:800 9pt Sora,sans-serif;color:#FFD700;flex:1}
+.fd-base em{font:800 11pt "JetBrains Mono",monospace;font-style:normal;background:#fff;color:#000;border-radius:1.4mm;padding:.6mm 2mm}
+.fd-signes{display:grid;grid-template-columns:1fr 1fr;gap:6mm;margin-top:1mm}
+.fd-signes div{border-bottom:.6px solid #000;min-height:12mm}
+.fd-pied{margin-top:auto;display:flex;justify-content:space-between;gap:4mm;border-top:.5px solid #E0E0E0;padding-top:1.4mm;font-size:6.4pt;color:#525252}
+.fd-vide{color:#525252;font-style:italic}
+@page{size:A4;margin:8mm}
+@media print{
+  body{background:#fff}
+  .no-print{display:none!important}
+  .fd-pile{padding:0;gap:0;display:block}
+  .fd{border:0;box-shadow:inset 0 .8mm 0 #000;min-height:0;width:auto;margin:0}
+}
+@media (max-width:820px){.fd{width:100%;min-height:0}.fd-sit,.fd-risques,.fd-apps{grid-template-columns:1fr}.fd-infos{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.fd table.fd-annees{font-size:6.6pt}
+.fd table.fd-annees td,.fd table.fd-annees th{padding-left:.8mm;padding-right:.8mm}
+.fd table.fd-annees th{font-size:5.8pt;letter-spacing:0}
+.fd-qr{display:grid;grid-template-columns:1fr 1fr;gap:3mm;break-inside:avoid}
+.fd-qr>div{display:flex;gap:2.4mm;align-items:center;border:.8px solid #000;border-radius:2mm;padding:1.6mm 2.4mm}
+.fd-qr img{width:19mm;height:19mm;flex:none}
+.fd-qr b{display:block;font:800 8.4pt Sora,sans-serif}
+.fd-qr small{display:block;text-transform:none;letter-spacing:0;font-weight:500;font-size:6.6pt;color:#525252;margin-top:.6mm}

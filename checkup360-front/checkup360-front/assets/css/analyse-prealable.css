@@ -44,3 +44,5 @@
 .ap-case{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:14px}
 .ap-case input{width:18px;height:18px;accent-color:#B8860B}
 @media (max-width:640px){.ap-plan li>div{width:100%}.ap-plan select{float:none;margin-top:6px}}
+.ap-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between;margin-bottom:8px}
+.ap-exercices{display:flex;gap:6px;flex-wrap:wrap}

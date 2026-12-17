@@ -22,10 +22,10 @@ from __future__ import annotations
 import re
 from collections import defaultdict
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 
-from . import budget_obligations
+from . import budget_obligations, portefeuille
 from .comprehension import _col, _col_compte, _date, _entete, _est_total, _norm, _num, read_tables
 
 VERSION = 1
@@ -833,3 +833,68 @@ def chiffres_fiche(base: dict, fne_ca=None) -> dict:
     if (base.get("exercice") or {}).get("annee"):
         out["exercice"] = str(base["exercice"]["annee"])
     return out
+
+
+# --------------------------------------------------------------------------------------------- fiche de description du check-up
+def _situation(k: dict, v: dict, fiscal: list[dict]) -> list[str]:
+    """Phrases de la situation générale, tirées des chiffres (aucun jugement au-delà de ce que montrent les comptes)."""
+    out = []
+    ca, res = k.get("ca"), k.get("resultat")
+    if ca and res is not None:
+        marge = round(100 * res / ca, 1)
+        etat = "bénéficiaire" if res > 0 else "déficitaire" if res < 0 else "à l'équilibre"
+        out.append(f"Activité {etat} : {_f(res)} de résultat pour {_f(ca)} de chiffre d'affaires ({str(marge).replace('.', ',')} %).")
+    if v.get("tresorerie") is not None:
+        out.append(f"Trésorerie à la clôture : {_f(v['tresorerie'])}.")
+    if k.get("reste_du_etat"):
+        out.append(f"{_f(k['reste_du_etat'])} restaient dus à l'État et à la CNPS à la clôture.")
+    elif fiscal:
+        out.append("Aucun impôt ni cotisation ne restait dû à la clôture d'après les comptes.")
+    if k.get("non_declare"):
+        out.append(f"{_f(k['non_declare'])} comptabilisés n'apparaissent pas dans les déclarations saisies.")
+    a_verifier = k.get("declarations_a_verifier") or 0
+    if a_verifier:
+        out.append(f"{a_verifier} impôt{'s' if a_verifier > 1 else ''} à comparer avec les déclarations du portail.")
+    if k.get("risques_eleves"):
+        out.append(f"{k['risques_eleves']} point{'s' if k['risques_eleves'] > 1 else ''} à traiter en priorité.")
+    return out
+
+
+def fiche_description(client: dict, lignes: list[dict], tarifs: dict[str, dict]) -> dict:
+    """Fiche de description qui accompagne la fiche honoraires. lignes : dernière analyse de chaque exercice (analyses_prealables)."""
+
+    vues = []
+    for x in lignes:
+        try:
+            vues.append((x, vue(x["resultat"], x.get("saisies") or {})))
+        except (KeyError, TypeError, ValueError):
+            continue
+    vues.sort(key=lambda t: ((t[1].get("exercice") or {}).get("annee") or 0, t[0].get("cree_le") or ""), reverse=True)
+    annees = []
+    for x, a in vues:
+        k, v = a["kpi"], a.get("valeurs") or {}
+        payes = [f["paye"] for f in a["fiscal"] if f.get("paye") is not None]
+        annees.append({"exercice": (a.get("exercice") or {}).get("annee") or x.get("exercice"), "niveau": a.get("niveau"),
+                       "ca": k.get("ca"), "charges": k.get("charges"), "resultat": k.get("resultat"), "tresorerie": v.get("tresorerie"),
+                       "impots_payes": _r(sum(payes)) if payes else None, "reste_du": k.get("reste_du_etat"), "non_declare": k.get("non_declare"),
+                       "risques_eleves": k.get("risques_eleves"), "analyse_le": x.get("cree_le")})
+    for i, an in enumerate(annees[:-1]):
+        prec = annees[i + 1]
+        if an["ca"] and prec["ca"]:
+            an["evolution_ca_pct"] = round(100 * (an["ca"] - prec["ca"]) / prec["ca"], 1)
+    detail = vues[0][1] if vues else None
+    noms = {n: c for c, n in portefeuille.NOMS_APPS.items()}
+    besoins: dict[str, list[str]] = {c: [] for c in portefeuille.APPS}
+    for e in (detail or {}).get("plan") or []:
+        code = noms.get(e.get("appli"))
+        if code and e["statut"] not in ("fait", "sans_objet"):
+            besoins[code].append(e["titre"])
+    applications = [{"code": c, "nom": portefeuille.NOMS_APPS[c], "description": portefeuille.DESC_APPS.get(c, ""),
+                     "prix_mensuel": (tarifs.get(c) or {}).get("prix_mensuel"), "utile_pour": besoins[c]} for c in portefeuille.APPS]
+    applications.sort(key=lambda a: -len(a["utile_pour"]))
+    champs = ("raison_sociale", "numero", "ncc", "secteur", "forme_juridique", "regime_fiscal", "effectif", "collaborateur", "telephone",
+              "email_contact", "jour_prevu", "venu")
+    return {"client": {k: client.get(k) for k in champs}, "annees": annees, "analyse": detail,
+            "situation": _situation(detail["kpi"], detail.get("valeurs") or {}, detail["fiscal"]) if detail else [],
+            "ca_reference": {"montant": annees[0]["ca"], "exercice": annees[0]["exercice"]} if annees and annees[0]["ca"] else None,
+            "applications": applications, "genere_le": datetime.now(UTC).isoformat()}

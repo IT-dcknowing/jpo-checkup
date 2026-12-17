@@ -38,7 +38,7 @@
   Analyse.prototype.constructor = Analyse;
 
   Analyse.prototype.vide = function () {
-    return { charge: true, occupe: false, a: null, err: '', msg: '', avert: '', declare: {}, fne: '', modifie: false, pour: null };
+    return { charge: true, occupe: false, a: null, err: '', msg: '', avert: '', declare: {}, fne: '', modifie: false, pour: null, exercices: [] };
   };
   Analyse.prototype.componentDidMount = function () { this.charger(); };
   Analyse.prototype.componentDidUpdate = function () { if (this.props.client && this.state.pour !== this.props.client.id) this.charger(); };
@@ -46,15 +46,18 @@
   Analyse.prototype.recu = function (r, msg) {
     var a = r.analyse, declare = {};
     if (a) (a.fiscal || []).forEach(function (x) { declare[x.code] = brut(x.declare); });
-    this.setState({ a: a, charge: false, occupe: false, err: '', msg: msg || '', avert: r.avertissement || '', declare: declare,
+    this.setState({ a: a, exercices: r.exercices || this.state.exercices || [], charge: false, occupe: false, err: '', msg: msg || '', avert: r.avertissement || '', declare: declare,
       fne: a && a.saisies && a.saisies.fne_ca !== undefined && a.saisies.fne_ca !== null ? brut(a.saisies.fne_ca) : '', modifie: false });
   };
   Analyse.prototype.echec = function (e) { this.setState({ charge: false, occupe: false, err: (e && e.message) || String(e) }); };
 
-  Analyse.prototype.charger = function () {
+  Analyse.prototype.exercice = function () { var a = this.state.a; return a ? (a.exercice && a.exercice.annee ? String(a.exercice.annee) : '') : null; };
+
+  Analyse.prototype.charger = function (exercice) {
     var self = this, id = this.props.client.id;
-    this.setState(Object.assign(this.vide(), { pour: id }));
-    A.analyse(id).then(function (r) { if (self.props.client.id === id) self.recu(r); }).catch(function (e) { self.echec(e); });
+    if (exercice === undefined) this.setState(Object.assign(this.vide(), { pour: id }));
+    else this.setState({ occupe: true, err: '', msg: '' });
+    A.analyse(id, exercice).then(function (r) { if (self.props.client.id === id) self.recu(r); }).catch(function (e) { self.echec(e); });
   };
 
   Analyse.prototype.deposer = function (ev) {
@@ -70,7 +73,7 @@
   Analyse.prototype.enregistrer = function (corps, msg) {
     var self = this;
     this.setState({ occupe: true, err: '', msg: '' });
-    return A.saisiesAnalyse(this.props.client.id, corps).then(function (r) { self.recu(r, msg); }).catch(function (e) { self.echec(e); });
+    return A.saisiesAnalyse(this.props.client.id, corps, this.exercice()).then(function (r) { self.recu(r, msg); }).catch(function (e) { self.echec(e); });
   };
 
   Analyse.prototype.enregistrerDeclare = function () {
@@ -109,7 +112,16 @@
 
   Analyse.prototype.entete = function (a) {
     var ex = a.exercice || {}, per = ex.debut && ex.fin ? 'du ' + dateTxt(ex.debut) + ' au ' + dateTxt(ex.fin) : ex.annee ? 'exercice ' + ex.annee : 'exercice non lu';
+    var self = this, ex_ = this.exercice(), liste = this.state.exercices || [];
     return h('div', { class: 'ap-entete' },
+      h('div', { class: 'ap-actions no-print' },
+        liste.length > 1 ? h('div', { class: 'ap-exercices', role: 'group', 'aria-label': 'Exercice affiché' }, liste.map(function (x) {
+          var e = x.exercice || '';
+          return h('button', { key: e, type: 'button', class: 'btn btn-sm ' + (e === ex_ ? 'btn-p' : 'btn-g'), disabled: self.state.occupe,
+            'aria-pressed': e === ex_ ? 'true' : 'false', onClick: function () { if (e !== ex_) self.charger(e); } }, e || 'Exercice non lu');
+        })) : null,
+        a.enregistre === false ? null : h('a', { class: 'btn btn-a btn-sm', href: 'fiche-description.html?client=' + encodeURIComponent(this.props.client.id),
+          target: '_blank', rel: 'noopener' }, 'Fiche de description à imprimer')),
       h('p', null, h('b', null, NIVEAU_LECTURE[a.niveau] || a.niveau), ' · ', per, ' · ', (a.fichiers || []).map(function (f) { return f.nom; }).join(', '),
         a.cree_le ? ' · analysé le ' + dateTxt(a.cree_le) : '', a.enregistre === false ? ' · non enregistrée' : ''),
       a.equilibre ? h('p', { class: a.equilibre.ok ? 'ap-ok' : 'ap-ko' }, a.equilibre.ok ? 'Balance équilibrée (débits = crédits).'
