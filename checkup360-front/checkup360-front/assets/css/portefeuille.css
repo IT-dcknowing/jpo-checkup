@@ -202,6 +202,7 @@
 .fhw-report b{font:800 13px Sora,sans-serif}
 .fhw-val{text-align:right;font:700 14px "JetBrains Mono",monospace}
 .fhw-desc{font-size:13px;color:#525252;display:flex;gap:8px;align-items:center;flex-wrap:wrap;min-width:0}
+.fhw-note{max-width:210px;font-size:13px;padding:6px 9px}
 .fhw-app .pill{font-size:12px;padding:4px 12px}
 .fhw-autre{min-height:34px!important}
 @media (max-width:900px){
@@ -220,5 +221,3 @@
   .pf-client.imprime-kpi .zone-kpi{border:0;box-shadow:none;padding:0}
   .pf-client.imprime-kpi .zone-kpi .pf-zone-t,.pf-client.imprime-kpi .pf-top{display:none!important}
 }
-.fhw-note{max-width:210px;font-size:13px;padding:6px 9px}
-@media (max-width:760px){.fhw-note{max-width:none}}
