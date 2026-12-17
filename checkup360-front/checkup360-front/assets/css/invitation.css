@@ -60,6 +60,13 @@ input { font: inherit; color: inherit; }
 .inv-emport li { position: relative; padding-left: 5.6mm; margin: 1.4mm 0; font-size: 7.6pt; font-weight: 600; }
 .inv-emport li::before { content: ''; position: absolute; left: .7mm; top: .4mm; width: 2.6mm; height: 2.6mm; border-radius: 50%; background: var(--or); border: .6pt solid #000; }
 
+.inv-emport-zone { display: flex; align-items: flex-start; gap: 6mm; }
+.inv-emport-zone .inv-emport { flex: 1; }
+.inv-qr { display: flex; gap: 5mm; margin-top: 2mm; }
+.inv-qr figure { margin: 0; text-align: center; }
+.inv-qr img { display: block; width: 19mm; height: 19mm; }
+.inv-qr figcaption { margin-top: .8mm; font-size: 5.6pt; font-weight: 700; color: var(--gris); }
+
 .inv-apps { width: 100%; border-collapse: collapse; margin-top: 1.4mm; border-bottom: .8pt solid #000; }
 .inv-apps tr:nth-child(odd) { background: var(--creme2); }
 .inv-apps td { padding: 1mm 1mm; vertical-align: middle; }
