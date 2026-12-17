@@ -113,7 +113,6 @@
 .fh-app .pill{font-size:8pt;padding:.6mm 2.5mm;border-radius:1.6mm;border-width:.8px}
 .fh-pt{width:3mm;height:3mm;border-radius:50%;background:#000;margin:0 .4mm}
 .fh-desc{flex:1;font-size:7pt;font-weight:400;color:#525252;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.fh-ouvert{background:#FFD700;border-radius:1.8mm;padding:.5mm 2.4mm;font-size:5.9pt;font-weight:700;white-space:nowrap}
 .fh-app .fh-mt{flex:0 0 38mm;height:5.2mm}
 .fh-ca{display:flex;align-items:flex-end;gap:2mm;border:.8px solid #000;border-radius:2mm;background:#FEF9E7;padding:1.4mm 2.5mm}
 .fh-ca-c{flex:1;min-width:0}
@@ -221,3 +220,5 @@
   .pf-client.imprime-kpi .zone-kpi{border:0;box-shadow:none;padding:0}
   .pf-client.imprime-kpi .zone-kpi .pf-zone-t,.pf-client.imprime-kpi .pf-top{display:none!important}
 }
+.fhw-note{max-width:210px;font-size:13px;padding:6px 9px}
+@media (max-width:760px){.fhw-note{max-width:none}}

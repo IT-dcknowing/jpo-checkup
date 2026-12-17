@@ -555,7 +555,10 @@
           return h('div', { class: 'fhw-app' + (v.coche ? ' on' : ''), key: code },
             h('input', { type: 'checkbox', checked: v.coche, disabled: ro, 'aria-label': s.apps[code], onChange: function (e) { self.majHon('apps', code, 'coche', e.target.checked); } }),
             h('span', { class: 'pill ' + (PILLS[code] || '') }, s.apps[code]),
-            h('span', { class: 'fhw-desc' }, s.descs[code] || '', comptes[code] ? h('span', { class: 'fh-ouvert' }, 'Compte déjà ouvert') : null),
+            h('span', { class: 'fhw-desc' }, s.descs[code] || '',
+              h('input', { class: 'in fhw-note', value: v.libelle, disabled: ro, maxLength: 80, 'aria-label': 'Remarque ' + s.apps[code],
+                placeholder: comptes[code] ? 'Compte déjà ouvert ? à noter ici' : 'Remarque, ex. déjà ouvert',
+                onInput: function (e) { self.majHon('apps', code, 'libelle', e.target.value); } })),
             montantEntree(v.montant, function (x) { self.majHon('apps', code, 'montant', x); }, ro,
               { 'aria-label': 'Montant mensuel ' + s.apps[code], placeholder: num(s.prix[code]) !== null ? montantTxt(num(s.prix[code])) : '0' }));
         }),
@@ -718,7 +721,7 @@
 
   function ficheHonoraires(c, s, rang, nb) {
     c = c || {};
-    var comptes = c.comptes_apps || {}, hn = honDe(c), missions = s.missions || MISSIONS_DEFAUT;
+    var hn = honDe(c), missions = s.missions || MISSIONS_DEFAUT;
     var calc = calcHon(hn, c.chiffres && c.chiffres.ca, c.honoraires_mensuels);
     var infos = [['Téléphone', c.telephone], ['Collaborateur', c.collaborateur], ['Interlocuteur', hn.interlocuteur], ['NCC', c.ncc], ['Date', fhDate(c.jour_prevu)]];
     var au = hn.autre_app, surDevis = calc.statut_2027 === 'SUR_DEVIS';
@@ -760,7 +763,7 @@
         Object.keys(s.apps).map(function (code) {
           var v = hn.apps[code] || ligneHon(), mt = entier(v.montant);
           return h('div', { class: 'fh-app' }, h('span', { class: 'fh-case' + (v.coche ? ' on' : '') }), h('span', { class: 'pill ' + (PILLS[code] || '') }, s.apps[code]),
-            h('span', { class: 'fh-desc' }, (s.descs || DESC_DEFAUT)[code] || ''), comptes[code] ? h('span', { class: 'fh-ouvert' }, 'Compte déjà ouvert') : null,
+            h('span', { class: 'fh-desc' }, (s.descs || DESC_DEFAUT)[code] || ''),
             fhMontant('F CFA / mois', v.coche && mt !== null ? montantTxt(mt) : ''));
         }),
         h('div', { class: 'fh-app' }, h('span', { class: 'fh-case' + (au.coche ? ' on' : '') }), h('b', null, 'Autre : ' + (au.libelle || '____________________')),
