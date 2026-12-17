@@ -21,7 +21,7 @@ class Component extends DCLogic {
     this.K = window.CheckupFormulaire;
     /* view : 'liste' | 'completer' | 'satisfaction' | 'chartes' ; comp : dossier en cours de complétion ; sat : onglet Satisfaction ;
        ch : onglet « Chartes d'honoraires » (catalogue des courriers, import, brouillons NCC / e-mail) ; chx : action en cours sur le courrier d'un dossier */
-    this.state = { logged: API.admin.isLogged(), lf: { mail: '', pw: '', code: '' }, pwShow: false, loginErr: null, loginBusy: false, day: '16', filter: 'all', q: '', typeF: '', selId: null, jobs: MOCK ? this.seed() : [], loading: false, toasts: [], logoutModal: false, busy: null, newId: null,
+    this.state = { logged: API.admin.isLogged(), lf: { mail: '', pw: '', code: '' }, pwShow: false, loginErr: null, loginBusy: false, filter: 'all', q: '', typeF: '', periode: 'tous', sansTests: true, selId: null, jobs: MOCK ? this.seed() : [], loading: false, toasts: [], logoutModal: false, busy: null, newId: null,
       view: 'liste', comp: null, sat: { loading: false, data: null, jour: '', type: '' },
       ch: { loading: false, list: null, err: null, q: '', files: [], importing: false, lot: '', result: null, draft: {}, saving: null },
       chx: { openId: null, pick: '', busyId: null, act: '', err: null, errId: null, regenId: null } };
@@ -91,9 +91,11 @@ class Component extends DCLogic {
     return {
       id: d.id || d.job_id, ref: d.reference || d.ref || d.job_id || d.id, nom: d.nom_reel || d.entreprise || d.nom || '—',
       type: d.type_client || 'PROSPECT', secteur: d.secteur || '—', eff: d.effectif || '—',
-      heure: d.heure || (t ? String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0') : '--:--'),
+      heure: d.heure || (t && !isNaN(t) ? String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0') : '--:--'),
+      cree: t && !isNaN(t) ? t.toISOString() : null, contact: (d.contact && d.contact.nom) || '',
       statut: d.statut || 'EN_ATTENTE', perf: d.score_performance ?? null, conf: d.score_conformite ?? null, couv: d.couverture_pct ?? null,
-      ent: d.entretien_realise ? 'Fait' : d.rappel_effectue ? 'Rappelé' : (d.entretien ? (d.entretien_jour && !(d.jours_visite || []).every((j) => j === d.entretien_jour) ? d.entretien_jour.slice(8) + '/12 ' : '') + d.entretien : null), indicatif: !!d.indicatif,
+      /* entretien : toujours avec son jour (les jours de passage ne sont plus demandés) */
+      ent: d.entretien_realise ? 'Fait' : d.rappel_effectue ? 'Rappelé' : (d.entretien ? (d.entretien_jour ? d.entretien_jour.slice(8) + '/12 ' : '') + d.entretien : null), indicatif: !!d.indicatif,
       alertes: (d.alertes || []).map((a) => Array.isArray(a) ? a : [niv[(a.niveau || '').toLowerCase()] || a.niveau || 'Info', a.texte || a.message || '']),
       plan: (d.plan_action || []).map((p) => Array.isArray(p) ? p : [p.priorite || p.prio, p.action, mod(p.module || p.outil)]),
       errMsg: d.erreur || null, journal: d.journal || null, auditApi: d.audit || null, manquants: d.elements_manquants || [], mode: d.mode_donnees || 'fichiers', planning: !!d.planning_disponible,
@@ -356,6 +358,16 @@ class Component extends DCLogic {
     const mois = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
     return (Number(m[3]) === 1 ? '1er' : Number(m[3])) + ' ' + mois[Number(m[2]) - 1] + ' ' + m[1];
   }
+  /* « 17/12 14:32 » : date et heure d'un horodatage du serveur ; '--' s'il manque */
+  dateHeure(iso) { if (!iso) return '--'; const t = new Date(iso); return isNaN(t) ? '--' : String(t.getDate()).padStart(2, '0') + '/' + String(t.getMonth() + 1).padStart(2, '0') + ' ' + String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0'); }
+  /* Jour de dépôt « AAAA-MM-JJ » (heure locale du navigateur, celle d'Abidjan au stand) */
+  jourDepot(j) { if (!j.cree) return ''; const t = new Date(j.cree); return t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0'); }
+  /* Dossier de test : le nom de l'entreprise ou du contact contient « test » ou « e2e », ou l'entreprise est le cabinet lui-même */
+  estTest(j) {
+    const n = (s) => (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const nom = n(j.nom), contact = n(j.contact);
+    return /\btests?\b|e2e/.test(nom) || /\btests?\b|testeur|e2e/.test(contact) || /^\s*dc[\s-]*knowing\b/.test(nom);
+  }
   leFr(iso) { const t = new Date(iso); return isNaN(t) ? '' : 'le ' + String(t.getDate()).padStart(2, '0') + '/' + String(t.getMonth() + 1).padStart(2, '0') + ' à ' + String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0'); }
   refFichier(ref) { return String(ref || 'courrier').replace(/n°/gi, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'courrier'; }
   catById(id) { return id ? (this.state.ch.list || []).find((c) => c.id === id) || null : null; }
@@ -608,15 +620,13 @@ class Component extends DCLogic {
   }
   load() {
     if (MOCK) return;
-    const day = { '16': '2026-12-16', '17': '2026-12-17', '18': '2026-12-18' }[this.state.day];
     this.setState({ loading: true });
-    API.admin.list(day).then((r) => this.setState((st) => ({ jobs: (r.items || r || []).map((d) => { const n = this.fromApi(d); const old = st.jobs.find((x) => x.id === n.id); return old && old.journal ? { ...n, journal: old.journal, auditApi: old.auditApi, caExact: n.caExact != null ? n.caExact : old.caExact, honoraire: n.honoraire && n.honoraire.ca_saisi == null ? { ...n.honoraire, ca_saisi: old.caExact } : n.honoraire } : n; }), loading: false }), () => { if (this.state.selId) this.openJob(this.state.selId); })).catch((e) => {
+    API.admin.list().then((r) => this.setState((st) => ({ jobs: (r.items || r || []).map((d) => { const n = this.fromApi(d); const old = st.jobs.find((x) => x.id === n.id); return old && old.journal ? { ...n, journal: old.journal, auditApi: old.auditApi, caExact: n.caExact != null ? n.caExact : old.caExact, honoraire: n.honoraire && n.honoraire.ca_saisi == null ? { ...n.honoraire, ca_saisi: old.caExact } : n.honoraire } : n; }), loading: false }), () => { if (this.state.selId) this.openJob(this.state.selId); })).catch((e) => {
       this.setState({ loading: false });
       if (e.status === 401) { API.admin.logout(); this.setState({ logged: false, loginErr: 'Session expirée : reconnectez-vous.' }); }
       else this.toast('bad', 'Chargement impossible', e.message);
     });
   }
-  componentDidUpdate(pp, ps) { if (ps.day !== this.state.day && this.state.logged) this.load(); }
   componentWillUnmount() { this.clearT(); }
   clearT() { this.timers.forEach((t) => { clearTimeout(t); clearInterval(t); }); this.timers = []; }
   later(fn, ms) { const t = setTimeout(fn, ms); this.timers.push(t); }
@@ -665,14 +675,15 @@ class Component extends DCLogic {
     const modL = { sell: 'Flow Sell', rh: 'Flow RH', compta: 'Flow Compta', legal: 'Flow Legal', task: 'Flow Task' };
     const idx = j.statut === 'ERREUR' ? 1 : this.FLOW.indexOf(j.statut);
     const [hh, mm] = j.heure.split(':').map(Number);
-    const tAt = (k) => { const t = hh * 60 + mm + k; return String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0'); };
-    const hm = (iso) => { if (!iso) return '--:--'; const d = new Date(iso); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
+    const tAt = (k) => { const t = hh * 60 + mm + k; return '16/12 ' + String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0'); };  /* mode démo */
+    const hm = (iso) => this.dateHeure(iso);  /* date et heure : « 17/12 14:32 » */
     const real = !MOCK;
     const hist = real ? (j.journal || []).map((ev) => ({ t: hm(ev.t), l: ev.message, c: ev.niveau === 'erreur' ? '#DC2626' : ev.niveau === 'ok' ? '#15803D' : '#000000' })) : this.FLOW.slice(0, Math.max(1, idx + 1)).map((st, k) => ({ t: tAt(k), l: this.STL[st], c: k === idx && run ? '#FFD700' : '#000000' }));
     if (!real && j.statut === 'ERREUR') hist.push({ t: tAt(2), l: 'Erreur : ' + (j.errMsg || 'lecture impossible'), c: '#DC2626' });
-    if (j.ent === 'Fait') hist.push({ t: tAt(40), l: 'Entretien réalisé', c: '#15803D' });
+    if (j.ent === 'Fait') hist.push({ t: real ? '—' : tAt(40), l: 'Entretien réalisé', c: '#15803D' });
     return {
       ...j, typeL, typeCls, stCls, stL: this.STL[j.statut], running: run, prog,
+      quand: j.cree ? this.dateHeure(j.cree) : '16/12 ' + j.heure, quandL: j.cree ? this.leFr(j.cree) : 'le 16/12 à ' + j.heure, estTest: this.estTest(j),
       hasScore: has, noScore: !has, gp: has ? this.grade(j.perf) : '', gc: has ? this.grade(j.conf) : '',
       gpCls: has ? this.gradeCls(j.perf) : '', gcCls: has ? this.gradeCls(j.conf) : '',
       couvL: j.couv != null ? j.couv + ' %' : '—',
@@ -772,11 +783,16 @@ class Component extends DCLogic {
   }
   renderVals() {
     const s = this.state;
-    const dayJobs = MOCK ? (s.day === '16' ? s.jobs : []) : s.jobs;
+    /* Plus d'onglets par jour de passage : tous les dépôts, du plus récent au plus ancien, filtrés par période de dépôt et sans les tests */
+    const now = new Date(), auj = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0');
+    const dansPeriode = (j) => { if (s.periode === 'tous' || MOCK) return true; const d = this.jourDepot(j); return s.periode === 'jour' ? d === auj : d >= '2026-12-16'; };
+    const enPeriode = s.jobs.filter(dansPeriode);
+    const nbTests = enPeriode.filter((j) => this.estTest(j)).length;
+    const dayJobs = s.sansTests ? enPeriode.filter((j) => !this.estTest(j)) : enPeriode;
     const q = s.q.trim().toLowerCase();
     const match = (j) => {
       if (s.typeF && j.type !== s.typeF) return false;
-      if (q && !(j.nom.toLowerCase().includes(q) || j.ref.toLowerCase().includes(q))) return false;
+      if (q && !(j.nom.toLowerCase().includes(q) || j.ref.toLowerCase().includes(q) || (j.contact || '').toLowerCase().includes(q))) return false;
       if (s.filter === 'comp') return j.statut === 'A_COMPLETER';
       if (s.filter === 'val') return j.statut === 'A_VALIDER';
       if (s.filter === 'charte') return this.aTraiter(j);
@@ -785,7 +801,7 @@ class Component extends DCLogic {
       if (s.filter === 'err') return j.statut === 'ERREUR';
       return true;
     };
-    const rows = dayJobs.filter(match).sort((a, b) => b.heure.localeCompare(a.heure)).map((j) => ({ ...this.decorate(j), trCls: (s.selId === j.id ? 'sel ' : '') + (s.newId === j.id ? 'new' : ''), open: () => this.openJob(j.id) }));
+    const rows = dayJobs.filter(match).sort((a, b) => (b.cree || b.heure).localeCompare(a.cree || a.heure)).map((j) => ({ ...this.decorate(j), trCls: (s.selId === j.id ? 'sel ' : '') + (s.newId === j.id ? 'new' : ''), open: () => this.openJob(j.id) }));
     const run = dayJobs.filter((j) => this.FLOW.indexOf(j.statut) >= 0 && j.statut !== 'ENVOYE').length;
     const sentJ = dayJobs.filter((j) => j.statut === 'ENVOYE' && j.perf != null);
     const err = dayJobs.filter((j) => j.statut === 'ERREUR').length;
@@ -795,8 +811,9 @@ class Component extends DCLogic {
     const selJob = s.jobs.find((j) => j.id === s.selId);
     const blocSel = selJob ? this.chBlocage(selJob.charte) : '';
     const sel = selJob ? { ...this.decorate(selJob), chb: this.chBlock(selJob.id, selJob.statut, selJob.charte, 'd'), hon: this.honBlock(selJob.honoraire, 'd', selJob.statut), valDis: !!blocSel || API.admin.role() === 'lecture', valWhy: blocSel, hasValWhy: !!blocSel, valDesc: blocSel ? 'drawer-val-why' : '' } : { hist: [], audit: [], alertes: [], plan: [], chb: { show: false }, hon: { show: false } };
-    const filtersOn = s.filter !== 'all' || q || s.typeF;
-    const dayL = { '16': 'Mercredi 16 décembre 2026 · jour 1', '17': 'Jeudi 17 décembre 2026 · jour 2', '18': 'Vendredi 18 décembre 2026 · jour 3' };
+    const filtersOn = s.filter !== 'all' || q || s.typeF || s.periode !== 'tous' || !s.sansTests;
+    const periodeL = { tous: 'Tous les dépôts', jpo: 'Dépôts depuis le 16 décembre', jour: 'Dépôts d’aujourd’hui' }[s.periode];
+    const deposAuj = s.jobs.filter((j) => this.jourDepot(j) === auj && !(s.sansTests && this.estTest(j))).length;
     const name = s.lf.mail ? s.lf.mail.split('@')[0].replace(/[._-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()) : 'Conseiller du jour';
     const initials = name.split(' ').map((w) => w[0]).join('').slice(0, 2).toUpperCase();
     const toasts = s.toasts.map((t) => ({ ...t, cls: 't-' + t.kind, ok: t.kind === 'ok', bad: t.kind === 'bad', info: t.kind === 'info' }));
@@ -817,9 +834,11 @@ class Component extends DCLogic {
         API.admin.login(s.lf.mail.trim(), s.lf.pw, s.lf.code).then(() => { this.setState({ loginBusy: false, logged: true, lf: { ...s.lf, pw: '', code: '' } }); this.startLive(); this.toast('ok', 'Connecté', API.admin.role() === 'lecture' ? 'Compte en lecture seule.' : 'Bonne journée de salon !'); })
           .catch((err) => this.setState({ loginBusy: false, loginErr: err.status === 401 && /code/i.test(err.message) ? 'Saisissez le code à 6 chiffres de votre application d’authentification.' : err.status === 401 ? 'E-mail, mot de passe ou code incorrect.' : err.message }));
       },
-      days: [['16', 'Mer. 16'], ['17', 'Jeu. 17'], ['18', 'Ven. 18']].map(([v, l]) => ({ l, cls: s.day === v ? 'tab on' : 'tab', pressed: s.day === v ? 'true' : 'false', pick: () => this.setState({ day: v, selId: null }) })),
-      dayLong: dayL[s.day], userName: name, initials,
-      stats: { total: dayJobs.length, capPct: Math.min(100, Math.round(dayJobs.length / 15 * 100)), sent: sentJ.length, run, err, p: avg('perf'), c: avg('conf'), avg: sentJ.length ? '5 min 31' : '—' },
+      dayLong: 'Journées portes ouvertes · ' + periodeL.toLowerCase() + (s.sansTests ? ', sans les tests' : ', tests compris'), userName: name, initials,
+      periode: s.periode, onPeriode: (e) => this.setState({ periode: e.target.value }),
+      testsChip: { l: s.sansTests ? 'Tests masqués' : 'Tests affichés', n: nbTests, cls: s.sansTests ? 'chip on' : 'chip', pressed: s.sansTests ? 'true' : 'false', pick: () => this.setState({ sansTests: !s.sansTests }),
+        title: 'Dossier de test : le nom de l’entreprise ou du contact contient « test » ou « E2E », ou l’entreprise est DC-KNOWING' },
+      stats: { total: dayJobs.length, auj: deposAuj, sent: sentJ.length, run, err, p: avg('perf'), c: avg('conf'), avg: sentJ.length ? '5 min 31' : '—' },
       chips: [chip('all', 'Tous', dayJobs.length), chip('comp', 'À compléter', aCompleter), chip('val', 'À valider', aValider), chip('charte', 'Courrier à traiter', aTraiterN), chip('run', 'En cours', run), chip('sent', 'Envoyés', sentJ.length), chip('err', 'Erreurs', err)],
       aCompleter, aValiderN: aValider, aTraiterN, todoCharteL: aTraiterN + (aTraiterN > 1 ? ' courriers à traiter' : ' courrier à traiter'), hasTodo: aCompleter + aValider + aTraiterN > 0, showTodoComp: aCompleter > 0, showTodoVal: aValider > 0, showTodoCharte: aTraiterN > 0,
       todoComp: () => this.setState({ filter: 'comp' }), todoVal: () => this.setState({ filter: 'val' }), todoCharte: () => this.setState({ filter: 'charte' }),
@@ -831,11 +850,11 @@ class Component extends DCLogic {
       onQ: (e) => this.setState({ q: e.target.value }),
       onType: (e) => this.setState({ typeF: e.target.value }),
       rows, hasRows: rows.length > 0, noRows: rows.length === 0,
-      emptyTitle: dayJobs.length ? 'Aucun dépôt ne correspond' : 'Journée à venir',
-      emptyText: dayJobs.length ? 'Modifiez la recherche ou les filtres pour retrouver un diagnostic.' : 'Les dépôts de ce jour apparaîtront ici en temps réel dès l’ouverture du stand à 9 h.',
-      canReset: !!filtersOn && dayJobs.length > 0,
-      resetFilters: () => this.setState({ filter: 'all', q: '', typeF: '' }),
-      exportCsv: () => MOCK ? this.toast('info', 'Export prêt', 'diagnostics_' + s.day + '-12-2026.csv · ' + dayJobs.length + ' lignes (mode démo)') : API.admin.exportCsv({ '16': '2026-12-16', '17': '2026-12-17', '18': '2026-12-18' }[s.day]).catch((err) => this.toast('bad', 'Export impossible', err.message)),
+      emptyTitle: dayJobs.length ? 'Aucun dépôt ne correspond' : 'Aucun dépôt pour l’instant',
+      emptyText: dayJobs.length ? 'Modifiez la recherche ou les filtres pour retrouver un diagnostic.' : 'Les dépôts apparaîtront ici en temps réel. Changez la période ou affichez les tests pour voir les autres dossiers.',
+      canReset: !!filtersOn,
+      resetFilters: () => this.setState({ filter: 'all', q: '', typeF: '', periode: 'tous', sansTests: true }),
+      exportCsv: () => MOCK ? this.toast('info', 'Export prêt', 'diagnostics_tous.csv · ' + s.jobs.length + ' lignes (mode démo)') : API.admin.exportCsv().catch((err) => this.toast('bad', 'Export impossible', err.message)),
       hasSel: !!selJob, sel,
       closeSel: () => this.setState({ selId: null }),
       openReport: () => { if (MOCK) { window.open('rapport.html', '_blank', 'noopener'); return; } API.admin.pdf(s.selId).then((r) => window.open(r.url, '_blank', 'noopener')).catch((err) => this.toast('bad', 'Rapport indisponible', err.message)); },

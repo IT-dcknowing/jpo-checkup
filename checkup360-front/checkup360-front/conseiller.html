@@ -21,7 +21,7 @@
 <div>
 <div style="display: flex; align-items: center; gap: 14px"><img src="assets/img/logo-dc-knowing.png" alt="DC-KNOWING — The bespoke partner" style="height: 36px; width: auto; display: block"><span aria-hidden="true" style="width: 1px; height: 40px; background: #E0E0E0"></span><span class="lockup"><span class="script" style="font-size: 28px; margin-bottom: -10px; position: relative; z-index: 1">Journées</span><span class="wm" style="font-size: 15px">PORTES OUVERTES</span><svg viewBox="0 0 300 44" aria-hidden="true" style="width: 92px; height: auto; display: block; margin-top: 2px"><path d="M8 13 C 90 4, 210 2, 294 6 C 297 8, 293 10, 288 10 C 200 11, 100 16, 10 20 C 4 20, 2 15, 8 13 Z" fill="#000000"></path><path d="M64 38 C 120 27, 190 21, 252 18 C 257 18, 257 21, 252 22 C 190 27, 128 34, 68 42 C 60 43, 58 40, 64 38 Z" fill="#000000"></path></svg></span></div>
 <h1 id="t-login" style="font-size: 26px; margin-top: 22px">Espace conseiller</h1>
-<p class="muted" style="font-size: 14px; margin-top: 6px">Suivi des diagnostics Check-up 360 du jour et préparation des entretiens.</p>
+<p class="muted" style="font-size: 14px; margin-top: 6px">Suivi des diagnostics Check-up 360 et préparation des entretiens.</p>
 </div>
 <div class="fld"><label class="lbl" for="l-mail">E-mail professionnel</label><input id="l-mail" type="email" class="{{mailCls}}" value="{{lf.mail}}" onChange="{{onMail}}" placeholder="prenom.nom@dc-knowing.com" autoComplete="username"></div>
 <div class="fld"><label class="lbl" for="l-pw">Mot de passe</label>
@@ -43,11 +43,6 @@
 <nav aria-label="Espace conseiller" style="display: flex; flex-wrap: wrap; max-width: 100%; gap: 4px; padding: 4px; border: 1px solid #E0E0E0; border-radius: 14px; background: #FFFFFF">
 <sc-for list="{{views}}" as="v" hint-placeholder-count="2"><button type="button" class="{{v.cls}}" aria-pressed="{{v.pressed}}" onClick="{{v.pick}}">{{v.l}}</button></sc-for>
 </nav>
-<sc-if value="{{showListe}}" hint-placeholder-val="{{true}}">
-<nav aria-label="Jour de l’événement" style="display: flex; gap: 4px; padding: 4px; border: 1px solid #E0E0E0; border-radius: 14px; background: #FFFFFF">
-<sc-for list="{{days}}" as="d" hint-placeholder-count="3"><button type="button" class="{{d.cls}}" aria-pressed="{{d.pressed}}" onClick="{{d.pick}}">{{d.l}}</button></sc-for>
-</nav>
-</sc-if>
 <div style="margin-left: auto; display: flex; align-items: center; gap: 10px; flex-wrap: wrap">
 <span class="bdg b-run"><span class="dot y"></span>Flux en direct</span>
 <span style="display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600"><span class="m" style="width: 32px; height: 32px; border-radius: 50%; background: #000000; color: #FFD700; display: grid; place-items: center; font-size: 12px">{{initials}}</span>{{userName}}</span>
@@ -59,7 +54,7 @@
 <sc-if value="{{showListe}}" hint-placeholder-val="{{true}}">
 <main style="flex: 1; max-width: 1320px; width: 100%; margin: 0 auto; padding: 28px 24px 48px; display: flex; flex-direction: column; gap: 22px">
 <div style="display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap">
-<div><p class="micro">{{dayLong}}</p><h1 style="font-size: clamp(1.6rem, 3vw, 2.25rem); margin-top: 6px">Diagnostics du jour</h1></div>
+<div><p class="micro">{{dayLong}}</p><h1 style="font-size: clamp(1.6rem, 3vw, 2.25rem); margin-top: 6px">Diagnostics</h1></div>
 <div style="display: flex; gap: 10px; flex-wrap: wrap">
 <button type="button" class="btn btn-g btn-sm" onClick="{{exportCsv}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v12M6 10l6 6 6-6M4 20h16"></path></svg>Exporter la liste</button>
 <a class="btn btn-a btn-sm" href="index.html"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Nouveau dépôt au stand</a>
@@ -77,8 +72,8 @@
 </section>
 </sc-if>
 
-<section style="display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px" aria-label="Indicateurs du jour">
-<div class="card up" style="padding: 18px; display: flex; flex-direction: column; gap: 8px"><span class="micro muted">Dépôts</span><span class="m" style="font-size: 30px; font-weight: 700; line-height: 1">{{stats.total}}<span style="font-size: 15px; color: #525252"> / 15</span></span><div class="bar"><i style="width: {{stats.capPct}}%"></i></div><span class="hint">Capacité prévue par jour</span></div>
+<section style="display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px" aria-label="Indicateurs">
+<div class="card up" style="padding: 18px; display: flex; flex-direction: column; gap: 8px"><span class="micro muted">Dépôts</span><span class="m" style="font-size: 30px; font-weight: 700; line-height: 1">{{stats.total}}</span><span class="hint">Dont {{stats.auj}} aujourd’hui</span></div>
 <div class="card up d1" style="padding: 18px; display: flex; flex-direction: column; gap: 8px"><span class="micro muted">Rapports envoyés</span><span class="m" style="font-size: 30px; font-weight: 700; line-height: 1; color: #15803D">{{stats.sent}}</span><span class="hint">Délai moyen {{stats.avg}}</span></div>
 <div class="card up d2" style="padding: 18px; display: flex; flex-direction: column; gap: 8px; background: #FEF9E7; border-color: #FFD700"><span class="micro" style="color: #785C03; display: flex; align-items: center; gap: 8px"><span class="dot y"></span>En cours</span><span class="m" style="font-size: 30px; font-weight: 700; line-height: 1">{{stats.run}}</span><span class="hint">Mis à jour en temps réel</span></div>
 <div class="card up d3" style="padding: 18px; display: flex; flex-direction: column; gap: 8px"><span class="micro muted">Erreurs à rappeler</span><span class="m" style="font-size: 30px; font-weight: 700; line-height: 1; color: #DC2626">{{stats.err}}</span><span class="hint">Lecture impossible · rappel conseiller</span></div>
@@ -92,7 +87,9 @@
 <sc-for list="{{chips}}" as="c" hint-placeholder-count="4"><button type="button" class="{{c.cls}}" aria-pressed="{{c.pressed}}" onClick="{{c.pick}}">{{c.l}}<span class="n">{{c.n}}</span></button></sc-for>
 </div>
 <div style="margin-left: auto; display: flex; gap: 10px; flex-wrap: wrap; flex: 1 1 380px; justify-content: flex-end">
-<label style="position: relative; flex: 1 1 220px; max-width: 320px"><span style="position: absolute; left: 14px; top: 13px; color: #525252"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg></span><span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0)">Rechercher</span><input class="in" value="{{q}}" onChange="{{onQ}}" placeholder="Entreprise ou référence" style="padding-left: 42px"></label>
+<label style="position: relative; flex: 1 1 220px; max-width: 320px"><span style="position: absolute; left: 14px; top: 13px; color: #525252"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg></span><span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0)">Rechercher</span><input class="in" value="{{q}}" onChange="{{onQ}}" placeholder="Entreprise, contact ou référence" style="padding-left: 42px"></label>
+<label style="flex: 0 1 230px"><span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0)">Période de dépôt</span><select class="in" value="{{periode}}" onChange="{{onPeriode}}"><option value="tous">Tous les dépôts</option><option value="jpo">Depuis le 16 décembre</option><option value="jour">Aujourd’hui</option></select></label>
+<button type="button" class="{{testsChip.cls}}" aria-pressed="{{testsChip.pressed}}" onClick="{{testsChip.pick}}" title="{{testsChip.title}}">{{testsChip.l}}<span class="n">{{testsChip.n}}</span></button>
 <label style="flex: 0 1 200px"><span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0)">Type de client</span><select class="in" value="{{typeF}}" onChange="{{onType}}"><option value="">Tous les clients</option><option value="ACTUEL">Clients actuels</option><option value="REACTIVER">À réactiver</option><option value="PROSPECT">Prospects</option></select></label>
 </div>
 </div>
@@ -100,11 +97,11 @@
 <sc-if value="{{hasRows}}" hint-placeholder-val="{{true}}">
 <div style="overflow-x: auto; border-radius: 16px; border: 1px solid #E0E0E0">
 <table class="t" style="min-width: 1120px">
-<thead><tr><th scope="col">Heure</th><th scope="col">Entreprise</th><th scope="col">Type</th><th scope="col">Statut</th><th scope="col">Performance</th><th scope="col">Conformité</th><th scope="col">Données</th><th scope="col">Charte</th><th scope="col">Réponse</th><th scope="col">Entretien</th><th scope="col" style="position: relative"><span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0)">Actions</span></th></tr></thead>
+<thead><tr><th scope="col">Déposé le</th><th scope="col">Entreprise</th><th scope="col">Type</th><th scope="col">Statut</th><th scope="col">Performance</th><th scope="col">Conformité</th><th scope="col">Données</th><th scope="col">Charte</th><th scope="col">Réponse</th><th scope="col">Entretien</th><th scope="col" style="position: relative"><span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0)">Actions</span></th></tr></thead>
 <tbody>
 <sc-for list="{{rows}}" as="r" hint-placeholder-count="6">
 <tr class="{{r.trCls}}">
-<td class="m" style="font-size: 13px; color: #525252">{{r.heure}}</td>
+<td class="m" style="font-size: 13px; color: #525252; white-space: nowrap">{{r.quand}}</td>
 <td><button type="button" class="rowbtn" onClick="{{r.open}}">{{r.nom}}</button><span class="m" style="display: block; font-size: 11px; color: #525252">{{r.ref}} · {{r.secteur}}</span></td>
 <td><span class="bdg {{r.typeCls}}">{{r.typeL}}</span></td>
 <td style="min-width: 160px">
@@ -412,7 +409,7 @@
 <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="t-drawer">
 <div style="padding: 20px 24px; border-bottom: 1px solid #E0E0E0; display: flex; gap: 12px; align-items: flex-start">
 <div style="flex: 1; min-width: 0">
-<p class="m" style="font-size: 12px; color: #525252">{{sel.ref}} · déposé à {{sel.heure}}</p>
+<p class="m" style="font-size: 12px; color: #525252">{{sel.ref}} · déposé {{sel.quandL}}</p>
 <h2 id="t-drawer" style="font-size: 22px; margin-top: 4px">{{sel.nom}}</h2>
 <div style="display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px"><span class="bdg {{sel.stCls}}">{{sel.stL}}</span><span class="bdg {{sel.typeCls}}">{{sel.typeL}}</span><span class="bdg">{{sel.secteur}} · {{sel.effectif}} sal.</span></div>
 </div>
@@ -503,7 +500,7 @@
 
 <div><h3 class="micro" style="font-family: 'Plus Jakarta Sans', sans-serif">Historique</h3>
 <ol style="list-style: none; margin: 10px 0 0; padding: 0 0 0 4px; display: grid; gap: 0">
-<sc-for list="{{sel.hist}}" as="h" hint-placeholder-count="4"><li style="display: flex; gap: 12px; align-items: flex-start; padding-bottom: 10px; position: relative"><span style="width: 12px; height: 12px; border-radius: 50%; margin-top: 4px; flex: none; background: {{h.c}}; border: 2px solid #000000"></span><span class="m" style="font-size: 12px; color: #525252; width: 44px; flex: none">{{h.t}}</span><span style="font-size: 13px">{{h.l}}</span></li></sc-for>
+<sc-for list="{{sel.hist}}" as="h" hint-placeholder-count="4"><li style="display: flex; gap: 12px; align-items: flex-start; padding-bottom: 10px; position: relative"><span style="width: 12px; height: 12px; border-radius: 50%; margin-top: 4px; flex: none; background: {{h.c}}; border: 2px solid #000000"></span><span class="m" style="font-size: 12px; color: #525252; width: 84px; flex: none; white-space: nowrap">{{h.t}}</span><span style="font-size: 13px">{{h.l}}</span></li></sc-for>
 </ol></div>
 
 <div><h3 class="micro" style="font-family: 'Plus Jakarta Sans', sans-serif">Journal d’audit</h3>

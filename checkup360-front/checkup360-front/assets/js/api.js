@@ -524,7 +524,7 @@
       },
       role: function () { return adminStore.get('ck_admin_role') || 'conseiller'; },
       isLogged: function () { return cfg.mock ? !!adminToken() : !!adminStore.get('ck_admin_logged'); },
-      list: function (jour) { return req('GET', '/admin/diagnostics?jour=' + encodeURIComponent(jour), null, { admin: true }); },
+      list: function (jour) { return req('GET', '/admin/diagnostics' + (jour ? '?jour=' + encodeURIComponent(jour) : ''), null, { admin: true }); },  /* sans jour : tous les dossiers */
       resend: function (id) { return req('POST', '/admin/diagnostics/' + encodeURIComponent(id) + '/renvoyer', null, { admin: true }); },
       retry: function (id) { return req('POST', '/admin/diagnostics/' + encodeURIComponent(id) + '/relancer', null, { admin: true }); },
       markInterview: function (id) { return req('POST', '/admin/diagnostics/' + encodeURIComponent(id) + '/entretien-realise', null, { admin: true }); },
@@ -540,7 +540,7 @@
       satisfaction: function (p) { return req('GET', '/admin/satisfaction' + qs(p), null, { admin: true }); },
       exportSatisfaction: function (p) { return downloadBlob('/admin/satisfaction.csv' + qs(p), 'satisfaction.csv', true); },
       exportUrl: function (jour) { return cfg.apiBase + '/admin/diagnostics.csv?jour=' + encodeURIComponent(jour); },
-      exportCsv: function (jour) { return downloadBlob('/admin/diagnostics.csv?jour=' + encodeURIComponent(jour), 'diagnostics_' + jour + '.csv', true); },
+      exportCsv: function (jour) { return downloadBlob('/admin/diagnostics.csv' + (jour ? '?jour=' + encodeURIComponent(jour) : ''), 'diagnostics_' + (jour || 'tous') + '.csv', true); },
 
       /* Courriers d'honoraires 2027 : catalogue (import Word, NCC et e-mail de rattachement) et courrier de chaque dossier ancien client */
       chartes: function () {

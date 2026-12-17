@@ -304,16 +304,10 @@
 <div class="fld"><label class="lbl" for="f-tel">Téléphone mobile</label><input id="f-tel" type="tel" class="{{cls.tel}} m" value="{{f.tel}}" onChange="{{on.tel}}" placeholder="07 00 00 00 00" autoComplete="tel" aria-invalid="{{inv.tel}}"><sc-if value="{{err.tel}}" hint-placeholder-val="{{false}}"><span class="hint e">{{err.tel}}</span></sc-if><sc-if value="{{noErr.tel}}" hint-placeholder-val="{{true}}"><span class="hint">Seulement pour le rappel d’un conseiller.</span></sc-if></div>
 <div class="fld" style="grid-column: 1 / -1"><span class="lbl">E-mail du rapport</span><div style="display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 16px; border-radius: 14px; background: #FAFAF7; border: 1.5px solid #E0E0E0; font-size: 14px"><b style="flex: 1; overflow: hidden; text-overflow: ellipsis">{{userEmail}}</b><span class="bdg b-ok"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="width: 14px; height: 14px"><path d="M4 12l5 5L20 6"></path></svg>Vérifié</span></div></div>
 </div>
-<div class="fld"><span class="lbl" id="l-jour">Quels jours viendrez-vous ?</span>
-<div role="group" aria-labelledby="l-jour" style="display: grid; gap: 8px"><sc-for list="{{jourOpts}}" as="o" hint-placeholder-count="3"><label class="{{o.cls}}"><input type="checkbox" checked="{{o.checked}}" onChange="{{o.toggle}}"><span><b>{{o.l}}</b><span class="hint">{{o.d}}</span></span></label></sc-for></div>
-<button type="button" class="btn btn-g btn-sm" data-son="clic" onClick="{{allDays}}" style="align-self: flex-start">Je viens les 3 jours</button>
-<sc-if value="{{err.jours}}" hint-placeholder-val="{{false}}"><span class="hint e">{{err.jours}}</span></sc-if>
-<span class="hint">Siège DC-KNOWING, Cocody Riviera 2 · cocher vos jours ne vaut pas inscription à l’événement.</span></div>
 <div class="fld"><span class="lbl">Votre entretien individuel</span>
 <span class="hint">45 minutes avec un expert, accueil compris. Facultatif : vous pourrez aussi réserver depuis votre résultat. Touchez de nouveau un créneau pour l’annuler.</span>
-<sc-if value="{{noDays}}" hint-placeholder-val="{{false}}"><span class="hint">Cochez d’abord vos jours de visite.</span></sc-if>
-<sc-for list="{{formSlots}}" as="g" hint-placeholder-count="1"><div style="display: grid; gap: 8px; margin-top: 6px"><b style="font-size: 13px">{{g.l}}</b><div role="group" aria-label="{{g.l}}" class="creneaux"><sc-for list="{{g.slots}}" as="s" hint-placeholder-count="6"><button type="button" class="{{s.cls}} m" aria-pressed="{{s.pressed}}" onClick="{{s.pick}}" disabled="{{s.dis}}" aria-label="{{s.aria}}">{{s.t}}</button></sc-for></div></div></sc-for>
-<sc-if value="{{daysFull}}" hint-placeholder-val="{{false}}"><span class="hint e">Plus de place sur vos jours : cochez un autre jour.</span></sc-if></div>
+<sc-if value="{{noSlotDays}}" hint-placeholder-val="{{false}}"><span class="hint">Les Journées portes ouvertes sont terminées : un conseiller vous recontacte pour fixer un rendez-vous.</span></sc-if>
+<sc-for list="{{formSlots}}" as="g" hint-placeholder-count="1"><div style="display: grid; gap: 8px; margin-top: 6px"><b style="font-size: 13px">{{g.l}}</b><div role="group" aria-label="{{g.l}}" class="creneaux"><sc-for list="{{g.slots}}" as="s" hint-placeholder-count="6"><button type="button" class="{{s.cls}} m" aria-pressed="{{s.pressed}}" onClick="{{s.pick}}" disabled="{{s.dis}}" aria-label="{{s.aria}}">{{s.t}}</button></sc-for></div></div></sc-for></div>
 </div>
 </sc-if>
 
@@ -471,7 +465,7 @@
 
 <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding-top: 20px; border-top: 1px solid #E0E0E0">
 <sc-if value="{{canBack}}" hint-placeholder-val="{{false}}"><button type="button" class="btn btn-g" data-son="clic" onClick="{{back}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"></path></svg>Précédent</button></sc-if>
-<sc-if value="{{noBack}}" hint-placeholder-val="{{true}}"><span class="hint">Seuls l’identité du dossier, le téléphone et vos jours de visite sont obligatoires.</span></sc-if>
+<sc-if value="{{noBack}}" hint-placeholder-val="{{true}}"><span class="hint">Seuls l’identité du dossier et le téléphone sont obligatoires.</span></sc-if>
 <sc-if value="{{notLast}}" hint-placeholder-val="{{true}}"><button type="submit" class="btn btn-p btn-lg">Continuer<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"></path></svg></button></sc-if>
 <sc-if value="{{isLast}}" hint-placeholder-val="{{false}}"><button type="submit" class="btn btn-a btn-lg {{launchCls}}">Allumer mon diagnostic<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"></path></svg></button></sc-if>
 </div>
@@ -776,7 +770,7 @@
 <div><h2 style="font-size: 20px">Programme de l’événement</h2><p class="hint">Siège DC-KNOWING, Cocody Riviera 2 · programme indicatif</p><p style="margin-top: 8px"><a class="lien-inscr" href="{{luma}}" target="_blank" rel="noopener noreferrer">S’inscrire à l’événement</a></p></div>
 <div role="group" aria-label="Choisir le jour" style="display: flex; gap: 6px; flex-wrap: wrap"><sc-for list="{{progDays}}" as="d" hint-placeholder-count="3"><button type="button" class="{{d.cls}}" aria-pressed="{{d.pressed}}" onClick="{{d.pick}}">{{d.l}}</button></sc-for></div>
 </div>
-<sc-if value="{{venir}}" hint-placeholder-val="{{false}}"><span class="bdg b-ok" style="align-self: flex-start">Vous venez ce jour-là</span></sc-if>
+<sc-if value="{{venir}}" hint-placeholder-val="{{false}}"><span class="bdg b-ok" style="align-self: flex-start">Votre entretien est ce jour-là</span></sc-if>
 <ol style="list-style: none; margin: 4px 0 0; padding: 0">
 <sc-for list="{{progItems}}" as="p" hint-placeholder-count="5"><li class="prog"><span class="t">{{p.t}}</span><span class="l"><i class="{{p.dot}}"></i></span><div class="c"><b style="font-size: 14px">{{p.title}}</b><sc-if value="{{p.hasD}}" hint-placeholder-val="{{true}}"><p class="hint">{{p.d}}</p></sc-if><sc-if value="{{p.hasQui}}" hint-placeholder-val="{{false}}"><p class="hint">Intervenants : {{p.qui}}</p></sc-if><sc-if value="{{p.mine}}" hint-placeholder-val="{{false}}"><span class="bdg b-acc" style="margin-top: 4px">Votre diagnostic et votre entretien</span></sc-if></div></li></sc-for>
 </ol>
@@ -866,7 +860,6 @@
 <div class="mb" style="display: flex; flex-direction: column; gap: 14px">
 <div role="group" aria-label="Choisir le jour" style="display: flex; gap: 6px; flex-wrap: wrap"><sc-for list="{{slotDays}}" as="d" hint-placeholder-count="2"><button type="button" class="{{d.cls}}" aria-pressed="{{d.pressed}}" onClick="{{d.pick}}">{{d.l}}</button></sc-for></div>
 <p class="muted">{{jourL}} · siège DC-KNOWING, Cocody Riviera 2 · 45 minutes avec un expert (accueil compris), votre rapport en main.</p>
-<sc-if value="{{jourAjoute}}" hint-placeholder-val="{{false}}"><p class="hint">Plus de place sur vos jours : ce jour sera ajouté à votre visite.</p></sc-if>
 <div role="group" aria-label="Créneaux disponibles" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px">
 <sc-for list="{{slots}}" as="s" hint-placeholder-count="12"><button type="button" class="{{s.cls}} m" aria-pressed="{{s.pressed}}" onClick="{{s.pick}}" disabled="{{s.dis}}" aria-label="{{s.aria}}">{{s.t}}</button></sc-for>
 </div>
@@ -886,7 +879,7 @@
 <div><h2 style="font-size: 20px">Programme de l’événement</h2><p class="hint">Siège DC-KNOWING, Cocody Riviera 2 · programme indicatif</p><p style="margin-top: 8px"><a class="lien-inscr" href="{{luma}}" target="_blank" rel="noopener noreferrer">S’inscrire à l’événement</a></p></div>
 <div role="group" aria-label="Choisir le jour" style="display: flex; gap: 6px; flex-wrap: wrap"><sc-for list="{{progDays}}" as="d" hint-placeholder-count="3"><button type="button" class="{{d.cls}}" aria-pressed="{{d.pressed}}" onClick="{{d.pick}}">{{d.l}}</button></sc-for></div>
 </div>
-<sc-if value="{{venir}}" hint-placeholder-val="{{false}}"><span class="bdg b-ok" style="align-self: flex-start">Vous venez ce jour-là</span></sc-if>
+<sc-if value="{{venir}}" hint-placeholder-val="{{false}}"><span class="bdg b-ok" style="align-self: flex-start">Votre entretien est ce jour-là</span></sc-if>
 <ol style="list-style: none; margin: 4px 0 0; padding: 0">
 <sc-for list="{{progItems}}" as="p" hint-placeholder-count="5"><li class="prog"><span class="t">{{p.t}}</span><span class="l"><i class="{{p.dot}}"></i></span><div class="c"><b style="font-size: 14px">{{p.title}}</b><sc-if value="{{p.hasD}}" hint-placeholder-val="{{true}}"><p class="hint">{{p.d}}</p></sc-if><sc-if value="{{p.hasQui}}" hint-placeholder-val="{{false}}"><p class="hint">Intervenants : {{p.qui}}</p></sc-if><sc-if value="{{p.mine}}" hint-placeholder-val="{{false}}"><span class="bdg b-acc" style="margin-top: 4px">Votre diagnostic et votre entretien</span></sc-if></div></li></sc-for>
 </ol>

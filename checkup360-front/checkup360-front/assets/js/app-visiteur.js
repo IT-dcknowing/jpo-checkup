@@ -90,7 +90,7 @@ class Component extends DCLogic {
   componentDidMount() {
     const s = API.session();
     const draft = this.loadDraft();
-    this.setState({ user: s ? { email: s.email } : null, f: draft || this.state.f, progDay: (draft && draft.jours[0]) || '2026-12-16' }, () => { if (s) this.refreshDiags(); });
+    this.setState({ user: s ? { email: s.email } : null, f: draft || this.state.f, progDay: this.jourDuDepot() }, () => { if (s) this.refreshDiags(); });
     this.tick = setInterval(() => {
       const a = this.state.auth;
       if (a.resendIn > 0) this.setState({ auth: { ...a, resendIn: a.resendIn - 1 } });
@@ -247,7 +247,11 @@ class Component extends DCLogic {
   }
   hasFree(day) { const pris = this.state.takenBy[day] || []; return this.K.SLOTS[day].some((t) => !pris.includes(t)); }
   /* Jours de visite et entretien du visiteur : ceux de son dernier diagnostic, sinon ceux du formulaire */
-  mesJours() { const d = this.state.diags[0]; return d && d.joursVisite && d.joursVisite.length && this.state.screen !== 'form' ? d.joursVisite : this.state.f.jours; }
+  /* Les jours de passage ne sont plus demandés. Jours où l'on peut encore réserver un entretien : aujourd'hui et les suivants */
+  aujourdhui() { const t = new Date(); return t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0'); }
+  joursRestants() { const a = this.aujourdhui(); return this.K.JOURS.filter((j) => j >= a); }
+  /* Jour de l'événement rattaché au dépôt (le serveur l'exige) : aujourd'hui pendant la JPO, sinon le premier ou le dernier jour */
+  jourDuDepot() { const a = this.aujourdhui(), J = this.K.JOURS; return J.includes(a) ? a : a < J[0] ? J[0] : J[J.length - 1]; }
   monRdv() {
     if (this.state.rdv) return this.state.rdv;
     const d = this.state.diags.find((x) => x.entretien);
@@ -315,7 +319,6 @@ class Component extends DCLogic {
       if (!f.nom.trim()) e.nom = 'Indiquez votre nom.';
       const d = f.tel.replace(/\D/g, '').replace(/^225(?=\d{10}$)/, '');
       if (d.length !== 10) e.tel = 'Numéro incomplet : 10 chiffres attendus.';
-      if (!f.jours.length) e.jours = 'Cochez au moins un jour.';
     }
     if (step === 6 && !f.consent) e.consent = 'Votre consentement est nécessaire pour lancer l’analyse.';
     return e;
@@ -362,10 +365,13 @@ class Component extends DCLogic {
     const credit = f.fin.credit, besoin = f.fin.besoin;
     const financement = sans({ credit, mensualite: credit === 'OUI' ? this.nombre(f.fin.mensualite) : null, besoin, montant: besoin && besoin !== 'NON' ? this.nombre(f.fin.montant) : null, factures_attente: f.fin.factures });
     const cap_2027 = sans({ categorie: f.cap.cat, phrase: f.cap.phrase.trim().slice(0, 200) });
+    /* Jour de l'événement du dépôt, plus celui de l'entretien s'il est réservé (le serveur vérifie que le créneau tombe sur ces jours) */
+    const jourRdv = f.creneau ? f.creneau.split(' ')[0] : null;
+    const jours = [...new Set([this.jourDuDepot(), jourRdv].filter(Boolean))].sort();
     const p = {
       raison_sociale: f.raison.trim(), ncc: f.ncc.trim() || null, secteur: f.secteur, effectif: Number(f.effectif), commune: f.commune.trim() || null,
       contact_nom: f.nom.trim(), contact_email: this.state.user ? this.state.user.email : '', contact_telephone: f.tel.replace(/\s+/g, ''),
-      type_client: f.typeClient, jour_evenement: f.jours[0], jours_visite: f.jours,
+      type_client: f.typeClient, jour_evenement: jours[0], jours_visite: jours,
       creneau_entretien: f.creneau ? { jour: f.creneau.split(' ')[0], heure: f.creneau.split(' ')[1] } : null,
       forme_juridique: f.forme || null, tranche_ca: f.trancheCa || null, regime_fiscal: f.regime || null, factures_mois: f.factures || null,
       activite, tva_exoneree: !!f.act.tva_exoneree,
@@ -634,14 +640,12 @@ class Component extends DCLogic {
     const logs = s.logs.map((l) => ({ ...l, color: l.kind === 'bad' ? '#FCA5A5' : l.kind === 'warn' ? '#FCD34D' : l.kind === 'ok' ? '#86EFAC' : '#FFFFFF' }));
     const palette = ['#FFD700', '#000000', '#F2C200', '#FEF9E7', '#262626'];
     const confettiPieces = Array.from({ length: 34 }, (_, i) => ({ x: (i * 37 + 7) % 100, w: 6 + (i % 4) * 2, h: 10 + (i % 3) * 4, bg: palette[i % 5], d: ((i * 13) % 20) / 20 }));
-    const jourOpts = K.JOURS.map((j) => { const sel = f.jours.includes(j); return { l: K.VISITE[j][0], d: K.VISITE[j][1], checked: sel, cls: sel ? 'jchk on' : 'jchk', toggle: () => this.setJours(sel ? f.jours.filter((x) => x !== j) : [...f.jours, j]) }; });
     const creneauBtns = (day, pickedKey, pick) => K.SLOTS[day].map((t) => { const taken = (s.takenBy[day] || []).includes(t); const sel = pickedKey === day + ' ' + t; return { t, dis: taken, cls: sel ? 'seg on-a' : 'seg', pressed: sel ? 'true' : 'false', aria: K.MOYEN[day] + ' ' + t + (taken ? ', complet' : ''), pick: () => pick(day, t) }; });
-    const formSlots = f.jours.map((day) => ({ day, l: K.MOYEN[day] + (day === '2026-12-18' ? ' · rattrapage, pour ceux qui n’ont pas pu venir mercredi ou jeudi' : ''), slots: creneauBtns(day, f.creneau, (d, t) => this.setState((st) => ({ f: { ...st.f, creneau: st.f.creneau === d + ' ' + t ? '' : d + ' ' + t } }))) }));
-    // Fenêtre de réservation : les jours de la visite ; tous les jours s'ils sont complets (le jour choisi sera ajouté)
-    const mine = this.mesJours();
-    const mineFree = mine.filter((d) => this.hasFree(d));
-    const modalDays = mineFree.length ? mine : K.JOURS;
-    const dayPick = s.slotDayPick && modalDays.includes(s.slotDayPick) ? s.slotDayPick : (mineFree[0] || modalDays.find((d) => this.hasFree(d)) || modalDays[0]);
+    const restants = this.joursRestants();
+    const formSlots = restants.map((day) => ({ day, l: K.MOYEN[day] + (day === '2026-12-18' ? ' · rattrapage, pour ceux qui n’ont pas pu venir mercredi ou jeudi' : ''), slots: creneauBtns(day, f.creneau, (d, t) => this.setState((st) => ({ f: { ...st.f, creneau: st.f.creneau === d + ' ' + t ? '' : d + ' ' + t } }))) }));
+    // Fenêtre de réservation : aujourd'hui et les jours suivants de l'événement
+    const modalDays = restants.length ? restants : K.JOURS;
+    const dayPick = s.slotDayPick && modalDays.includes(s.slotDayPick) ? s.slotDayPick : (modalDays.find((d) => this.hasFree(d)) || modalDays[0]);
     const slotDays = modalDays.map((d) => ({ l: K.COURT[d], cls: dayPick === d ? 'daytab on' : 'daytab', pressed: dayPick === d ? 'true' : 'false', pick: () => this.setState({ slotDayPick: d, slotPick: null }) }));
     const slots = creneauBtns(dayPick, s.slotPick ? dayPick + ' ' + s.slotPick : '', (d, t) => this.setState({ slotDayPick: d, slotPick: t }));
     const toasts = s.toasts.map((t) => ({ ...t, cls: 't-' + t.kind, ok: t.kind === 'ok', bad: t.kind === 'bad', info: t.kind === 'info', close: () => this.setState((st) => ({ toasts: st.toasts.filter((x) => x.id !== t.id) })) }));
@@ -655,7 +659,7 @@ class Component extends DCLogic {
       charte: d.st === 'ENVOYE' ? this.charteVm(d) : null, hasCharte: d.st === 'ENVOYE' && !!d.charte,
       gpL: d.perf != null ? d.perf + '/100 (' + (d.gp || grade(d.perf)) + ')' : '', gcL: d.conf != null ? d.conf + '/100 (' + (d.gc || grade(d.conf)) + ')' : '',
       perfAria: 'Performance ' + d.perf + ' sur 100', confAria: 'Conformité ' + d.conf + ' sur 100',
-      entL: [d.joursVisite && d.joursVisite.length ? 'visite : ' + d.joursVisite.map((j) => this.K.COURT[j]).join(' · ') : '', d.entretien ? 'entretien ' + (this.K.COURT[d.entretienJour] || '') + ' à ' + d.entretien : 'rapport envoyé par e-mail'].filter(Boolean).join(' · '),
+      entL: [d.entretien ? 'entretien ' + (this.K.COURT[d.entretienJour] || '') + ' à ' + d.entretien : 'rapport envoyé par e-mail'].filter(Boolean).join(' · '),
       openCls: s.dl === d.id ? 'loading' : '',
       open: () => this.openPdf(d.id, d.ref),
       download: () => this.openPdf(d.id, d.ref),
@@ -709,8 +713,7 @@ class Component extends DCLogic {
         attOpts: multi('attentes.choix', K.ATTENTES, 3), comptableOpts: chips('attentes.comptable', K.COMPTABLE), manque: f.attentes.manque, onManque: textOn('attentes.manque'),
         rdvOpts: chips('attentes.rdv', [['OUI', 'Oui, je veux un rendez-vous'], ['PLUS_TARD', 'Plus tard']])
       },
-      jourOpts, formSlots, noDays: !f.jours.length, daysFull: f.jours.length > 0 && !f.jours.some((d) => this.hasFree(d)), slotDays, venir: mine.includes(s.progDay),
-      allDays: () => this.setJours(K.JOURS),
+      formSlots, noSlotDays: restants.length === 0, slotDays, venir: !!rdv && rdv.jour === s.progDay,
       m: { notice: s.modal === 'notice', quit: s.modal === 'quit', slot: s.modal === 'slot', programme: s.modal === 'programme', logout: s.modal === 'logout', del: s.modal === 'del' },
       f, err, cls, inv, noErr, on, exempt, notExempt: !exempt, steps, docSlots, stages, logs, pct, running, slots, toasts, confettiPieces, res,
       secteurs: K.SECTEURS, luma: K.LUMA,
@@ -727,7 +730,7 @@ class Component extends DCLogic {
       job: s.job, entreprise: f.raison || 'Votre entreprise', emailShown: userEmail || 'votre adresse e-mail', telShown: f.tel || 'votre numéro',
       count: s.count, confetti: s.confetti,
       hasSlot: !!rdv, noSlot: !rdv, slotL: this.slotL(rdv), slotBtn: rdv ? 'Changer de créneau' : 'Réserver mon entretien',
-      jourL: K.JOURL[dayPick] || '', jourAjoute: !mine.includes(dayPick), noPick: !s.slotPick, noDoneDiag: doneDiags.length === 0,
+      jourL: K.JOURL[dayPick] || '', noPick: !s.slotPick, noDoneDiag: doneDiags.length === 0,
       launchCls: s.busy ? 'loading' : '', dlCls: s.dl ? 'loading' : '', planCls: s.dlp ? 'loading' : '', hasPlanning: !!(s.result && s.result.planningDispo),
       quitTitle: 'Quitter le diagnostic ?', quitText: 'Votre brouillon est conservé sur cet appareil : vous pourrez reprendre plus tard depuis l’accueil.', quitBtn: 'Quitter',
       sonCoche: Sons.estMuet() ? 'false' : 'true', sonCoupe: Sons.estMuet(), sonActif: !Sons.estMuet(), sonBloque: Sons.estBloque(),
