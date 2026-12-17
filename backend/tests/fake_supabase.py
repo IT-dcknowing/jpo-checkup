@@ -39,7 +39,8 @@ class FakeSupabase:
 
     def __init__(self) -> None:
         self.tables: dict[str, list[dict]] = {k: [] for k in ("profiles", "rapports", "documents", "entretiens", "audit_logs", "compteurs",
-                                                              "quotas", "satisfaction", "portefeuille", "offre_tarifs")}
+                                                              "quotas", "satisfaction", "portefeuille", "offre_tarifs",
+                                                              "analyses_prealables")}
         self.tables["offre_tarifs"] = [{"code": c, "libelle": n, "description": "", "prix_mensuel": None, "maj_le": _now(), "maj_par": None}
                                        for c, n in (("comptaflow", "ComptaFlow"), ("sellflow", "SellFlow"), ("rhflow", "RH Flow"),
                                                     ("legalflow", "LegalFlow"), ("taskflow", "TaskFlow"))]
@@ -95,6 +96,8 @@ class FakeSupabase:
             if table == "documents":
                 r.setdefault("rapport_id", None)
                 r.setdefault("categorie", "autre")
+            if table == "analyses_prealables":
+                r.setdefault("cree_le", _now())
             if table == "audit_logs":
                 r.setdefault("horodatage", _now())
             else:

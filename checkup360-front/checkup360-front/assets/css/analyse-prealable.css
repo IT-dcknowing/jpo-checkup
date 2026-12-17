@@ -1,0 +1,46 @@
+/* Section « Analyse de la balance » de la page client (analyse-prealable.js) : jaune, or, blanc, un peu de noir. */
+.ap{display:flex;flex-direction:column;gap:14px}
+.ap .muted{color:#525252;font-size:13px}
+.ap-depot{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.ap-depot .is-disabled{opacity:.45;pointer-events:none}
+.ap-entete p{margin:0 0 4px;font-size:14px}
+.ap-ok{color:#166534}.ap-ko{color:#991B1B}
+.ap-avert{margin:6px 0 0;padding-left:18px;font-size:12px;color:#525252}
+.ap-tuiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px}
+.ap-tuile{border:1px solid #E0E0E0;border-radius:16px;padding:12px 14px;background:#fff}
+.ap-tuile span{display:block;font-size:12px;color:#525252;margin-bottom:4px}
+.ap-tuile b{font-size:19px}
+.ap-tuile.alerte{border-color:#B8860B;background:#FFFDF2}
+.ap-tuile .in{min-height:38px}
+.ap-bloc{border:1px solid #E0E0E0;border-radius:18px;padding:16px 18px;background:#fff}
+.ap-bloc h3{margin:0 0 10px;font-size:15px;padding-bottom:6px;border-bottom:2px solid #FFD700}
+.ap-defile{overflow-x:auto}
+.ap-table{width:100%;border-collapse:collapse;font-size:13px}
+.ap-table th{text-align:left;font-size:12px;background:#000;color:#FFD700;padding:8px 10px;white-space:nowrap}
+.ap-table td{padding:8px 10px;border-bottom:1px solid #EDEDED;vertical-align:top}
+.ap-table td.n{text-align:right;white-space:nowrap}
+.ap-table .note{display:block;font-size:11px;color:#6B6B6B;margin-top:2px;max-width:420px}
+.ap-in{min-width:130px;min-height:36px;padding:0 10px}
+.ap-statut{display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:700;white-space:nowrap;background:#F3F3F3}
+.ap-statut.s-conforme,.ap-statut.s-fait{background:#DCFCE7;color:#166534}
+.ap-statut.s-sous_declare,.ap-statut.s-a_faire{background:#FEE2E2;color:#991B1B}
+.ap-statut.s-a_verifier,.ap-statut.s-sur_declare{background:#FEF3C7;color:#92400E}
+.ap-risques{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.ap-risques li{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:14px;border-left:5px solid #E0E0E0;background:#FAFAFA}
+.ap-risques li p{margin:3px 0 0;font-size:13px;color:#404040}
+.ap-risques .n-eleve{border-left-color:#991B1B;background:#FEF2F2}
+.ap-risques .n-moyen{border-left-color:#B8860B;background:#FFFDF2}
+.ap-badge{flex:none;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.05em;padding:3px 8px;border-radius:8px;background:#000;color:#FFD700}
+.ap-mois td{text-align:center}
+.ap-mois td.paye{color:#166534;font-weight:800}
+.ap-mois td.rien{color:#991B1B}
+.ap-plan{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:10px}
+.ap-plan li{padding:4px 0}
+.ap-plan li>div{display:inline-block;width:calc(100% - 170px);vertical-align:top}
+.ap-plan li p{margin:3px 0 0;font-size:13px;color:#404040}
+.ap-plan select{float:right;min-width:140px}
+.ap-plan .p-fait b{text-decoration:line-through;text-decoration-color:#B8860B}
+.ap-appli{margin-left:8px;font-size:11px;font-weight:700;padding:2px 8px;border-radius:8px;background:#FFD700}
+.ap-case{display:flex;gap:8px;align-items:center;margin-top:10px;font-size:14px}
+.ap-case input{width:18px;height:18px;accent-color:#B8860B}
+@media (max-width:640px){.ap-plan li>div{width:100%}.ap-plan select{float:none;margin-top:6px}}

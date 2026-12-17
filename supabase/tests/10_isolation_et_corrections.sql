@@ -209,4 +209,19 @@ set role authenticated;
 select pg_temp.refus('select * from public.portefeuille', 'portefeuille illisible pour un visiteur connecté');
 reset role;
 
+-- ---------------------------------------------------------------- analyse préalable (balance, grand livre) : serveur uniquement
+set role service_role;
+insert into public.analyses_prealables (portefeuille_id, exercice, resultat)
+  values ((select id from public.portefeuille where cle = 'ATELIERDEMO'), '2025', '{"version": 1}');
+reset role;
+select pg_temp.ok((select count(*) from public.analyses_prealables) = 1, 'analyse enregistrée par le serveur');
+set role anon;
+select pg_temp.refus('select * from public.analyses_prealables', 'analyses illisibles en anonyme');
+reset role;
+set role authenticated;
+select pg_temp.refus('select * from public.analyses_prealables', 'analyses illisibles pour un visiteur connecté');
+reset role;
+delete from public.portefeuille where cle = 'ATELIERDEMO';
+select pg_temp.ok((select count(*) from public.analyses_prealables) = 0, 'analyses effacées avec la fiche du client');
+
 \echo 'Tous les tests SQL sont passés.'

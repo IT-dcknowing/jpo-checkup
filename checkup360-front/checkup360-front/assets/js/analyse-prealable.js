@@ -1,0 +1,227 @@
+/*!
+ * analyse-prealable.js — Section « Analyse de la balance » de la page client (Portefeuille JPO).
+ * Avant la venue du client : le conseiller dépose sa balance, son grand livre ou ses états financiers ; le serveur en sort le chiffre
+ * d'affaires, les charges, chaque impôt (estimé, comptabilisé, payé, reste dû), la FNE, les risques et un plan pas à pas.
+ * Le conseiller saisit ce qui a été déclaré (portail e-impôts, e-CNPS) et le montant facturé en FNE ; les écarts se recalculent.
+ * Les fichiers ne sont pas conservés : seul le résultat de l'analyse est enregistré.
+ * Branché par window.JPO_SECTIONS['analyse-balance'] (voir app-portefeuille.js, renderAnalyse). Pas de script en ligne (CSP).
+ */
+(function () {
+  'use strict';
+  var P = window.preact, h = P.h;
+  var api = window.CheckupAPI || window.api, A = api && api.admin;
+
+  var NIVEAU = { eleve: 'Élevé', moyen: 'Moyen', faible: 'Faible' };
+  var STATUT_DECL = { conforme: 'Conforme', sous_declare: 'Sous-déclaré', sur_declare: 'Déclaré plus que comptabilisé', a_verifier: 'À vérifier' };
+  var STATUT_ETAPE = [['a_faire', 'À faire'], ['a_verifier', 'À vérifier'], ['fait', 'Fait'], ['sans_objet', 'Sans objet']];
+  var NIVEAU_LECTURE = { balance: 'Balance', grand_livre: 'Grand livre', etats_financiers: 'États financiers' };
+  var FNE = { conforme: 'Conforme', ecart: 'Écart', a_verifier: 'À vérifier' };
+
+  function fmt(n) { return n === null || n === undefined ? '—' : Math.round(Number(n)).toLocaleString('fr-FR') + ' F'; }
+  function brut(n) { return n === null || n === undefined ? '' : String(Math.round(Number(n))); }
+  function nombre(v) {
+    v = String(v === null || v === undefined ? '' : v).replace(/[\s\u00a0\u202f]/g, '').replace(',', '.');
+    return v === '' ? null : v;
+  }
+  function moisTxt(m) {
+    var p = m.split('-'), noms = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
+    return noms[Number(p[1]) - 1] + ' ' + p[0].slice(2);
+  }
+  function dateTxt(iso) {
+    if (!iso) return '';
+    var d = new Date(iso);
+    return isNaN(d) ? iso : d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
+  }
+
+  function Analyse(props) { P.Component.call(this, props); this.state = this.vide(); }
+  Analyse.prototype = Object.create(P.Component.prototype);
+  Analyse.prototype.constructor = Analyse;
+
+  Analyse.prototype.vide = function () {
+    return { charge: true, occupe: false, a: null, err: '', msg: '', avert: '', declare: {}, fne: '', modifie: false, pour: null };
+  };
+  Analyse.prototype.componentDidMount = function () { this.charger(); };
+  Analyse.prototype.componentDidUpdate = function () { if (this.props.client && this.state.pour !== this.props.client.id) this.charger(); };
+
+  Analyse.prototype.recu = function (r, msg) {
+    var a = r.analyse, declare = {};
+    if (a) (a.fiscal || []).forEach(function (x) { declare[x.code] = brut(x.declare); });
+    this.setState({ a: a, charge: false, occupe: false, err: '', msg: msg || '', avert: r.avertissement || '', declare: declare,
+      fne: a && a.saisies && a.saisies.fne_ca !== undefined && a.saisies.fne_ca !== null ? brut(a.saisies.fne_ca) : '', modifie: false });
+  };
+  Analyse.prototype.echec = function (e) { this.setState({ charge: false, occupe: false, err: (e && e.message) || String(e) }); };
+
+  Analyse.prototype.charger = function () {
+    var self = this, id = this.props.client.id;
+    this.setState(Object.assign(this.vide(), { pour: id }));
+    A.analyse(id).then(function (r) { if (self.props.client.id === id) self.recu(r); }).catch(function (e) { self.echec(e); });
+  };
+
+  Analyse.prototype.deposer = function (ev) {
+    var self = this, fichiers = ev.target.files;
+    if (!fichiers || !fichiers.length) return;
+    this.setState({ occupe: true, err: '', msg: '' });
+    A.deposerAnalyse(this.props.client.id, fichiers).then(function (r) {
+      self.recu(r, 'Analyse faite à partir de ' + fichiers.length + ' fichier' + (fichiers.length > 1 ? 's' : '') + '.');
+    }).catch(function (e) { self.echec(e); });
+    ev.target.value = '';
+  };
+
+  Analyse.prototype.enregistrer = function (corps, msg) {
+    var self = this;
+    this.setState({ occupe: true, err: '', msg: '' });
+    return A.saisiesAnalyse(this.props.client.id, corps).then(function (r) { self.recu(r, msg); }).catch(function (e) { self.echec(e); });
+  };
+
+  Analyse.prototype.enregistrerDeclare = function () {
+    var s = this.state, declare = {};
+    (s.a.fiscal || []).forEach(function (x) { declare[x.code] = nombre(s.declare[x.code]); });
+    this.enregistrer({ declare: declare, fne_ca: nombre(s.fne) }, 'Montants déclarés et CA en FNE enregistrés.');
+  };
+
+  Analyse.prototype.reporter = function () {
+    var ch = (this.state.a && this.state.a.chiffres_fiche) || {}, maj = this.props.maj, n = 0;
+    Object.keys(ch).forEach(function (k) { maj('chiffres', k, String(ch[k])); n++; });
+    this.setState({ msg: n + ' chiffres reportés dans la fiche ci-dessus. Enregistrez la fiche pour les garder.' });
+  };
+
+  Analyse.prototype.render = function () {
+    var self = this, s = this.state, a = s.a, ro = this.props.lecture;
+    var depot = ro ? null : h('div', { class: 'ap-depot no-print' },
+      h('label', { class: 'btn btn-a btn-sm' + (s.occupe ? ' is-disabled' : '') },
+        a ? 'Analyser de nouveaux fichiers' : 'Déposer la balance ou le grand livre',
+        h('input', { type: 'file', multiple: true, accept: '.csv,.xlsx,.pdf', hidden: true, disabled: s.occupe, onChange: function (e) { self.deposer(e); } })),
+      h('span', { class: 'muted' }, 'Excel ou CSV de préférence (balance à 6 colonnes, grand livre), ou états financiers en PDF. '
+        + 'Ajoutez l’export des factures FNE si vous l’avez. Les fichiers ne sont pas conservés.'));
+    var tete = [s.err ? h('div', { class: 'pf-erreur', role: 'alert' }, s.err) : null,
+      s.avert ? h('div', { class: 'pf-info' }, s.avert) : null,
+      s.msg ? h('div', { class: 'pf-info', role: 'status' }, s.msg) : null, depot,
+      s.occupe ? h('p', { class: 'muted' }, 'Analyse en cours…') : null];
+    if (s.charge) return h('div', { class: 'ap' }, h('p', { class: 'muted' }, 'Chargement de l’analyse…'));
+    if (!a) {
+      return h('div', { class: 'ap' }, tete, h('div', { class: 'pf-attente' }, 'Aucune analyse pour ce client. '
+        + (ro ? 'Un conseiller peut déposer sa balance ou son grand livre.' : 'Déposez sa balance ou son grand livre pour obtenir le chiffre d’affaires, '
+        + 'les charges, les impôts payés et dus, la FNE, les risques et le plan pas à pas.')));
+    }
+    return h('div', { class: 'ap' }, tete, this.entete(a), this.kpi(a), this.risques(a), this.impots(a, ro), this.fne(a, ro), this.mois(a),
+      this.plan(a, ro), this.chiffres(a, ro));
+  };
+
+  Analyse.prototype.entete = function (a) {
+    var ex = a.exercice || {}, per = ex.debut && ex.fin ? 'du ' + dateTxt(ex.debut) + ' au ' + dateTxt(ex.fin) : ex.annee ? 'exercice ' + ex.annee : 'exercice non lu';
+    return h('div', { class: 'ap-entete' },
+      h('p', null, h('b', null, NIVEAU_LECTURE[a.niveau] || a.niveau), ' · ', per, ' · ', (a.fichiers || []).map(function (f) { return f.nom; }).join(', '),
+        a.cree_le ? ' · analysé le ' + dateTxt(a.cree_le) : '', a.enregistre === false ? ' · non enregistrée' : ''),
+      a.equilibre ? h('p', { class: a.equilibre.ok ? 'ap-ok' : 'ap-ko' }, a.equilibre.ok ? 'Balance équilibrée (débits = crédits).'
+        : 'Balance déséquilibrée de ' + fmt(Math.abs(a.equilibre.ecart)) + ' : chiffres à confirmer.') : null,
+      a.mouvements === false && a.niveau !== 'etats_financiers' ? h('p', { class: 'ap-ko' }, 'Soldes seuls : les montants payés ne peuvent pas être lus. '
+        + 'Une balance à 6 colonnes ou le grand livre donne le détail.') : null,
+      (a.avertissements || []).length ? h('ul', { class: 'ap-avert' }, a.avertissements.map(function (t, i) { return h('li', { key: i }, t); })) : null);
+  };
+
+  Analyse.prototype.kpi = function (a) {
+    var k = a.kpi || {};
+    var tuiles = [['Chiffre d’affaires', fmt(k.ca)], ['Charges', fmt(k.charges)], ['Résultat', fmt(k.resultat), k.resultat < 0],
+      ['Reste dû à l’État et à la CNPS', fmt(k.reste_du_etat), k.reste_du_etat > 0], ['Non déclaré', k.non_declare ? fmt(k.non_declare) : '—', k.non_declare > 0],
+      ['Risques élevés', String(k.risques_eleves || 0), k.risques_eleves > 0]];
+    return h('div', { class: 'ap-tuiles' }, tuiles.map(function (t) {
+      return h('div', { key: t[0], class: 'ap-tuile' + (t[2] ? ' alerte' : '') }, h('span', null, t[0]), h('b', null, t[1]));
+    }));
+  };
+
+  Analyse.prototype.risques = function (a) {
+    var r = a.risques || [];
+    return h('div', { class: 'ap-bloc' }, h('h3', null, 'Ce qui est en danger'),
+      r.length ? h('ul', { class: 'ap-risques' }, r.map(function (x) {
+        return h('li', { key: x.code, class: 'n-' + x.niveau }, h('span', { class: 'ap-badge' }, NIVEAU[x.niveau]),
+          h('div', null, h('b', null, x.titre), x.montant ? ' · ' + fmt(x.montant) : '', h('p', null, x.detail)));
+      })) : h('p', { class: 'muted' }, 'Aucun risque repéré dans les fichiers.'));
+  };
+
+  Analyse.prototype.impots = function (a, ro) {
+    var self = this, s = this.state, f = a.fiscal || [];
+    if (!f.length) return h('div', { class: 'ap-bloc' }, h('h3', null, 'Impôts et cotisations'),
+      h('p', { class: 'muted' }, 'Le détail des impôts demande la balance ou le grand livre.'));
+    var regime = a.regime && a.regime.regime ? 'Régime ' + (a.regime.regime_lu ? 'de la fiche' : 'déduit du chiffre d’affaires') + ' : ' + a.regime.regime.replace('_', ' ') + '. ' : '';
+    return h('div', { class: 'ap-bloc' }, h('h3', null, 'Impôts et cotisations : estimé, comptabilisé, payé, déclaré'),
+      h('p', { class: 'muted' }, regime + 'L’estimation est un calcul à partir du chiffre d’affaires et des salaires ; comptabilisé, payé et reste dû '
+        + 'sont lus dans les comptes. Saisissez le déclaré relevé sur e-impôts et e-CNPS.'),
+      h('div', { class: 'ap-defile' }, h('table', { class: 'ap-table' },
+        h('thead', null, h('tr', null, ['Impôt', 'Estimation', 'Comptabilisé', 'Payé', 'Reste dû', 'Déclaré', 'Écart', 'Statut']
+          .map(function (t) { return h('th', { key: t }, t); }))),
+        h('tbody', null, f.map(function (x) {
+          return h('tr', { key: x.code },
+            h('td', null, h('b', null, x.impot), h('span', { class: 'note' }, 'Comptes ' + x.comptes + (x.note ? ' · ' + x.note : ''))),
+            h('td', { class: 'n' }, x.theorique === null ? '—' : fmt(x.theorique)), h('td', { class: 'n' }, fmt(x.comptabilise)),
+            h('td', { class: 'n' }, fmt(x.paye)), h('td', { class: 'n' + (x.reste_du ? ' ap-ko' : '') }, fmt(x.reste_du)),
+            h('td', null, ro ? fmt(x.declare) : h('input', { class: 'in ap-in', inputMode: 'numeric', value: s.declare[x.code] || '', 'aria-label': 'Déclaré : ' + x.impot,
+              onInput: function (e) { var d = Object.assign({}, self.state.declare); d[x.code] = e.target.value; self.setState({ declare: d, modifie: true }); } })),
+            h('td', { class: 'n' }, x.ecart_declare === null || x.ecart_declare === undefined ? '—' : fmt(x.ecart_declare)),
+            h('td', null, h('span', { class: 'ap-statut s-' + x.statut }, STATUT_DECL[x.statut] || x.statut)));
+        })))),
+      ro ? null : h('button', { type: 'button', class: 'btn btn-p btn-sm no-print', disabled: s.occupe || !s.modifie, onClick: function () { self.enregistrerDeclare(); } },
+        'Enregistrer le déclaré'));
+  };
+
+  Analyse.prototype.fne = function (a, ro) {
+    var self = this, s = this.state, f = a.fne || {};
+    if (!f.ca_ht) return null;
+    return h('div', { class: 'ap-bloc' }, h('h3', null, 'Facture normalisée électronique (FNE)'),
+      h('div', { class: 'ap-tuiles' },
+        h('div', { class: 'ap-tuile' }, h('span', null, 'CA hors taxes de l’exercice'), h('b', null, fmt(f.ca_ht))),
+        h('div', { class: 'ap-tuile' }, h('span', null, 'CA facturé en FNE' + (f.journal_fne_ht && (a.saisies || {}).fne_ca == null ? ' (export FNE)' : '')),
+          ro ? h('b', null, fmt(f.ca_fne)) : h('input', { class: 'in', inputMode: 'numeric', value: s.fne, placeholder: f.journal_fne_ht ? brut(f.journal_fne_ht) : 'à relever sur la plateforme FNE',
+            'aria-label': 'CA facturé en FNE', onInput: function (e) { self.setState({ fne: e.target.value, modifie: true }); } })),
+        h('div', { class: 'ap-tuile' + (f.statut === 'ecart' ? ' alerte' : '') }, h('span', null, 'Couverture'),
+          h('b', null, f.couverture_pct === undefined ? FNE[f.statut] || '—' : String(f.couverture_pct).replace('.', ',') + ' % · ' + FNE[f.statut])),
+        f.charges_concernees ? h('div', { class: 'ap-tuile' }, h('span', null, 'Achats et services qui demandent une FNE du fournisseur'),
+          h('b', null, fmt(f.charges_concernees))) : null),
+      ro ? null : h('label', { class: 'ap-case no-print' }, h('input', { type: 'checkbox', checked: !!(a.saisies || {}).ventes_exonerees, disabled: s.occupe,
+        onChange: function (e) { self.enregistrer({ ventes_exonerees: e.target.checked }, 'Enregistré.'); } }),
+        'Le client a des ventes exonérées de TVA ou à l’export'));
+  };
+
+  Analyse.prototype.mois = function (a) {
+    var g = a.mois_payes || [];
+    if (!g.length) return null;
+    return h('div', { class: 'ap-bloc' }, h('h3', null, 'Paiements vus dans le grand livre, mois par mois'),
+      h('div', { class: 'ap-defile' }, h('table', { class: 'ap-table ap-mois' },
+        h('thead', null, h('tr', null, h('th', null, ''), g[0].mois.map(function (m) { return h('th', { key: m.mois }, moisTxt(m.mois)); }))),
+        h('tbody', null, g.map(function (x) {
+          return h('tr', { key: x.code }, h('td', null, h('b', null, x.impot)), x.mois.map(function (m) {
+            return h('td', { key: m.mois, class: m.paye ? 'paye' : 'rien', title: m.paye ? fmt(m.paye) : 'aucun paiement' }, m.paye ? '✓' : '·');
+          }));
+        })))));
+  };
+
+  Analyse.prototype.plan = function (a, ro) {
+    var self = this, s = this.state;
+    return h('div', { class: 'ap-bloc' }, h('h3', null, 'Plan pas à pas'),
+      h('ol', { class: 'ap-plan' }, (a.plan || []).map(function (e) {
+        return h('li', { key: e.code, class: 'p-' + e.statut },
+          h('div', null, h('b', null, e.titre), e.appli ? h('span', { class: 'ap-appli' }, e.appli) : null, h('p', null, e.detail)),
+          ro ? h('span', { class: 'ap-statut s-' + e.statut }, (STATUT_ETAPE.filter(function (x) { return x[0] === e.statut; })[0] || [0, e.statut])[1])
+            : h('select', { class: 'in ap-in', value: e.statut, disabled: s.occupe, 'aria-label': 'Statut : ' + e.titre,
+              onChange: function (ev) { var suivi = {}; suivi[e.code] = ev.target.value; self.enregistrer({ suivi: suivi }, 'Étape mise à jour.'); } },
+              STATUT_ETAPE.map(function (x) { return h('option', { key: x[0], value: x[0] }, x[1]); })));
+      })));
+  };
+
+  Analyse.prototype.chiffres = function (a, ro) {
+    var self = this;
+    return h('div', { class: 'ap-bloc' }, h('h3', null, 'Chiffres lus'),
+      h('div', { class: 'ap-defile' }, h('table', { class: 'ap-table' }, h('tbody', null, (a.chiffres || []).map(function (c) {
+        return h('tr', { key: c.code }, h('td', null, c.libelle, h('span', { class: 'note' }, c.comptes)), h('td', { class: 'n' }, fmt(c.montant)));
+      })))),
+      ro ? null : h('button', { type: 'button', class: 'btn btn-g btn-sm no-print', onClick: function () { self.reporter(); } },
+        'Reporter ces chiffres dans la fiche du client'));
+  };
+
+  window.JPO_SECTIONS = window.JPO_SECTIONS || {};
+  window.JPO_SECTIONS['analyse-balance'] = {
+    render: function (hh, ctx) {
+      if (!A || !A.analyse) return hh('div', { class: 'pf-erreur' }, 'Analyse indisponible : api.js n’est pas à jour.');
+      return hh(Analyse, { client: ctx.client, lecture: ctx.lecture, maj: ctx.maj });
+    }
+  };
+})();
