@@ -1,7 +1,9 @@
 """Honoraire 2027 calculé pour un client qui n'a pas de courrier d'honoraires établi (décision du dirigeant du 17 décembre 2026).
 
 Barème : 1 % du chiffre d'affaires, minimum 60 000 F CFA par an, jusqu'à 200 M F CFA de chiffre d'affaires ; au-delà, sur devis.
-Rien d'autre n'est calculé ici : ni frais d'entrée, ni socle des applications, ni frais hors honoraires (montants non fournis).
+Le socle des applications (10 000 F CFA HT par mois, montant des courriers d'honoraires du cabinet et du portail DC-Knowing) s'ajoute
+à l'honoraire calculé : `total_mensuel` = honoraire mensuel + socle, `total_annuel` = honoraire annuel + 12 x socle (demande du 17 décembre
+2026). Rien d'autre n'est calculé ici : ni frais d'entrée, ni frais hors honoraires (montants non fournis).
 
 Le chiffre d'affaires vient de deux sources : celui que le client a écrit (`ca_exact`, facultatif) et celui de l'analyse (lu par l'IA dans
 ses documents, ou tiré de ses chiffres saisis). Quand les deux existent et se contredisent de plus de 10 %, rien n'est chiffré : le
@@ -24,6 +26,7 @@ MINIMUM_ANNUEL = 60_000             # F CFA par an
 PLAFOND_CA = 200_000_000            # au-delà : sur devis (la mise à jour de charte limite le barème à 1 % à 200 M F)
 TOLERANCE_ECART = Decimal("0.10")   # écart toléré entre le chiffre écrit par le client et celui de ses documents, en part de ce dernier
 MOIS_PAR_AN = 12
+SOCLE_APPLICATIONS_MENSUEL = 10_000   # F CFA HT par mois (même montant que chartes_etablies.SOCLE_FRANCS)
 ANCIENS_CLIENTS = ("ACTUEL", "REACTIVER")   # mêmes valeurs que chartes_etablies.ANCIENS_CLIENTS (ce module reste sans dépendance)
 TITRE_ANCIEN_CLIENT = "Votre charte d'honoraires 2027"
 TITRE_PROSPECT = "Votre offre DC-KNOWING"
@@ -87,7 +90,8 @@ def calculer(ca_declare, ca_analyse, mode_donnees: str | None = None, type_clien
     """Honoraire 2027 à proposer. `ca_declare` : chiffre d'affaires écrit par le client (`ca_exact`) ; `ca_analyse` : celui de l'analyse
     (`k["ca"]` du rapport) ; `mode_donnees` : fichiers, saisie ou mixte (d'où vient `ca_analyse`) ; `type_client` : ACTUEL, REACTIVER ou
     PROSPECT (titre de la carte) ; `actuel` : honoraire que le client paie aujourd'hui, {"montant", "periode"} (`honoraire_actuel`).
-    Renvoie l'objet `honoraire_calcule` (clés fixes, JSON-safe) : CALCULE (montants renseignés), SUR_DEVIS (au-delà du plafond) ou
+    Renvoie l'objet `honoraire_calcule` (clés fixes, JSON-safe) : CALCULE (montants renseignés, et totaux socle des applications compris),
+    SUR_DEVIS (au-delà du plafond) ou
     A_CALCULER (motif ABSENT, ECART, ou INFERIEUR_ACTUEL : le barème donne moins que l'honoraire actuel, `calcule_annuel` le garde pour
     le conseiller mais le rapport n'en dit rien)."""
     declare, analyse = chiffre_d_affaires(ca_declare), chiffre_d_affaires(ca_analyse)
@@ -97,7 +101,8 @@ def calculer(ca_declare, ca_analyse, mode_donnees: str | None = None, type_clien
            "ecart_pct": float(ecart.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)) if ecart is not None else None,
            "annuel": None, "mensuel": None, "minimum_applique": False, "taux": float(TAUX), "minimum": MINIMUM_ANNUEL, "plafond": PLAFOND_CA,
            "titre": TITRE_ANCIEN_CLIENT if type_client in ANCIENS_CLIENTS else TITRE_PROSPECT,
-           "actuel_annuel": actuel_annuel, "actuel_mensuel": mensualiser(actuel_annuel), "calcule_annuel": None}
+           "actuel_annuel": actuel_annuel, "actuel_mensuel": mensualiser(actuel_annuel), "calcule_annuel": None,
+           "socle_mensuel": SOCLE_APPLICATIONS_MENSUEL, "total_mensuel": None, "total_annuel": None}
     if trop_grand:
         return {**out, "motif": "ECART"}
     if declare:  # écrit par le client, ou confirmé par ses documents à 10 % près
@@ -113,4 +118,5 @@ def calculer(ca_declare, ca_analyse, mode_donnees: str | None = None, type_clien
     out |= {"calcule_annuel": annuel, "minimum_applique": minimum}
     if actuel_annuel and annuel < actuel_annuel:  # rien n'est chiffré au client : le collaborateur voit les deux montants
         return {**out, "motif": "INFERIEUR_ACTUEL"}
-    return {**out, "statut": "CALCULE", "annuel": annuel, "mensuel": mensuel}
+    return {**out, "statut": "CALCULE", "annuel": annuel, "mensuel": mensuel, "total_mensuel": mensuel + SOCLE_APPLICATIONS_MENSUEL,
+            "total_annuel": annuel + MOIS_PAR_AN * SOCLE_APPLICATIONS_MENSUEL}

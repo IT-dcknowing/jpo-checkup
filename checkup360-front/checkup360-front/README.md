@@ -231,7 +231,7 @@ Le front ne calcule rien en mode réel : il affiche l'objet `honoraire_calcule` 
 le bloc n'apparaît alors pas.
 
 **Objet `honoraire_calcule`** : `statut` (`CALCULE` | `SUR_DEVIS` | `A_CALCULER`), `motif` (`null` | `ECART` | `ABSENT` | `INFERIEUR_ACTUEL`), `source` (`null` | `DECLARE` | `DOCUMENTS` | `SAISIE`), `ca` (chiffre d'affaires retenu),
-`ca_documents`, `ecart_pct`, `annuel`, `mensuel`, `minimum_applique`, `taux`, `minimum`, `plafond`, `titre`, et, depuis l'avenant du 17 décembre, `actuel_annuel`, `actuel_mensuel`, `calcule_annuel`. Pour le texte du motif `ECART`, le chiffre « saisi » est le `ca_exact` du dossier (`formulaire.ca_exact` du détail).
+`ca_documents`, `ecart_pct`, `annuel`, `mensuel`, `minimum_applique`, `taux`, `minimum`, `plafond`, `titre`, et, depuis l'avenant du 17 décembre, `actuel_annuel`, `actuel_mensuel`, `calcule_annuel`, puis `socle_mensuel` (10 000 F, socle des applications), `total_mensuel` et `total_annuel` (honoraire + socle, renseignés si `CALCULE`). Pour le texte du motif `ECART`, le chiffre « saisi » est le `ca_exact` du dossier (`formulaire.ca_exact` du détail).
 Une forme inconnue (statut hors liste) est ignorée sans erreur.
 
 **Espace conseillers.**

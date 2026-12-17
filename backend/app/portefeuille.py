@@ -284,7 +284,8 @@ def calcul_honoraires(h: dict | None, ca_secours=None, actuel_mensuel_secours=No
     - Honoraire actuel (ce que le client paie aujourd'hui) : montant saisi (« actuel »), sinon somme des montants par rubrique
       (mensuels x 12 + annuels), sinon l'honoraire mensuel déjà connu du portefeuille. Mensuel = annuel / 12.
     - Honoraire 2027 des clients du cabinet : 1 % du chiffre d'affaires de l'année (barème de honoraires_calcules : minimum
-      60 000 F par an, sur devis au-delà de 200 M F de CA), plus les applications cochées (montants mensuels).
+      60 000 F par an, sur devis au-delà de 200 M F de CA), plus le socle des applications (10 000 F par mois,
+      honoraires_calcules.SOCLE_APPLICATIONS_MENSUEL), plus les applications cochées (montants mensuels).
       Le CA vient de la fiche, sinon des chiffres du client (saisis ou reportés de l'analyse de la balance).
     - Adhésion CGA : total des lignes de la répartition."""
     h = h or {}
@@ -308,12 +309,13 @@ def calcul_honoraires(h: dict | None, ca_secours=None, actuel_mensuel_secours=No
     lignes = list((h.get("apps") or {}).values()) + ([h["autre_app"]] if h.get("autre_app") else [])
     apps = [v["montant"] for v in lignes if v.get("coche") and v.get("montant") is not None]
     apps_mensuel = sum(apps) if apps else None
-    h_mensuel = None if base_mensuel is None else base_mensuel + (apps_mensuel or 0)
-    h_annuel = None if base_annuel is None else base_annuel + 12 * (apps_mensuel or 0)
+    socle = hc.SOCLE_APPLICATIONS_MENSUEL  # socle des applications, 10 000 F par mois, compté dans l'honoraire 2027
+    h_mensuel = None if base_mensuel is None else base_mensuel + socle + (apps_mensuel or 0)
+    h_annuel = None if base_annuel is None else base_annuel + 12 * (socle + (apps_mensuel or 0))
     cga = [v["montant"] for v in (h.get("cga") or []) if v.get("montant") is not None]
     return {"actuel_mensuel": actuel_mensuel, "actuel_annuel": actuel_annuel, "source_actuel": source_actuel,
             "ca": ca, "source_ca": source_ca, "statut_2027": bareme["statut"], "minimum_applique": bareme["minimum_applique"],
-            "base_2027_annuel": base_annuel, "base_2027_mensuel": base_mensuel, "apps_mensuel": apps_mensuel,
+            "base_2027_annuel": base_annuel, "base_2027_mensuel": base_mensuel, "socle_mensuel": socle, "apps_mensuel": apps_mensuel,
             "h2027_mensuel": h_mensuel, "h2027_annuel": h_annuel,
             "ecart_mensuel": None if h_mensuel is None or actuel_mensuel is None else h_mensuel - actuel_mensuel,
             "cga_total": sum(cga) if cga else None,
@@ -565,7 +567,7 @@ def recommandations(c: dict) -> list[dict]:
 
 
 def offre_chiffree(c: dict, tarifs: dict[str, dict]) -> dict:
-    """Honoraires actuels face à l'offre 2027 (honoraires de base + applications choisies). Prix inconnu = « à compléter »."""
+    """Honoraires actuels face à l'offre 2027 (honoraires de base + socle des applications + applications choisies). Prix inconnu = « à compléter »."""
     recs = recommandations(c)
     choisies = (c.get("offre") or {}).get("apps")
     if choisies is None:
@@ -582,10 +584,11 @@ def offre_chiffree(c: dict, tarifs: dict[str, dict]) -> dict:
     base = c.get("honoraires_2027")
     if base is None:
         manquants.insert(0, "honoraires de base 2027")
-    total = None if manquants else base + sum(x["prix_mensuel"] for x in lignes)
+    socle = hc.SOCLE_APPLICATIONS_MENSUEL
+    total = None if manquants else base + socle + sum(x["prix_mensuel"] for x in lignes)
     actuel = c.get("honoraires_mensuels")
     return {"recommandations": recs, "choisies": choisies, "lignes": lignes, "honoraires_actuels": actuel, "honoraires_base_2027": base,
-            "total_2027": total, "a_completer": manquants, "ecart": None if total is None or actuel is None else total - actuel,
+            "socle_mensuel": socle, "total_2027": total, "a_completer": manquants, "ecart": None if total is None or actuel is None else total - actuel,
             "prestations": c.get("prestations") or []}
 
 

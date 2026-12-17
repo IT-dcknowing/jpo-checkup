@@ -323,3 +323,9 @@ affiche un honoraire calculé : **1 % du chiffre d'affaires, minimum 60 000 F CF
 - Un courrier **confirmé** garde sa page 5 inchangée (pas d'honoraire calculé). La règle de validation des anciens clients ne change pas.
 - Rien n'est chiffré (« sera calculé avec votre collaborateur ») si le chiffre d'affaires manque, si celui du client s'écarte de plus de
   10 % de celui de ses documents, ou si le barème donne moins que l'honoraire actuel du client (motif `INFERIEUR_ACTUEL`).
+- **Socle des applications (17 décembre 2026, fin d'après-midi)** : 10 000 F CFA HT par mois (`SOCLE_APPLICATIONS_MENSUEL`) s'ajoutent à
+  l'honoraire calculé : page 5 « Socle des applications » puis « Total mensuel 2027 » (`total_mensuel`, `total_annuel` dans l'objet),
+  espace conseiller, fiche honoraires (partie 02 : 1 % du CA ÷ 12 + socle + applications) et offre 2027 du check-up. Le test
+  « honoraire actuel supérieur au barème » compare toujours l'honoraire à 1 % seul, sans le socle.
+- L'honoraire actuel saisi par l'ancien client s'écrit aussi sur la page 5 quand rien n'est chiffré (chiffre d'affaires absent ou
+  divergent, sur devis) ; il reste absent dans le cas `INFERIEUR_ACTUEL` (aucun montant n'est écrit au client).

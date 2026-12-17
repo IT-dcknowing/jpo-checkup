@@ -74,7 +74,8 @@ def test_offre_chiffree_a_completer_puis_total():
     assert o["a_completer"] == ["honoraires de base 2027", "SellFlow"]
     c.update(honoraires_2027=30_000, offre={"apps": ["comptaflow"]})
     o = pf.offre_chiffree(c, tarifs)
-    assert o["total_2027"] == 50_000 and o["ecart"] == 0 and o["a_completer"] == []
+    # base 30 000 + socle des applications 10 000 + ComptaFlow 20 000
+    assert o["total_2027"] == 60_000 and o["socle_mensuel"] == 10_000 and o["ecart"] == 10_000 and o["a_completer"] == []
 
 
 def test_validation_refuse_les_champs_inconnus_et_mauvais_types():
@@ -153,7 +154,7 @@ def test_liste_venu_et_fiche_complete(client, h):
     assert fiche["offre_2027"]["choisies"] == ["comptaflow", "rhflow"] and fiche["offre_2027"]["total_2027"] is None
     assert client.put("/api/admin/tarifs", json={"comptaflow": 25_000, "rhflow": "15 000"}, headers=h).status_code == 200
     fiche = client.get(f"/api/admin/portefeuille/{pid}", headers=h).json()
-    assert fiche["offre_2027"]["total_2027"] == 100_000 and fiche["offre_2027"]["ecart"] == 25_000
+    assert fiche["offre_2027"]["total_2027"] == 110_000 and fiche["offre_2027"]["ecart"] == 35_000  # socle de 10 000 F compris
     assert client.get("/api/admin/tarifs", headers=h).json()["tarifs"][0]["prix_mensuel"] == 25_000
     assert client.put("/api/admin/tarifs", json={"x": 1}, headers=h).status_code == 422
     r = client.patch(f"/api/admin/portefeuille/{pid}", json={"chiffres": {"ca": "beaucoup"}}, headers=h)
@@ -218,7 +219,9 @@ def test_calcul_honoraires_1_pour_cent_du_ca_plus_applications():
     calc = pf.calcul_honoraires(h)
     assert calc["actuel_annuel"] == 12 * 50_000 + 600_000 and calc["actuel_mensuel"] == 100_000 and calc["source_actuel"] == "rubriques"
     assert calc["base_2027_annuel"] == 300_000 and calc["base_2027_mensuel"] == 25_000 and calc["apps_mensuel"] == 30_000
-    assert calc["h2027_mensuel"] == 55_000 and calc["h2027_annuel"] == 300_000 + 12 * 30_000 and calc["ecart_mensuel"] == -45_000
+    # 1 % du CA ÷ 12 (25 000) + socle des applications (10 000) + applications (30 000)
+    assert calc["socle_mensuel"] == 10_000
+    assert calc["h2027_mensuel"] == 65_000 and calc["h2027_annuel"] == 300_000 + 12 * (10_000 + 30_000) and calc["ecart_mensuel"] == -35_000
     assert calc["cga_total"] == 86_000 and calc["missions_cochees"] == 4
     # Honoraire actuel saisi directement : il prime sur les rubriques.
     assert pf.calcul_honoraires({**h, "actuel": {"montant": 80_000, "periode": "M"}})["actuel_mensuel"] == 80_000
@@ -239,7 +242,7 @@ def test_fiche_honoraires_derive_prestations_honoraires_et_offre():
     assert out["honoraires_mensuels"] == 100_000 and out["honoraires_2027"] == 25_000
     assert len(out["prestations"]) == 4 and out["offre"] == {"apps": ["sellflow"]}
     offre = pf.offre_chiffree({**out, "comptes_apps": {}}, {"sellflow": {"prix_mensuel": 40_000}})
-    assert offre["total_2027"] == 50_000 and offre["lignes"][0]["prix_mensuel"] == 25_000
+    assert offre["total_2027"] == 60_000 and offre["lignes"][0]["prix_mensuel"] == 25_000
     # Sans CA dans la fiche, celui des chiffres envoyés avec elle sert.
     assert pf.valider({"honoraires": {}, "chiffres": {"ca": 24_000_000}})["honoraires_2027"] == 20_000
     # Une fiche vide ne touche pas aux honoraires déjà connus.
@@ -284,8 +287,8 @@ def test_fiche_honoraires_enregistree_par_client(client, h):
     assert r.status_code == 200, r.text
     fiche = client.get(f"/api/admin/portefeuille/{pid}", headers=h).json()
     assert fiche["honoraires"]["interlocuteur"] == "M. Kouassi, gérant" and fiche["honoraires_mensuels"] == 100_000
-    assert fiche["honoraires_calcul"]["h2027_mensuel"] == 55_000 and fiche["honoraires_calcul"]["cga_total"] == 86_000
-    assert fiche["offre_2027"]["choisies"] == ["sellflow"] and fiche["offre_2027"]["total_2027"] == 50_000
+    assert fiche["honoraires_calcul"]["h2027_mensuel"] == 65_000 and fiche["honoraires_calcul"]["cga_total"] == 86_000
+    assert fiche["offre_2027"]["choisies"] == ["sellflow"] and fiche["offre_2027"]["total_2027"] == 60_000
     ligne = par_nom(client, h, "Atelier Démo")
     assert ligne["honoraires"]["groupes"]["compta"]["montant"] == 50_000 and ligne["effectif"] == 6
     r = client.patch(f"/api/admin/portefeuille/{pid}", json={"honoraires": {"missions": {"tva": {"coche": 1}}}}, headers=h)

@@ -23,7 +23,7 @@ from test_formulaire_360 import SAISIE, post
 from test_rapport_6_pages import COUPON_COURT, courrier, donnees, pages, rediger
 
 CLES_OBJET = {"statut", "motif", "source", "ca", "ca_documents", "ecart_pct", "annuel", "mensuel", "minimum_applique", "taux", "minimum", "plafond", "titre",
-              "actuel_annuel", "actuel_mensuel", "calcule_annuel"}
+              "actuel_annuel", "actuel_mensuel", "calcule_annuel", "socle_mensuel", "total_mensuel", "total_annuel"}
 MENSUEL_100K = {"montant": 100_000, "periode": "M"}  # un ancien client qui paie 100 000 F par mois (valeur fictive)
 
 
@@ -61,6 +61,17 @@ def test_arrondi_au_franc_moitie_vers_le_haut():
     # mensuel : 60 006 / 12 = 5 000,50 -> 5 001 (le pair donnerait 5 000)
     h = calculer(6_000_600, None)
     assert (h["annuel"], h["mensuel"]) == (60_006, 5_001)
+
+
+def test_socle_des_applications_ajoute_au_total():
+    """Socle des applications : 10 000 F par mois, ajouté à l'honoraire calculé (honoraire annuel et mensuel inchangés)."""
+    assert honoraires_calcules.SOCLE_APPLICATIONS_MENSUEL == 10_000
+    h = calculer(125_000_000, None)
+    assert (h["annuel"], h["mensuel"], h["socle_mensuel"]) == (1_250_000, 104_167, 10_000)
+    assert (h["total_mensuel"], h["total_annuel"]) == (114_167, 1_370_000)
+    for autre in (calculer(None, None), calculer(250_000_000, None), calculer(50_000_000, 125_000_000),
+                  calculer(5_000_000, None, actuel=MENSUEL_100K)):
+        assert autre["statut"] != "CALCULE" and autre["total_mensuel"] is None and autre["total_annuel"] is None
 
 
 def test_plafond_au_dela_de_200_millions_sur_devis():
@@ -658,7 +669,8 @@ def test_page_5_calculee_ancien_client(settings):
     p5 = espaces(p5)
     for attendu in ("etiquette: Votre honoraire 2027", "titre: Votre charte d'honoraires 2027", "ligne: Chiffre d'affaires retenu | 125 000 000 F CFA",
                     "petit: Chiffre d'affaires lu dans vos documents.", "petit: Barème : 1 % du chiffre d'affaires, minimum 60 000 F CFA par an.",
-                    "total: Honoraire annuel 2027 | 1 250 000 F CFA", "ligne: soit par mois | 104 167 F CFA",
+                    "ligne: Honoraire annuel 2027 | 1 250 000 F CFA", "ligne: soit par mois | 104 167 F CFA",
+                    "ligne: Socle des applications | 10 000 F CFA par mois", "total: Total mensuel 2027 | 114 167 F CFA",
                     "note: Aperçu à confirmer avec votre collaborateur lors de l'entretien.", "etiquette: Vos deux documents",
                     "**1.** Ce dossier de mesures", "**2.** Votre planning 2027, avec le minimum à payer", "```decision"):
         assert attendu in p5, attendu
@@ -669,7 +681,8 @@ def test_page_5_calculee_minimum_applique(settings):
     d = donnees()
     d["ia"]["compte_resultat"]["chiffre_affaires_ht"]["valeur"] = 4_000_000
     p5 = espaces(pages(rediger(settings, d)[0])[4])
-    assert "ligne: Chiffre d'affaires retenu | 4 000 000 F CFA" in p5 and "total: Honoraire annuel 2027 | 60 000 F CFA" in p5
+    assert "ligne: Chiffre d'affaires retenu | 4 000 000 F CFA" in p5 and "ligne: Honoraire annuel 2027 | 60 000 F CFA" in p5
+    assert "total: Total mensuel 2027 | 15 000 F CFA" in p5
     assert "ligne: soit par mois | 5 000 F CFA" in p5 and "Le minimum annuel s'applique à votre chiffre d'affaires." in p5
 
 
@@ -677,7 +690,7 @@ def test_page_5_prospect_avec_chiffre_ecrit(settings):
     p5, _ = carte(settings, type_client="PROSPECT", ca_exact=125_000_000)
     p5 = espaces(p5)
     assert "etiquette: Aperçu" in p5 and "titre: Votre offre DC-KNOWING" in p5 and "petit: Chiffre d'affaires que vous avez indiqué." in p5
-    assert "total: Honoraire annuel 2027 | 1 250 000 F CFA" in p5 and "Votre charte d'honoraires" not in p5 and "votre courrier" not in p5.lower()
+    assert "ligne: Honoraire annuel 2027 | 1 250 000 F CFA" in p5 and "Votre charte d'honoraires" not in p5 and "votre courrier" not in p5.lower()
 
 
 def test_page_5_chiffres_saisis(settings):
@@ -713,14 +726,24 @@ def test_page_5_a_calculer_ecart(settings):
     assert resume["honoraire_calcule"]["motif"] == "ECART" and resume["honoraire_calcule"]["ecart_pct"] == 60.0
 
 
+def test_page_5_a_calculer_ecart_ecrit_l_honoraire_actuel(settings):
+    """Ancien client dont le chiffre d'affaires saisi diverge des documents : pas de montant calculé, mais l'honoraire qu'il a indiqué reste écrit."""
+    d = donnees(ca_exact=12_500_000, honoraire_actuel={"montant": 5_000, "periode": "M"})  # 12,5 M saisis, 125 M dans les documents
+    md, resume = rediger(settings, d)
+    p5 = espaces(pages(md)[4])
+    assert resume["honoraire_calcule"]["motif"] == "ECART" and resume["honoraire_calcule"]["actuel_mensuel"] == 5_000
+    assert "Le chiffre d'affaires indiqué diffère de celui de vos documents." in p5 and "ligne: Honoraire actuel | 5 000 F CFA par mois" in p5
+    assert "Honoraire annuel 2027" not in p5 and "Socle des applications" not in p5
+
+
 def test_page_5_le_chiffre_ecrit_est_retenu_dans_la_tolerance(settings):
     p5, _ = carte(settings, ca_exact=130_000_000)  # 4 % d'écart avec les 125 M des documents
-    assert "ligne: Chiffre d'affaires retenu | 130 000 000 F CFA" in espaces(p5) and "total: Honoraire annuel 2027 | 1 300 000 F CFA" in espaces(p5)
+    assert "ligne: Chiffre d'affaires retenu | 130 000 000 F CFA" in espaces(p5) and "ligne: Honoraire annuel 2027 | 1 300 000 F CFA" in espaces(p5)
 
 
 def test_page_5_calculee_avec_honoraire_actuel_par_mois_et_par_an(settings):
     mois = espaces(pages(rediger(settings, donnees(honoraire_actuel=MENSUEL_100K))[0])[4])
-    assert "ligne: Honoraire actuel | 100 000 F CFA par mois" in mois and "total: Honoraire annuel 2027 | 1 250 000 F CFA" in mois
+    assert "ligne: Honoraire actuel | 100 000 F CFA par mois" in mois and "ligne: Honoraire annuel 2027 | 1 250 000 F CFA" in mois
     assert mois.index("Honoraire actuel") < mois.index("Honoraire annuel 2027")
     an = espaces(pages(rediger(settings, donnees(honoraire_actuel={"montant": 1_200_000, "periode": "A"}))[0])[4])
     assert "ligne: Honoraire actuel | 1 200 000 F CFA par an" in an
@@ -789,7 +812,7 @@ def test_le_niveau_compact_ne_retire_que_les_lignes_d_appoint(settings):
     assert "Le minimum annuel s'applique" in p0 and "Le minimum annuel s'applique" not in p1 and "petit: Chiffre d'affaires lu dans vos documents." in p1
     assert "petit: Chiffre d'affaires lu dans vos documents." not in p2
     for p in (p0, p1, p2):  # les montants et le barème restent à tous les niveaux
-        assert "total: Honoraire annuel 2027 | 60 000 F CFA" in p and "ligne: soit par mois | 5 000 F CFA" in p and "petit: Barème : 1 %" in p
+        assert "ligne: Honoraire annuel 2027 | 60 000 F CFA" in p and "total: Total mensuel 2027 | 15 000 F CFA" in p and "ligne: soit par mois | 5 000 F CFA" in p and "petit: Barème : 1 %" in p
 
 
 def test_page_1_ne_promet_plus_un_document_d_honoraires(settings):
@@ -805,7 +828,7 @@ def test_resume_du_rapport_porte_l_honoraire(settings):
 def test_rapport_sans_analyse_des_ratios_calcule_quand_meme(settings):
     """Si l'analyse des ratios a échoué en amont, la page 5 est tout de même établie (le chiffre d'affaires vient des données lues)."""
     md, resume = rediger(settings, donnees(ca_exact=120_000_000), avec_ratios=False)
-    assert resume["honoraire_calcule"]["ca"] == 120_000_000 and "total: Honoraire annuel 2027 | 1 200 000 F CFA" in espaces(pages(md)[4])
+    assert resume["honoraire_calcule"]["ca"] == 120_000_000 and "ligne: Honoraire annuel 2027 | 1 200 000 F CFA" in espaces(pages(md)[4])
 
 
 # ------------------------------------------------------------------ lecture du chiffre d'affaires dans le bilan (IA simulée)
@@ -941,7 +964,9 @@ def test_les_rubriques_du_chiffre_d_affaires_restent_lisibles_pour_l_ia(tmp_path
 # ------------------------------------------------------------------ garde-fous du dépôt
 def test_aucun_montant_de_frais_dans_le_rapport_calcule(settings):
     md = espaces(rediger(settings, donnees())[0])
-    assert "frais d'entrée" not in md.lower() and "hors honoraires" not in md.lower() and "10 000" not in md
+    assert "frais d'entrée" not in md.lower() and "hors honoraires" not in md.lower()
+    # seul le socle des applications (10 000 F par mois) s'ajoute à l'honoraire calculé (demande du 17 décembre 2026)
+    assert md.count("10 000 F CFA") == 1 and "ligne: Socle des applications | 10 000 F CFA par mois" in md
 
 
 def test_le_schema_expose_la_borne_du_formulaire():

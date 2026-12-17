@@ -741,8 +741,11 @@ def carte_honoraire(h: dict, compact: int, actuel: dict | None = None) -> list[s
     elif h["statut"] == "A_CALCULER":
         gauche.append("texte: Votre honoraire 2027 sera calculé avec votre collaborateur à partir de votre chiffre d'affaires exact."
                       + (" Le chiffre d'affaires indiqué diffère de celui de vos documents." if h["motif"] == "ECART" else ""))
-    else:
-        taux = nombre(float(honoraires_calcules.TAUX) * 100, 0)
+    if h["statut"] != "CALCULE" and h["motif"] != "INFERIEUR_ACTUEL" and h.get("actuel_annuel") and actuel:
+        # l'honoraire que le client a indiqué reste écrit (repère pour l'entretien) ; au-dessus du barème, aucun montant n'est écrit
+        gauche.append(f"ligne: Honoraire actuel | {montant_cfa(actuel['montant'])} {'par an' if actuel['periode'] == 'A' else 'par mois'}")
+    if h["statut"] == "CALCULE":
+        taux =nombre(float(honoraires_calcules.TAUX) * 100, 0)
         gauche += [f"ligne: Chiffre d'affaires retenu | {montant_cfa(h['ca'])}"]
         if compact < 2:
             gauche.append(f"petit: {SOURCE_CA[h['source']]}")
@@ -751,8 +754,13 @@ def carte_honoraire(h: dict, compact: int, actuel: dict | None = None) -> list[s
             gauche.append("petit: Le minimum annuel s'applique à votre chiffre d'affaires.")
         if h["actuel_annuel"] and actuel:  # honoraire que le client paie aujourd'hui, dans la période qu'il a indiquée
             gauche.append(f"ligne: Honoraire actuel | {montant_cfa(actuel['montant'])} {'par an' if actuel['periode'] == 'A' else 'par mois'}")
-        gauche += [f"total: Honoraire annuel 2027 | {montant_cfa(h['annuel'])}", f"ligne: soit par mois | {montant_cfa(h['mensuel'])}",
-                   "note: Aperçu à confirmer avec votre collaborateur lors de l'entretien."]
+        gauche += [f"ligne: Honoraire annuel 2027 | {montant_cfa(h['annuel'])}", f"ligne: soit par mois | {montant_cfa(h['mensuel'])}"]
+        if h.get("total_mensuel") is not None:  # socle des applications (honoraires_calcules.SOCLE_APPLICATIONS_MENSUEL)
+            gauche += [f"ligne: Socle des applications | {montant_cfa(h['socle_mensuel'])} par mois",
+                       f"total: Total mensuel 2027 | {montant_cfa(h['total_mensuel'])}"]
+        else:  # objet rangé avant l'ajout du socle : l'honoraire annuel reste le total
+            gauche[-2] = gauche[-2].replace("ligne: Honoraire annuel 2027", "total: Honoraire annuel 2027", 1)
+        gauche.append("note: Aperçu à confirmer avec votre collaborateur lors de l'entretien.")
     droite = ["style: blanc", "etiquette: Vos deux documents", "texte: **1.** Ce dossier de mesures", "texte: **2.** Votre planning 2027, avec le minimum à payer"]
     return ["```cartes", "largeurs: 62,38", *gauche, "---", *droite, "```"]
 

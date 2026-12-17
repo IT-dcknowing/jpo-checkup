@@ -122,7 +122,8 @@ class Component extends DCLogic {
     const n = (v) => this.entierOuNull(v);
     return { statut: h.statut, motif: h.motif || null, source: h.source || null, ca: n(h.ca), ca_documents: n(h.ca_documents), ecart_pct: n(h.ecart_pct), annuel: n(h.annuel), mensuel: n(h.mensuel),
       minimum_applique: !!h.minimum_applique, taux: n(h.taux), minimum: n(h.minimum), plafond: n(h.plafond), titre: typeof h.titre === 'string' ? h.titre : '',
-      actuel_annuel: n(h.actuel_annuel), actuel_mensuel: n(h.actuel_mensuel), calcule_annuel: n(h.calcule_annuel), ca_saisi: n(caSaisi) };
+      actuel_annuel: n(h.actuel_annuel), actuel_mensuel: n(h.actuel_mensuel), calcule_annuel: n(h.calcule_annuel), ca_saisi: n(caSaisi),
+      socle_mensuel: n(h.socle_mensuel), total_mensuel: n(h.total_mensuel), total_annuel: n(h.total_annuel) };
   }
   nb(n) { return new Intl.NumberFormat('fr-FR').format(n).replace(/[  ]/g, ' '); }
   /* Intitulé court d'un honoraire calculé (info-bulle de la colonne « Charte ») */
@@ -148,6 +149,11 @@ class Component extends DCLogic {
     }
     /* Honoraire que le client paie aujourd'hui, s'il est connu (saisi par le client ou par le cabinet) */
     if (h.actuel_annuel != null) rows.push({ k: 'act', l: 'Honoraire actuel', v: F(h.actuel_annuel) + ' par an' + (h.actuel_mensuel != null ? ' (soit ' + F(h.actuel_mensuel) + ' par mois)' : '') });
+    /* Socle des applications (10 000 F par mois) ajouté à l'honoraire calculé : absent des objets rangés avant le 17 décembre après-midi */
+    if (h.statut === 'CALCULE' && h.total_mensuel != null) {
+      if (h.socle_mensuel != null) rows.push({ k: 'soc', l: 'Socle des applications', v: F(h.socle_mensuel) + ' par mois' });
+      rows.push({ k: 'tot', l: 'Total mensuel 2027, socle compris', v: F(h.total_mensuel) + (h.total_annuel != null ? ' (soit ' + F(h.total_annuel) + ' par an)' : '') });
+    }
     if (h.statut !== 'A_CALCULER' && h.titre) rows.push({ k: 'tit', l: 'Intitulé dans le rapport', v: h.titre });
     const total = h.statut === 'CALCULE' && h.annuel != null;
     const dans = pfx === 'c' ? 'dans la section «\u00A0Activité\u00A0» ci-dessous' : 'dans «\u00A0Compléter le dossier\u00A0»';

@@ -239,12 +239,12 @@
      d'affaires de l'analyse qui divergent de plus de la tolérance = « à calculer » (motif ECART). Écart démo calculé par rapport au chiffre des documents.
      Honoraire actuel (facultatif, { montant, periode 'M' | 'A' }) : s'il dépasse le calcul du barème, le statut devient A_CALCULER / INFERIEUR_ACTUEL (aucun montant n'est annoncé au client).
      Sert aux dossiers fictifs de l'espace conseillers et à leur régénération ; en réel, c'est le serveur qui calcule. */
-  var BAREME_DEMO = { taux: 0.01, minimum: 60000, plafond: 200000000, tolerance: 0.10 };
+  var BAREME_DEMO = { taux: 0.01, minimum: 60000, plafond: 200000000, tolerance: 0.10, socle: 10000 };
   function honoraireDemo(caDeclare, caDocuments, sourceDocuments, ancienClient, actuel) {
     var B = BAREME_DEMO, valide = function (v) { return typeof v === 'number' && isFinite(v) && v > 0 && Math.floor(v) === v; };
     var d = valide(caDeclare) ? caDeclare : null, a = valide(caDocuments) ? caDocuments : null;
     var h = { statut: 'A_CALCULER', motif: null, source: null, ca: null, ca_documents: a, ecart_pct: null, annuel: null, mensuel: null, minimum_applique: false, actuel_annuel: null, actuel_mensuel: null, calcule_annuel: null,
-      taux: B.taux, minimum: B.minimum, plafond: B.plafond, titre: ancienClient ? 'Votre charte d’honoraires 2027' : 'Votre offre DC-KNOWING' };
+      socle_mensuel: B.socle, total_mensuel: null, total_annuel: null, taux: B.taux, minimum: B.minimum, plafond: B.plafond, titre: ancienClient ? 'Votre charte d’honoraires 2027' : 'Votre offre DC-KNOWING' };
     if (actuel && valide(actuel.montant)) { h.actuel_annuel = actuel.periode === 'A' ? actuel.montant : actuel.montant * 12; h.actuel_mensuel = Math.round(h.actuel_annuel / 12); }
     if (d == null && a == null) { h.motif = 'ABSENT'; return h; }
     var ca = d != null ? d : a, source = d != null ? 'DECLARE' : (sourceDocuments === 'SAISIE' ? 'SAISIE' : 'DOCUMENTS');
@@ -258,6 +258,7 @@
     var annuel = Math.max(B.minimum, Math.round(brut)); h.calcule_annuel = annuel;
     if (h.actuel_annuel != null && annuel < h.actuel_annuel) { h.motif = 'INFERIEUR_ACTUEL'; return h; }
     h.statut = 'CALCULE'; h.annuel = annuel; h.minimum_applique = brut < B.minimum; h.mensuel = Math.round(annuel / 12);
+    h.total_mensuel = h.mensuel + B.socle; h.total_annuel = annuel + 12 * B.socle; /* socle des applications, 10 000 F par mois */
     return h;
   }
   /* Import fictif : un .docx = un courrier, un .zip = deux courriers ; rien n'est lu dans les fichiers choisis */
