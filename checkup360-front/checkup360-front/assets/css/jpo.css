@@ -39,6 +39,10 @@ a{color:#000000}a:hover{color:#262626}
 .in::placeholder{color:#6B6B6B}
 .in:focus{outline:none;border-color:#000000;box-shadow:0 0 0 3px #FFFFFF,0 0 0 6px #000000}
 .in.err{border-color:#DC2626;background:#FEE2E2}
+/* Montant + période (honoraire actuel) : champ et liste côte à côte, la liste garde sa largeur */
+.amt{display:flex;gap:8px;align-items:center}
+.amt .in{min-width:0}
+.amt .amt-per{flex:0 0 auto;width:auto;min-width:104px}
 .hint{font-size:12px;color:#525252;line-height:1.45}
 .hint.e{color:#DC2626;font-weight:600;animation:up .25s both}
 .seg{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:0 14px;border:1.5px solid #E0E0E0;border-radius:12px;background:#FFFFFF;font:600 13px "Plus Jakarta Sans",sans-serif;color:#000000;cursor:pointer;transition:background .2s,border-color .2s,color .2s,transform .2s}
@@ -103,6 +107,10 @@ textarea.in{min-height:84px;padding:12px 16px;line-height:1.5;resize:vertical}
 .mode.on{background:#FFF8D6}
 .mode::before{content:"";flex:none;display:grid;place-items:center;width:22px;height:22px;margin-top:1px;border:2px solid #000000;border-radius:7px;background:#FFFFFF;font:800 14px/1 Sora,sans-serif;color:#FFD700}
 .mode.on::before{content:"✓";background:#000000}
+.mode[disabled]{opacity:.55;cursor:wait;transform:none}
+.mode span{min-width:0;overflow-wrap:anywhere}
+/* Courrier d'honoraires 2027 : la carte ne doit jamais déborder, même avec une référence ou un libellé de coupon long */
+.charte{min-width:0}.charte .rrow{flex-wrap:wrap}.charte .rrow dd{min-width:0}.charte .rrow dt{flex:1 1 auto;min-width:0}
 .chf{display:flex;flex-direction:column;gap:10px;border:1.5px solid #E0E0E0;border-radius:16px;padding:16px;background:#FFFFFF}
 .chf-row{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) minmax(0,1fr);gap:10px;align-items:center;font-size:13px;font-weight:600}
 .chf-head{font:700 11px "Plus Jakarta Sans",sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#525252}

@@ -11,7 +11,7 @@ from .depot import ELEMENT_DONNEES, ErreursDepot, formulaire_incomplet
 CLES_REPONSES = (
     "raison_sociale", "ncc", "secteur", "effectif", "commune", "contact_nom", "contact_telephone", "forme_juridique", "tranche_ca",
     "regime_fiscal", "factures_mois", "activite", "tva_exoneree", "fne", "statut_dgi", "statut_cnps", "statut_its", "statut_cmu",
-    "statut_disa", "obligations", "financement", "cap_2027",
+    "statut_disa", "obligations", "financement", "cap_2027", "ca_exact", "honoraire_actuel",
 )
 BLOCS = ("activite", "obligations", "financement", "cap_2027")  # corrections fusionnées clé par clé avec le bloc enregistré
 STATUTS_FORM = {"statut_dgi": "dgi", "statut_cnps": "cnps", "statut_its": "its", "statut_cmu": "cmu", "statut_disa": "disa"}

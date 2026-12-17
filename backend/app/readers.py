@@ -171,18 +171,27 @@ def read_file(path: Path) -> ReadResult:
     return {"csv": read_csv, "xlsx": read_xlsx, "pdf": read_pdf}[kind](path)
 
 
+# Lignes qui donnent le chiffre d'affaires d'un compte de résultat ou d'une liasse : jamais écartées par la troncature (les annexes
+# d'une liasse, très longues, sinon les repousseraient hors du texte transmis à l'IA, et le chiffre d'affaires serait introuvable).
+LIGNE_CA = re.compile(r"chiffre d.affaires|ventes? de marchandises|produits? fabriqu|travaux.{0,25}services vendus|produits? accessoires", re.I)
+MAX_LIGNES_CA = 30
+MAX_CARACTERES_LIGNE_CA = 300
+
+
 def fit_budget(text: str, budget: int) -> str:
-    """Tronque à `budget` caractères en gardant d'abord l'en-tête puis les lignes de totaux
+    """Tronque à `budget` caractères en gardant d'abord l'en-tête, les lignes du chiffre d'affaires, puis les lignes de totaux
     (numéros de compte courts : classes et sous-classes SYSCOHADA), puis le détail dans l'ordre."""
     if len(text) <= budget:
         return text
     lines = text.splitlines()
     head, rest = lines[:5], lines[5:]
-    summary = [l for l in rest if re.match(r"^\s*\d{1,3}\b", l)]
+    ca = [l for l in rest if len(l) <= MAX_CARACTERES_LIGNE_CA and LIGNE_CA.search(l)][:MAX_LIGNES_CA]
+    ca_set = set(ca)
+    summary = [l for l in rest if l not in ca_set and re.match(r"^\s*\d{1,3}\b", l)]
     summary_set = set(summary)
-    detail = [l for l in rest if l not in summary_set]
+    detail = [l for l in rest if l not in summary_set and l not in ca_set]
     out, used = [], 0
-    for l in head + summary + detail:
+    for l in head + ca + summary + detail:
         if used + len(l) + 1 > budget - 40:
             break
         out.append(l)

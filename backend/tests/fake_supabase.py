@@ -34,12 +34,15 @@ def _match(row: dict, key: str, cond: str) -> bool:
     return ok != neg
 
 
+UNIQUES = {"chartes_catalogue": ("reference",), "chartes_honoraires": ("rapport_id",)}
+
+
 class FakeSupabase:
     RESERVED = {"select", "order", "limit"}
 
     def __init__(self) -> None:
         self.tables: dict[str, list[dict]] = {k: [] for k in ("profiles", "rapports", "documents", "entretiens", "audit_logs", "compteurs",
-                                                              "quotas", "satisfaction")}
+                                                              "quotas", "satisfaction", "chartes_catalogue", "chartes_honoraires")}
         self.satisfaction_fails = False  # simule une panne d'insertion de la table satisfaction
         self.storage: dict[str, dict[str, bytes]] = {"documents": {}, "rapports": {}}
         self.users: dict[str, dict] = {}       # jeton -> utilisateur
@@ -92,6 +95,9 @@ class FakeSupabase:
             if table == "documents":
                 r.setdefault("rapport_id", None)
                 r.setdefault("categorie", "autre")
+            for colonne in UNIQUES.get(table, ()):  # contraintes « unique » des tables chartes_* (409 comme PostgREST)
+                if r.get(colonne) is not None and any(x.get(colonne) == r[colonne] for x in self.tables[table]):
+                    raise SupabaseError(409, f"duplicate key value violates unique constraint ({colonne})")
             if table == "audit_logs":
                 r.setdefault("horodatage", _now())
             else:
@@ -114,6 +120,9 @@ class FakeSupabase:
             ids = {r["id"] for r in rows}
             self.tables["documents"] = [d for d in self.tables["documents"] if d["rapport_id"] not in ids]
             self.tables["entretiens"] = [e for e in self.tables["entretiens"] if e["rapport_id"] not in ids]
+            for c in self.tables["chartes_honoraires"]:  # « on delete set null » : la réponse du client survit à la purge du dossier
+                if c["rapport_id"] in ids:
+                    c["rapport_id"] = None
         return copy.deepcopy(rows)
 
     def rpc(self, fn, args):

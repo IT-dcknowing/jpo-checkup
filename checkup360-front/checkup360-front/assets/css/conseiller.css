@@ -64,6 +64,31 @@ table.t{width:100%;border-collapse:collapse;font-size:14px;min-width:900px}
 .t tr.new td{animation:flash 2.4s ease-out both}
 .rowbtn{background:none;border:0;padding:4px 0;font:700 14px "Plus Jakarta Sans",sans-serif;color:#000000;cursor:pointer;text-align:left;border-radius:6px;text-decoration:underline;text-decoration-color:transparent;text-underline-offset:3px;transition:text-decoration-color .2s}
 .rowbtn:hover{text-decoration-color:#FFD700}
+/* Chartes d'honoraires : tableau du catalogue, import, bloc courrier d'un dossier */
+table.t.top td{vertical-align:top}
+table.chtab th,table.chtab td{padding-left:10px;padding-right:10px}
+table.chtab .btn-sm{padding:0 10px}
+table.chtab .in{padding:0 10px;font-size:13px}
+table.chtab th{white-space:normal;line-height:1.3;vertical-align:bottom}
+.fpick:focus-within{box-shadow:0 0 0 3px #FFFFFF,0 0 0 6px #000000}
+.btn.wrap{white-space:normal;text-align:center;height:auto;padding-top:8px;padding-bottom:8px;line-height:1.25}
+.chb{min-width:0}
+.chal{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:4px}
+.chal li{font-size:12px;line-height:1.4;color:#92400E;background:#FEF3C7;border-radius:8px;padding:4px 8px;overflow-wrap:anywhere}
+.chal li::before{content:"\26A0\FE0E  "}
+/* Honoraire 2027 calculé : total annuel et mensualité */
+.amt{display:flex;gap:8px;align-items:center}
+.amt .in{min-width:0}
+.amt .amt-per{flex:0 0 auto;width:auto;min-width:104px}
+.hon-total{display:flex;flex-wrap:wrap;gap:2px 12px;align-items:baseline;justify-content:space-between;padding:12px 14px;border:1.5px solid #FFD700;background:#FEF9E7;border-radius:14px}
+.hon-k{font-size:13px;color:#525252;font-weight:600;flex:1 1 auto}
+.hon-v{font-size:20px;font-weight:700;line-height:1.2;margin-left:auto;text-align:right;overflow-wrap:anywhere}
+.hon-m{flex:1 0 100%;display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;font-size:13px;font-weight:600}
+.chfiles{list-style:none;margin:0;padding:0;display:grid;gap:6px;max-height:190px;overflow-y:auto}
+.chfiles li{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:8px 12px;border:1px solid #E0E0E0;border-radius:12px;font-size:13px}
+.chfiles li b{min-width:0;overflow-wrap:anywhere}
+.chres{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.chres>li{padding:10px 12px;border-radius:12px;font-size:14px;min-width:0}
 /* Compléter le dossier et Satisfaction */
 .note{padding:14px 16px;border:1.5px solid #FFD700;background:#FFF8D6;border-radius:14px;font-size:14px}
 textarea.in{min-height:84px;padding:12px 16px;line-height:1.5;resize:vertical}
@@ -84,6 +109,7 @@ select.in{cursor:pointer}
 .bar>i{display:block;height:100%;background:#000000;border-radius:999px;transition:width .6s cubic-bezier(.2,.8,.2,1)}
 .stripes{background:repeating-linear-gradient(-45deg,#FFD700 0 8px,#F2C200 8px 16px) !important;background-size:32px 100% !important;animation:stripes 1s linear infinite}
 .ov{position:fixed;inset:0;background:rgba(0,0,0,.45);backdrop-filter:blur(3px);z-index:50;animation:fade .2s both;display:flex;justify-content:flex-end}
+.drawer>div:last-child{max-height:45vh;overflow-y:auto}
 .drawer{width:min(480px,100%);height:100%;background:#FFFFFF;box-shadow:-24px 0 56px rgba(0,0,0,.14);display:flex;flex-direction:column;animation:drawer .35s cubic-bezier(.2,.9,.3,1) both}
 .ovc{position:fixed;inset:0;background:rgba(0,0,0,.55);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;padding:16px;z-index:60;animation:fade .2s both}
 .mdl{background:#FFFFFF;border-radius:28px;box-shadow:0 24px 56px rgba(0,0,0,.14);width:min(460px,100%);animation:pop .3s cubic-bezier(.2,.9,.3,1.15) both}

@@ -12,8 +12,10 @@ import hmac
 import io
 import logging
 import re
+import unicodedata
 import uuid
 from datetime import UTC, datetime, timedelta
+from urllib.parse import quote
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -22,13 +24,14 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
 from . import antivirus, completion, evenement, ics, satisfaction
+from . import chartes_etablies as chartes
 from . import depot as validation_depot
 from .config import Settings, get_settings
 from .db import DATE, NON_TRAITABLES, Database, DocumentsIndisponibles, QuotaDepasse, a_valider, now_iso
 from .llm import LLMClient, make_llm_client
 from .pipeline import FRONT_ETAPE, TYPES_FICHIERS, Pipeline
 from .readers import ALLOWED_EXT
-from .schemas import SECTEURS
+from .schemas import EMAIL_RE, SECTEURS
 from .security import (
     RateLimiter,
     account_fingerprint,
@@ -47,7 +50,11 @@ MSG_INTERROMPU = "Votre diagnostic n'a pas pu être produit automatiquement. Un 
 MSG_A_COMPLETER = "Dossier enregistré : votre collaborateur DC-KNOWING le complète et vous envoie votre rapport"
 PREFIXE_CABINET = "cabinet-"  # fichiers ajoutés par un conseiller : « {user_id}/cabinet-{uuid}.ext » (les autres viennent du client)
 MSG_NON_MODIFIABLE = "Ce dossier ne peut plus être modifié (rapport déjà envoyé ou traitement en cours)."
+MSG_CHARTE_A_TRAITER = "Courrier d'honoraires à traiter : confirmez le courrier de ce client ou choisissez « aucune » avant l'envoi."
 TYPES_CLIENT = ("ACTUEL", "REACTIVER", "PROSPECT")
+MAX_IMPORT_CHARTES = 8 * 1024 * 1024  # corps de l'import des courriers (Vercel limite une requête à 4,5 Mo ; en local, plus large)
+MAX_FICHIERS_IMPORT = 100
+NCC_VALIDE = re.compile(r"^\d{7}[A-Z]$")
 
 log = logging.getLogger("jpo.api")
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
@@ -58,6 +65,17 @@ def csv_sur(v):
     """Anti-injection de formules (Excel, Calc) : un texte qui commence par = + - @ (ou tabulation, retour chariot) est préfixé
     d'une apostrophe. Un texte vide reste vide."""
     return "'" + v if isinstance(v, str) and v[:1] in ("=", "+", "-", "@", "\t", "\r") else v
+
+
+def disposition_telechargement(nom: str) -> str:
+    """En-tête Content-Disposition d'un fichier au nom d'origine (accents compris) : repli ASCII + nom complet encodé (RFC 5987)."""
+    ascii_ = unicodedata.normalize("NFKD", nom).encode("ascii", "ignore").decode()
+    return f"attachment; filename=\"{re.sub(r'[^A-Za-z0-9._ -]', '_', ascii_) or 'courrier.docx'}\"; filename*=UTF-8''{quote(nom)}"
+
+
+def chemin_planning(docx_path: str, ext: str) -> str:
+    """Planning 2027 (« docx » ou « ics ») : rangé à côté du rapport, sous le même nom suivi de « -planning »."""
+    return docx_path[: -len(".docx")] + f"-planning.{ext}"
 
 
 def mark_interrupted(db: Database, job: dict) -> None:
@@ -71,8 +89,10 @@ def mark_interrupted(db: Database, job: dict) -> None:
 def purge(db: Database, sb: Supabase, s: Settings, max_lots: int = 200) -> dict:
     """Rétention (notice, spec §13) :
     - fichiers bruts : objets ET lignes documents supprimés après RETENTION_RAW_HOURS (24 h) ;
-    - dossiers : rapport Word/Markdown ET ligne rapports (formulaire, résultats, journal ; documents et entretiens en
-      cascade) supprimés après RETENTION_REPORT_DAYS (30 jours) ;
+    - dossiers : rapport Word/Markdown, planning 2027 (Word et agenda) ET ligne rapports (formulaire, résultats, journal ;
+      documents et entretiens en cascade) supprimés après RETENTION_REPORT_DAYS (30 jours). Le rattachement au courrier
+      d'honoraires et la réponse du client (chartes_honoraires) sont CONSERVÉS : la date limite de réponse (15 janvier) tombe
+      avant la fin de la rétention ;
     - journal d'audit : lignes de plus de RETENTION_AUDIT_DAYS supprimées ;
     - traitements interrompus passés en erreur.
     Lecture par lots supprimés au fur et à mesure : jamais tronquée par la limite max_rows de PostgREST."""
@@ -88,7 +108,9 @@ def purge(db: Database, sb: Supabase, s: Settings, max_lots: int = 200) -> dict:
         jobs = db.old_jobs_batch(timedelta(days=s.retention_report_days))
         if not jobs:
             break
-        sb.remove("rapports", [p for j in jobs for p in (j["chemin_fichier"], j["chemin_markdown"]) if p])
+        chemins = [p for j in jobs for p in (j["chemin_fichier"], j["chemin_markdown"]) if p]
+        chemins += [chemin_planning(j["chemin_fichier"], ext) for j in jobs if j["chemin_fichier"] for ext in ("docx", "ics")]
+        sb.remove("rapports", chemins)
         db.delete_jobs([j["id"] for j in jobs])
         n_rapports += len(jobs)
     db.purge_audit(s.audit_retention_days)
@@ -159,7 +181,7 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
 
     docs = (None, None) if s.production else ("/api/docs", "/api/openapi.json")
     app = FastAPI(title="DC-KNOWING — Check-up 360 (JPO)", version="3.1", docs_url=docs[0], openapi_url=docs[1], redoc_url=None)
-    app.add_middleware(CORSMiddleware, allow_origins=s.cors_origins, allow_methods=["GET", "POST", "PATCH", "DELETE"], allow_headers=["*"])
+    app.add_middleware(CORSMiddleware, allow_origins=s.cors_origins, allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"], allow_headers=["*"])
     app.state.db, app.state.pipeline, app.state.settings, app.state.sb = db, pipeline, s, sb
 
     @app.middleware("http")
@@ -243,10 +265,6 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
         """URL signée (7 jours) du rapport Word, nommée Diagnostic_DC-KNOWING_<référence>.docx au téléchargement."""
         return sb.signed_url("rapports", job["docx_path"], s.download_ttl, f"Diagnostic_DC-KNOWING_{job['ref']}.docx")
 
-    def chemin_planning(job: dict, ext: str) -> str:
-        """Planning 2027 (« docx » ou « ics ») : rangé à côté du rapport, sous le même nom suivi de « -planning »."""
-        return job["docx_path"][: -len(".docx")] + f"-planning.{ext}"
-
     def planning_pret(job: dict) -> bool:
         """Le planning a été produit avec le rapport (le pipeline le note dans le résumé) ; un rapport plus ancien n'en a pas."""
         return bool(job["docx_path"]) and bool((job["resume"] or {}).get("planning"))
@@ -256,8 +274,28 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
         jamais présenté comme prêt, ni ses résultats, ni son lien (voir a_valider)."""
         return "PDF" if a_valider(job) else FRONT_ETAPE[job["statut"]]
 
-    def summary(job: dict, booking: dict | None = None) -> dict:
-        """Résumé d'un diagnostic pour le visiteur (README du front, « Résumé d'un diagnostic »)."""
+    def chartes_visiteur(jobs: list[dict]) -> dict[str, dict]:
+        """Courrier d'honoraires de chaque dossier ENVOYÉ dont le courrier est CONFIRMÉ (vue du visiteur, par identifiant de dossier).
+        Une panne de lecture ne casse pas « Mes diagnostics » : le courrier n'est simplement pas annoncé."""
+        envoyes = [j for j in jobs if j["statut"] == "ENVOYE" and chartes.est_ancien_client(j)]
+        if not envoyes:
+            return {}
+        try:
+            lignes = db.chartes_de([j["id"] for j in envoyes])
+            if not any(lg["statut"] == "CONFIRMEE" for lg in lignes.values()):
+                return {}
+            catalogue = {c["id"]: c for c in db.catalogue()}
+        except Exception:  # noqa: BLE001
+            log.exception("courriers d'honoraires illisibles : non annoncés au visiteur")
+            return {}
+        vues = {j["id"]: chartes.vue_visiteur(j, lignes.get(j["id"]), catalogue.get((lignes.get(j["id"]) or {}).get("catalogue_id") or ""))
+                for j in envoyes}
+        return {k: v for k, v in vues.items() if v}
+
+    def summary(job: dict, booking: dict | None = None, charte: dict | None = None) -> dict:
+        """Résumé d'un diagnostic pour le visiteur (README du front, « Résumé d'un diagnostic »). `charte` : son courrier d'honoraires
+        (chartes_visiteur), absent tant que le dossier n'est pas envoyé avec un courrier confirmé. `ancien_client` : dossier d'un client
+        actuel ou réactivé ; `en_relecture` : son rapport est généré et attend la validation d'un collaborateur (jamais « envoyé »)."""
         attente = a_valider(job)
         done = job["statut"] in ("ENVOYE", "TERMINE") and not attente
         resume = job["resume"] or {}
@@ -265,7 +303,8 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
                "progression": job["progression"], "created_at": job["created_at"], "entretien": booking["heure"] if booking else None,
                "entretien_jour": booking["jour"] if booking else None, "jours_visite": job["jours_visite"],
                "email_envoye": bool(job["email_envoye_at"]), "rapport_disponible": bool(job["docx_path"]) and not attente,
-               "planning_disponible": planning_pret(job) and not attente}
+               "planning_disponible": planning_pret(job) and not attente, "charte": charte,
+               "ancien_client": chartes.est_ancien_client(job), "en_relecture": chartes.est_ancien_client(job) and attente}
         if done:
             out |= {"score_performance": job["score_performance"], "grade_performance": job["grade_performance"],
                     "score_conformite": job["score_conformite"], "grade_conformite": job["grade_conformite"],
@@ -388,11 +427,16 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
         manquants = valide.elements_manquants(len(ids))
         # réponses d'origine du visiteur (jamais modifiées ensuite : un conseiller complète le dossier ailleurs), mode des
         # données et chiffres saisis, rangés avec le dossier
-        marqueur = {"validation_requise": True} if manquants else {}  # dossier à compléter : son rapport sera validé avant envoi
+        # dossier à compléter, ou ancien client (rapport et courrier d'honoraires relus par un collaborateur) : validé avant tout envoi
+        marqueur = {"validation_requise": True} if manquants or form.type_client in chartes.ANCIENS_CLIENTS else {}
         db.update_job(job["id"], formulaire_origine=reponses, mode_donnees=valide.mode_donnees(len(ids)),
                       saisie_manuelle=valide.saisie.model_dump() if valide.saisie else None, elements_manquants=manquants, **marqueur)
         db.update_profile(user["id"], nom=form.contact_nom, entreprise=form.raison_sociale, telephone=form.contact_telephone)
         db.audit(job["id"], "visiteur", "depot", client_ip(request))
+        try:  # ancien client : son courrier d'honoraires est cherché dès le dépôt ; une panne ne fait jamais échouer le dépôt
+            chartes.rattacher(db, job)
+        except Exception:  # noqa: BLE001
+            log.exception("dossier %s : rattachement au courrier d'honoraires non fait (repris au traitement)", job["id"])
         if manquants:  # ni fichier ni chiffre, ou questions sans réponse : le dossier attend un conseiller, aucun traitement ne part
             pct = job["progression"]
             db.log_event(job["id"], "A_COMPLETER", pct, {"etape": "A_COMPLETER", "progression": pct, "message": MSG_A_COMPLETER,
@@ -446,7 +490,7 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
     @app.get("/api/diagnostics/{job_id}")
     def diagnostic(job_id: str, user: dict = Depends(visitor)):
         job = own_job(job_id, user)
-        return summary(job, db.get_booking(job_id))
+        return summary(job, db.get_booking(job_id), chartes_visiteur([job]).get(job_id))
 
     @app.get("/api/diagnostics/{job_id}/pdf")
     def lien_rapport(job_id: str, user: dict = Depends(visitor)):
@@ -463,7 +507,7 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
         if not planning_pret(job) or a_valider(job):
             raise HTTPException(404, "Planning indisponible")
         db.audit(job_id, "visiteur", "lien_planning")
-        return {"url": sb.signed_url("rapports", chemin_planning(job, "docx"), s.download_ttl, f"Planning_obligations_2027_{job['ref']}.docx"),
+        return {"url": sb.signed_url("rapports", chemin_planning(job["docx_path"], "docx"), s.download_ttl, f"Planning_obligations_2027_{job['ref']}.docx"),
                 "format": "docx"}
 
     @app.get("/api/diagnostics/{job_id}/planning.ics")
@@ -473,8 +517,40 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
         if not planning_pret(job) or a_valider(job):
             raise HTTPException(404, "Planning indisponible")
         db.audit(job_id, "visiteur", "agenda_planning")
-        return Response(sb.download("rapports", chemin_planning(job, "ics")), media_type="text/calendar; charset=utf-8",
+        return Response(sb.download("rapports", chemin_planning(job["docx_path"], "ics")), media_type="text/calendar; charset=utf-8",
                         headers={"Content-Disposition": f'attachment; filename="Planning_obligations_2027_{job["ref"]}.ics"'})
+
+    def courrier_disponible(job: dict) -> tuple[dict, dict] | None:
+        """(rattachement, courrier) si le dossier est ENVOYÉ avec un courrier d'honoraires CONFIRMÉ ; sinon None."""
+        ligne = db.charte_de(job["id"]) if chartes.est_ancien_client(job) and job["statut"] == "ENVOYE" else None
+        if not chartes.disponible(job, ligne):
+            return None
+        entree = db.catalogue_entree(ligne["catalogue_id"]) if ligne["catalogue_id"] else None
+        return (ligne, entree) if entree else None
+
+    @app.get("/api/diagnostics/{job_id}/charte")
+    def courrier_honoraires(job_id: str, user: dict = Depends(visitor)):
+        """Courrier d'honoraires 2027 (Word) du propriétaire du dossier, une fois le dossier envoyé et le courrier confirmé."""
+        job = own_job(job_id, user)
+        if not (dispo := courrier_disponible(job)):
+            raise HTTPException(404, "Courrier indisponible")
+        db.audit(job_id, "visiteur", "telechargement_charte")
+        return Response(sb.download("rapports", dispo[1]["fichier_path"]), media_type=chartes.DOCX_MIME,
+                        headers={"Content-Disposition": f'attachment; filename="Courrier_honoraires_2027_{job["ref"]}.docx"'})
+
+    @app.post("/api/diagnostics/{job_id}/charte/reponse")
+    def reponse_courrier(job_id: str, payload: dict, user: dict = Depends(visitor)):
+        """Réponse du client au coupon de son courrier : le code doit être l'un des choix du courrier ; la dernière réponse compte."""
+        job = own_job(job_id, user)
+        if not (dispo := courrier_disponible(job)):
+            raise HTTPException(409, "Votre courrier d'honoraires n'est pas disponible : vous ne pouvez pas y répondre en ligne.")
+        code = str(payload.get("code") or "")
+        try:
+            reponse = chartes.repondre(db, dispo[0], dispo[1], code)
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+        db.audit(job_id, "visiteur", f"reponse_charte : {code}"[:120])
+        return {"ok": True, "reponse": reponse}
 
     @app.post("/api/diagnostics/{job_id}/rappel")
     def rappel(job_id: str, user: dict = Depends(visitor)):
@@ -488,7 +564,8 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
     def mes_diagnostics(user: dict = Depends(visitor)):
         jobs = db.list_jobs(owner=user["id"])
         bookings = db.bookings_for([j["id"] for j in jobs])
-        return [summary(j, bookings.get(j["id"])) for j in jobs]
+        courriers = chartes_visiteur(jobs)
+        return [summary(j, bookings.get(j["id"]), courriers.get(j["id"])) for j in jobs]
 
     @app.get("/api/entretiens/creneaux")
     def creneaux(jour: str, user: dict = Depends(visitor)):
@@ -546,7 +623,7 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
         for job in db.delete_owner(user["id"]):
             chemins = [p for p in (job["docx_path"], job["md_path"]) if p]
             if job["docx_path"]:  # le planning 2027 et son agenda, rangés à côté du rapport
-                chemins += [chemin_planning(job, "docx"), chemin_planning(job, "ics")]
+                chemins += [chemin_planning(job["docx_path"], "docx"), chemin_planning(job["docx_path"], "ics")]
             sb.remove("rapports", chemins)
         db.audit(None, "visiteur", "effacement_donnees")  # ni identifiant ni IP : le compte n'existe plus
         sb.delete_user(user["id"])  # supprime aussi le profil et les documents restants (cascade)
@@ -645,8 +722,21 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
         return {"id": d["id"], "type": d.get("categorie") or "autre", "nom": d["nom_fichier"], "taille": d["taille"],
                 "ajoute_par": "cabinet" if cabinet else "client", "cree_le": d["created_at"]}
 
-    def admin_view(job: dict, booking: dict | None, detail: bool = False) -> dict:
+    def contexte_chartes(jobs: list[dict]) -> tuple[dict[str, dict], dict[str, dict]]:
+        """(rattachements des anciens clients par dossier, courriers du catalogue par identifiant) : lus une fois pour une liste."""
+        ids = [j["id"] for j in jobs if chartes.est_ancien_client(j)]
+        return (db.chartes_de(ids), {c["id"]: c for c in db.catalogue()}) if ids else ({}, {})
+
+    def honoraire_calcule(job: dict, ligne: dict | None) -> dict | None:
+        """Honoraire 2027 calculé du rapport (rangé dans son résumé à la génération). null : courrier d'honoraires confirmé (c'est lui
+        qui fait foi), rapport pas encore généré, ou rapport à régénérer (les réponses ont changé depuis : le chiffre serait périmé)."""
+        if (ligne or {}).get("statut") == "CONFIRMEE" or completion.REGENERER in job["elements_manquants"]:
+            return None
+        return (job["resume"] or {}).get("honoraire_calcule")
+
+    def admin_view(job: dict, booking: dict | None, detail: bool = False, ctx_chartes: tuple[dict, dict] | None = None) -> dict:
         form = job["form"]
+        lignes, catalogue = ctx_chartes if ctx_chartes is not None else contexte_chartes([job])
         attente = a_valider(job)
         out = {"id": job["id"], "job_id": job["id"], "reference": job["ref"], "nom_reel": form["raison_sociale"], "type_client": form["type_client"],
                "secteur": job["secteur"], "effectif": form["effectif"], "created_at": job["created_at"], "completed_at": job["completed_at"],
@@ -660,7 +750,10 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
                "plan_action": job["plan_action"], "erreur": job["erreur"], "pages": job["pages"],
                "lecture_partielle": bool(job["lecture_partielle"]), "modele_ia": job["modele_ia"], "email_envoye_at": job["email_envoye_at"],
                "mode_donnees": job["mode_donnees"], "elements_manquants": job["elements_manquants"], "planning_disponible": planning_pret(job),
-               "contact": {"nom": form["contact_nom"], "email": job["email"], "telephone": form["contact_telephone"]}}
+               "contact": {"nom": form["contact_nom"], "email": job["email"], "telephone": form["contact_telephone"]},
+               "charte": chartes.vue_conseiller(job, lignes.get(job["id"]), catalogue),
+               "honoraire_calcule": honoraire_calcule(job, lignes.get(job["id"])),
+               "ca_exact": form.get("ca_exact"), "honoraire_actuel": form.get("honoraire_actuel")}  # aussi dans « formulaire » du détail
         if detail:
             origine = job["formulaire_origine"]
             out |= {"saisie_manuelle": job["saisie_manuelle"],
@@ -681,25 +774,36 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
         else:  # les autres valeurs sont des étapes en base : A_COMPLETER, ERREUR, ENVOYE...
             jobs = db.list_jobs(jour, statut)
         bookings = db.bookings_for([j["id"] for j in jobs])
-        return [admin_view(j, bookings.get(j["id"])) for j in jobs]
+        ctx = contexte_chartes(jobs)
+        return [admin_view(j, bookings.get(j["id"]), ctx_chartes=ctx) for j in jobs]
+
+    def libelle_charte(ligne: dict | None, honoraire: dict | None) -> str:
+        """Colonne « Charte » : « établie » (courrier confirmé), « calculée » (honoraire calculé sur le chiffre d'affaires), sinon la
+        situation du courrier (suggérée, aucune, ou vide)."""
+        base = chartes.libelle_csv(ligne)
+        return base if base == "établie" else "calculée" if honoraire else base
 
     @app.get("/api/admin/diagnostics.csv")
     def admin_csv(request: Request, jour: str | None = None, user: str = Depends(admin_ecriture)):
         db.audit(None, user, "export_csv", client_ip(request))
         cols = ["reference", "entreprise", "contact", "email", "telephone", "type_client", "secteur", "effectif", "statut", "performance",
-                "conformite", "couverture_pct", "jours_visite", "entretien", "entretien_realise", "rappel_demande", "rappel_effectue", "cree_le"]
+                "conformite", "couverture_pct", "jours_visite", "entretien", "entretien_realise", "rappel_demande", "rappel_effectue", "cree_le",
+                "Charte", "Réponse"]
         buf = io.StringIO()
         w = csv.writer(buf, delimiter=";")
         w.writerow(cols)
         jobs = db.list_jobs(jour)
         bookings = db.bookings_for([j["id"] for j in jobs])
+        ctx = contexte_chartes(jobs)
         for j in jobs:
-            a = admin_view(j, bookings.get(j["id"]))
+            a = admin_view(j, bookings.get(j["id"]), ctx_chartes=ctx)
+            charte = a["charte"] or {}
             w.writerow([csv_sur(x) for x in (a["reference"], a["nom_reel"], a["contact"]["nom"], a["contact"]["email"], a["contact"]["telephone"],
                                           a["type_client"], a["secteur"], a["effectif"], a["statut"], a["score_performance"], a["score_conformite"],
                                           a["couverture_pct"], ", ".join(a["jours_visite"]),
                                           f"{a['entretien_jour']} {a['entretien']}" if a["entretien"] else None, int(a["entretien_realise"]), int(a["rappel_demande"]),
-                                          int(a["rappel_effectue"]), a["created_at"])])
+                                          int(a["rappel_effectue"]), a["created_at"], libelle_charte(ctx[0].get(j["id"]), a["honoraire_calcule"]),
+                                          (charte.get("reponse") or {}).get("libelle") or "")])
         name = f"diagnostics_{jour or 'tous'}.csv"
         return Response("﻿" + buf.getvalue(), media_type="text/csv; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
@@ -723,7 +827,7 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
         if not planning_pret(job):
             raise HTTPException(404, "Planning indisponible")
         db.audit(job_id, user, "lien_planning", client_ip(request))
-        return {"url": sb.signed_url("rapports", chemin_planning(job, "docx"), s.download_ttl, f"Planning_obligations_2027_{job['ref']}.docx"),
+        return {"url": sb.signed_url("rapports", chemin_planning(job["docx_path"], "docx"), s.download_ttl, f"Planning_obligations_2027_{job['ref']}.docx"),
                 "format": "docx"}
 
     @app.get("/api/admin/diagnostics/{job_id}/md")
@@ -737,7 +841,8 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
 
     @app.post("/api/admin/diagnostics/{job_id}/renvoyer")
     def admin_renvoyer(job_id: str, request: Request, user: str = Depends(admin_ecriture)):
-        any_job(job_id)
+        if a_valider(any_job(job_id)):  # un renvoi ne contourne pas la validation : il passerait le dossier à « envoyé »
+            raise HTTPException(409, "Ce rapport attend votre validation : utilisez « Valider l'envoi » (un renvoi ne le remplace pas).")
         try:
             pipeline.resend(job_id)
         except ValueError as e:
@@ -955,6 +1060,8 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
             raise HTTPException(409, "Seuls les rapports en attente de validation peuvent être envoyés.")
         if not job["docx_path"]:
             raise HTTPException(409, "Le rapport n'existe plus : régénérez-le.")
+        if chartes.est_ancien_client(job) and chartes.a_traiter(db.charte_de(job_id)):  # une décision humaine d'abord
+            return JSONResponse(status_code=409, content={"code": "charte_a_traiter", "detail": MSG_CHARTE_A_TRAITER})
         if not db.prendre_validation(job_id):  # une validation simultanée a déjà pris le dossier
             raise HTTPException(409, "Ce rapport est déjà en cours de validation.")
         try:
@@ -964,6 +1071,177 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
             db.audit(job_id, user, "validation_envoi_echec", client_ip(request))
             raise HTTPException(502, "Impossible d'envoyer l'e-mail pour le moment : le rapport reste à valider.") from None
         db.audit(job_id, user, "validation_envoi", client_ip(request))
+        return vue_detail(job_id)
+
+    # ------------------------------------------------------------------ courriers d'honoraires établis (conseillers)
+    def courrier_ou_404(charte_id: str) -> dict:
+        entree = db.catalogue_entree(charte_id) if UUID.match(charte_id) else None
+        if not entree:
+            raise HTTPException(404, "Courrier inconnu.")
+        return entree
+
+    def vue_courrier(entree: dict, liees: list[dict], refs: dict[str, str]) -> dict:
+        """Courrier du catalogue + les dossiers qui s'y rattachent (références publiques) et les réponses reçues (conservées après la
+        purge du dossier : sa référence est alors absente). Pas de contenu de courrier dans les journaux : seulement ici, pour le cabinet."""
+        propres = [lg for lg in liees if lg["catalogue_id"] == entree["id"]]
+
+        def nom(lg: dict) -> str | None:
+            return refs.get(lg.get("rapport_id") or "")
+
+        cles = ("id", "reference", "numero", "raison_sociale", "attention", "objet", "type_courrier", "honoraire_actuel", "honoraire_2027",
+                "formules", "date_effet", "date_reponse", "socle", "coupon", "alertes", "ncc", "email", "nom_fichier")
+        return {**{k: entree.get(k) for k in cles},
+                "dossiers": sorted(n for lg in propres if lg["statut"] == "CONFIRMEE" and (n := nom(lg))),
+                "dossiers_suggeres": sorted(n for lg in propres if lg["statut"] == "SUGGEREE" and (n := nom(lg))),
+                "reponses": [{"dossier": nom(lg), "code": lg["reponse"], "libelle": lg["reponse_libelle"], "le": lg["reponse_le"]}
+                             for lg in propres if lg.get("reponse")]}
+
+    def vues_courriers(entrees: list[dict]) -> list[dict]:
+        liees = db.chartes_liees()
+        refs = db.references_dossiers([lg["rapport_id"] for lg in liees if lg.get("rapport_id")])
+        return [vue_courrier(e, liees, refs) for e in entrees]
+
+    def rapports_a_refaire(ids: list[str]) -> None:
+        """Le rattachement ou le courrier d'un dossier dont le rapport est déjà généré a changé : ce rapport (page 5) est périmé,
+        le dossier repasse « à compléter / rapport à régénérer »."""
+        for job_id in dict.fromkeys(ids):
+            job = db.get_job(job_id)
+            if job and a_valider(job):
+                enregistrer_completion(job, {}, job["saisie_manuelle"], len(db.job_documents(job_id)), False)
+
+    def relancer_rattachements(courriers_modifies: set[str] = frozenset()) -> int:
+        """Après un import ou une modification d'e-mail/NCC : les dossiers d'anciens clients encore ouverts sont rapprochés des courriers ;
+        ceux dont le rapport est prêt et qui changent (ou dont le courrier confirmé a été mis à jour) sont à régénérer."""
+        modifies = chartes.rattacher_tous(db, db.list_jobs(limit=1000))
+        mis_a_jour = [lg["rapport_id"] for lg in db.chartes_liees()
+                      if lg.get("rapport_id") and lg["statut"] == "CONFIRMEE" and lg["catalogue_id"] in courriers_modifies]
+        rapports_a_refaire(modifies + mis_a_jour)
+        return len(modifies)
+
+    @app.get("/api/admin/chartes")
+    def admin_chartes(request: Request, user: str = Depends(admin_email)):
+        db.audit(None, user, "consultation_chartes", client_ip(request))
+        return {"chartes": vues_courriers(db.catalogue())}
+
+    def importer_courriers(recus: list[tuple[str, bytes]], user: str, ip: str) -> dict:
+        if not recus:
+            raise HTTPException(422, "Ajoutez au moins un courrier (.docx) ou une archive .zip de courriers.")
+        docx, ignores = chartes.deplier(recus)
+        sains = []
+        for nom, data in docx:  # contenu actif et antivirus, comme les autres dépôts
+            try:
+                antivirus.verifier(data, nom, ".docx", s.clamav_host, s.clamav_port, s.clamav_obligatoire)
+                sains.append((nom, data))
+            except antivirus.FichierRefuse as e:
+                ignores.append({"nom": nom, "motif": str(e)})
+        importes, refuses = chartes.importer(db, sb, sains)
+        for i in importes:  # la référence seulement : ni montant ni contenu dans le journal
+            db.audit(None, user, f"import_charte : {i['reference']} ({i['statut']})", ip)
+        ids = {c["id"] for c in db.catalogue() if c["reference"] in {i["reference"] for i in importes if i["statut"] == "mis_a_jour"}}
+        relancer_rattachements(ids)
+        return {"importes": importes, "ignores": ignores + refuses}
+
+    @app.post("/api/admin/chartes/import")
+    async def admin_chartes_import(request: Request, user: str = Depends(admin_ecriture)):
+        """Importe des courriers d'honoraires (multipart, champ « fichiers » : des .docx ou une archive .zip de .docx). Chaque courrier
+        est lu, rangé dans le stockage et ajouté au catalogue (clé : sa référence ; un second import met le courrier à jour)."""
+        try:
+            declare = int(request.headers.get("content-length") or 0)
+        except ValueError:
+            declare = 0
+        if declare > MAX_IMPORT_CHARTES + 512 * 1024:
+            raise HTTPException(413, f"{MAX_IMPORT_CHARTES // (1024 * 1024)} Mo maximum par import.")
+        form = await request.form(max_files=MAX_FICHIERS_IMPORT + 1)
+        try:
+            recus = []
+            for f in form.getlist("fichiers"):
+                if not hasattr(f, "filename"):  # champ texte du même nom : ignoré
+                    continue
+                if f.size is not None and f.size > MAX_IMPORT_CHARTES:
+                    raise HTTPException(413, f"« {f.filename} » : {MAX_IMPORT_CHARTES // (1024 * 1024)} Mo maximum par import.")
+                recus.append((f.filename or "", await f.read()))
+        finally:
+            await form.close()
+        return await run_in_threadpool(importer_courriers, recus, user, client_ip(request))
+
+    def valeur_ncc(brut) -> str | None:
+        texte = chartes.normaliser_ncc(str(brut)) if brut is not None else None
+        if texte is not None and not NCC_VALIDE.match(texte):
+            raise HTTPException(422, "NCC invalide : 7 chiffres suivis d'une lettre (exemple : 1234567A).")
+        return texte
+
+    def valeur_email(brut) -> str | None:
+        texte = str(brut).strip().lower() if brut is not None else ""
+        if texte and (len(texte) > 200 or not EMAIL_RE.match(texte)):
+            raise HTTPException(422, "Adresse e-mail invalide.")
+        return texte or None
+
+    @app.patch("/api/admin/chartes/{charte_id}")
+    def admin_chartes_modifier(charte_id: str, payload: dict, request: Request, user: str = Depends(admin_ecriture)):
+        """NCC et/ou e-mail du client sur le courrier : ils servent à retrouver le dossier (l'e-mail identique à celui de la session
+        confirme le courrier tout seul). Les dossiers encore ouverts sont rapprochés de nouveau."""
+        entree = courrier_ou_404(charte_id)
+        valeurs = {}
+        if "ncc" in payload:
+            valeurs["ncc"] = valeur_ncc(payload["ncc"])
+        if "email" in payload:
+            valeurs["email"] = valeur_email(payload["email"])
+        if not valeurs:
+            raise HTTPException(422, "Rien à modifier : indiquez « ncc » et/ou « email ».")
+        if any(entree.get(k) != v for k, v in valeurs.items()):
+            entree = db.catalogue_modifier(charte_id, valeurs) or entree
+            db.audit(None, user, f"modification_charte : {entree['reference']} ({', '.join(valeurs)})", client_ip(request))
+            relancer_rattachements()
+        return vues_courriers([entree])[0]
+
+    @app.get("/api/admin/chartes/{charte_id}/fichier")
+    def admin_chartes_fichier(charte_id: str, request: Request, user: str = Depends(admin_email)):
+        entree = courrier_ou_404(charte_id)
+        db.audit(None, user, f"telechargement_charte : {entree['reference']}", client_ip(request))
+        return Response(sb.download("rapports", entree["fichier_path"]), media_type=chartes.DOCX_MIME,
+                        headers={"Content-Disposition": disposition_telechargement(entree["nom_fichier"])})
+
+    @app.get("/api/admin/diagnostics/{job_id}/charte/fichier")
+    def admin_charte_fichier(job_id: str, request: Request, user: str = Depends(admin_email)):
+        """Le courrier CONFIRMÉ du dossier (404 sinon : ni suggestion, ni « aucune »)."""
+        job = any_job(job_id)
+        ligne = db.charte_de(job_id) if chartes.est_ancien_client(job) else None
+        entree = db.catalogue_entree(ligne["catalogue_id"]) if ligne and ligne["statut"] == "CONFIRMEE" and ligne["catalogue_id"] else None
+        if not entree:
+            raise HTTPException(404, "Aucun courrier confirmé pour ce dossier")
+        db.audit(job_id, user, "telechargement_charte", client_ip(request))
+        return Response(sb.download("rapports", entree["fichier_path"]), media_type=chartes.DOCX_MIME,
+                        headers={"Content-Disposition": disposition_telechargement(entree["nom_fichier"])})
+
+    @app.put("/api/admin/diagnostics/{job_id}/charte")
+    def admin_charte(job_id: str, payload: dict, request: Request, user: str = Depends(admin_ecriture)):
+        """Décision du collaborateur sur le courrier d'honoraires du dossier : {"action": "confirmer", "catalogue_id": …}, "aucune"
+        ou "reinitialiser". Le rapport déjà généré ne reprend pas ce choix : le dossier repasse « à compléter / rapport à régénérer »."""
+        job = any_job(job_id)
+        if not chartes.est_ancien_client(job):
+            raise HTTPException(409, "Ce dossier n'est pas celui d'un ancien client : il n'a pas de courrier d'honoraires.")
+        etat_modifiable(job)
+        action, avant = payload.get("action"), db.charte_de(job_id)
+        if action == "confirmer":
+            entree = courrier_ou_404(str(payload.get("catalogue_id") or ""))
+            if avant and avant["statut"] == "CONFIRMEE" and avant["catalogue_id"] == entree["id"]:
+                return vue_detail(job_id)
+            chartes.confirmer(db, job, entree, user)
+            trace = f"courrier {entree['reference']} confirmé"
+        elif action == "aucune":
+            if avant and avant["statut"] == "AUCUNE":
+                return vue_detail(job_id)
+            chartes.ecarter(db, job, user)
+            trace = "courrier d'honoraires : aucun pour ce dossier"
+        elif action == "reinitialiser":
+            if avant is None:
+                return vue_detail(job_id)
+            chartes.reinitialiser(db, job)
+            trace = "courrier d'honoraires réinitialisé"
+        else:
+            raise HTTPException(422, "Action inconnue : « confirmer », « aucune » ou « reinitialiser ».")
+        rapports_a_refaire([job_id])
+        db.audit(job_id, user, trace, client_ip(request))
         return vue_detail(job_id)
 
     # ------------------------------------------------------------------ onglet Satisfaction (conseillers)

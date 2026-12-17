@@ -2,7 +2,10 @@
 //
 // Corps JSON :
 //   { "rapport_id": "<uuid>" }                       → e-mail du rapport (lien signé 7 jours, pièce jointe si < 5 Mo), avec le planning des
-//                                                       obligations 2027 et son agenda .ics quand ils existent à côté du rapport
+//                                                       obligations 2027 et son agenda .ics quand ils existent à côté du rapport, et le
+//                                                       courrier d'honoraires 2027 quand un collaborateur l'a confirmé pour ce dossier
+//                                                       (pièce jointe si < 5 Mo, sinon lien signé 7 jours). Réponse : piece_jointe,
+//                                                       charte_jointe, charte_lien.
 //   { "rapport_id": "<uuid>", "type": "excuse" }      → e-mail d'excuse après un échec de lecture
 //   { "rapport_id": "<uuid>", "type": "rappel", "jour_long", "accroche", "programme": [], "entretien" } → veille (serveur)
 //   { "type": "invitation", "nom", "jour_long", "horaire", "entretien", "ics_base64" } → invitation (à l'adresse de la session)
@@ -11,6 +14,9 @@
 //   - jeton de session du visiteur : le rapport doit lui appartenir ; 10 envois par heure au plus ;
 //   - serveur (API Vercel) : clé service_role identique à celle de la fonction, ou en-tête x-cle-interne égal au
 //     secret EDGE_INTERNAL_SECRET (partagé avec Vercel). Accès à tous les rapports.
+// Garde de validation (e-mail du rapport) : un dossier qui exige la validation d'un collaborateur (donnees.validation_requise : ancien
+// client, dossier à compléter ou généré par un conseiller) ne part que par « Valider l'envoi », donc par le serveur. Un visiteur
+// n'obtient ni son rapport, ni son planning, ni son courrier d'honoraires avant le collaborateur (403). Voir « garde de validation ».
 // Destinataire : toujours l'adresse ACTUELLE du compte (Supabase Auth), jamais une adresse figée au dépôt.
 // Secrets (Supabase > Edge Functions > Secrets) : RESEND_API_KEY (obligatoire), MAIL_FROM, MAIL_COPY_TO, PUBLIC_SITE_URL,
 // EDGE_INTERNAL_SECRET (recommandé), EMAILS_PAR_HEURE (défaut 10).
@@ -29,6 +35,7 @@ const EMAILS_PAR_HEURE = Number(Deno.env.get("EMAILS_PAR_HEURE") ?? "10") || 10;
 const LIEN_VALIDITE_S = 7 * 24 * 3600;      // 7 jours
 const PIECE_JOINTE_MAX = 5 * 1024 * 1024;   // 5 Mo
 const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+const DOSSIER_CHARTES = "chartes/";         // courriers d'honoraires, rangés dans le bucket « rapports » hors du dossier d'un visiteur
 const PIED = "27 22 42 14 43 / 07 67 13 19 93 · portaildck.dc-knowing.com · infos@dc-knowing.com · Cocody Riviera 2, Abidjan";
 const ADRESSE = "Cocody Riviera 2, Abidjan";
 const INSCRIPTION = "https://luma.com/adx35b73"; // inscription à l'événement (Luma)
@@ -121,6 +128,40 @@ async function pieceStockee(chemin: string, nom: string, type: string): Promise<
   return { filename: nom, content: base64(new Uint8Array(await data.arrayBuffer())), content_type: type };
 }
 
+type CharteConfirmee = { chemin: string; nom: string; reference: string };
+
+// Courrier d'honoraires confirmé par un collaborateur pour ce dossier. Jamais une simple suggestion : le rattachement par le nom ou
+// le NCC est déclaratif, et le courrier contient les tarifs d'un client. null s'il n'y en a pas, ou si la lecture échoue (table pas
+// encore migrée, panne) : le rapport part alors sans lui, et le courrier reste téléchargeable dans « Mes diagnostics ».
+// Seuls les identifiants du courrier sont lus ici ; son contenu et ses montants ne sont ni lus ni journalisés.
+async function charteConfirmee(rapportId: string): Promise<CharteConfirmee | null> {
+  const { data: ligne, error: errH } = await admin.from("chartes_honoraires")
+    .select("catalogue_id").eq("rapport_id", rapportId).eq("statut", "CONFIRMEE").maybeSingle();
+  if (errH) {
+    console.error("charte : rattachement illisible", errH.code);
+    return null;
+  }
+  if (!ligne?.catalogue_id) return null;
+  const { data: cat, error: errC } = await admin.from("chartes_catalogue")
+    .select("fichier_path, nom_fichier, reference").eq("id", ligne.catalogue_id).maybeSingle();
+  if (errC) {
+    console.error("charte : catalogue illisible", errC.code);
+    return null;
+  }
+  if (!cat) return null;
+  const chemin = String(cat.fichier_path ?? "");
+  if (!chemin.startsWith(DOSSIER_CHARTES) || chemin.includes("..")) { // un courrier n'est jamais rangé ailleurs que sous « chartes/ »
+    console.error("charte : chemin de fichier inattendu");
+    return null;
+  }
+  const nom = String(cat.nom_fichier ?? "").replace(/[\\\/:*?"<>|]+/g, "_").replace(/\s+/g, " ").trim();
+  return {
+    chemin,
+    nom: nom ? (/\.docx$/i.test(nom) ? nom : `${nom}.docx`) : "Courrier_honoraires_2027.docx",
+    reference: String(cat.reference ?? ""),
+  };
+}
+
 function base64(bytes: Uint8Array): string {
   let s = "";
   for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
@@ -183,7 +224,7 @@ Deno.serve(async (req) => {
   const id = String(body.rapport_id ?? "");
   if (!/^[0-9a-f-]{36}$/i.test(id)) return json(400, { error: "rapport_id invalide" });
   const { data: rapport, error: errR } = await admin.from("rapports")
-    .select("id, user_id, email, reference, chemin_fichier, formulaire, donnees, score_performance, grade_performance, score_conformite, grade_conformite")
+    .select("id, user_id, email, reference, etape, valide_le, chemin_fichier, formulaire, donnees, score_performance, grade_performance, score_conformite, grade_conformite")
     .eq("id", id).maybeSingle();
   if (errR) return json(500, { error: "Lecture du rapport impossible" });
   if (!rapport || (!serveur && rapport.user_id !== user!.id)) return json(404, { error: "Rapport introuvable" });
@@ -233,6 +274,22 @@ Deno.serve(async (req) => {
     }
   }
 
+  // ---------------------------------------------------------------- garde de validation (e-mail du rapport)
+  // Marqueur « à valider avant envoi » : donnees.validation_requise (backend/app/db.py, a_valider), posé dès le dépôt d'un ancien client,
+  // d'un dossier à compléter ou généré par un conseiller. « Valider l'envoi » passe l'étape à VALIDE avant d'appeler cette fonction avec
+  // la clé serveur, puis renseigne valide_le une fois l'e-mail parti ; ensuite l'étape est ENVOYE.
+  //  - visiteur : refusé tant que valide_le est vide (sans cette garde, verify_jwt étant désactivé, un visiteur connecté appellerait la
+  //    fonction pour son propre dossier et recevrait rapport, planning et courrier avant le collaborateur) ;
+  //  - serveur : refusé si le dossier n'est ni en cours de validation (VALIDE) ni déjà envoyé (ENVOYE) : un dossier « à valider » ne part
+  //    que par « Valider l'envoi ».
+  // Les types invitation, rappel et excuse ont déjà répondu plus haut : ils ne portent ni rapport ni courrier et ne sont pas concernés.
+  const exigeValidation = Boolean((rapport.donnees as Record<string, unknown> | null)?.validation_requise);
+  const valide = Boolean(rapport.valide_le) || rapport.etape === "VALIDE" || rapport.etape === "ENVOYE";
+  if (exigeValidation) {
+    if (!serveur && !rapport.valide_le) return json(403, { error: "Envoi non autorisé pour le moment" });
+    if (serveur && !valide) return json(409, { error: "Rapport en attente de validation d'un collaborateur" });
+  }
+
   // ---------------------------------------------------------------- e-mail du rapport
   if (!rapport.chemin_fichier) return json(409, { error: "Rapport pas encore généré" });
   const nomFichier = `Diagnostic_DC-KNOWING_${rapport.reference}.docx`;
@@ -258,25 +315,55 @@ Deno.serve(async (req) => {
       ? `Votre <b>planning des obligations 2027</b> est joint${agenda ? ", avec son agenda (.ics) : chaque échéance y figure, avec un rappel avant la date" : ""}.`
       : "";
 
+    // Courrier d'honoraires 2027 : seulement confirmé par un collaborateur, et seulement une fois le dossier validé (`valide`, plus haut).
+    // Joint s'il tient dans une pièce jointe ; sinon, ou si la pièce est introuvable, lien signé de 7 jours (comme le rapport).
+    const charte = valide ? await charteConfirmee(id) : null;
+    let charteJointe = false;
+    let charteLien: string | null = null;
+    if (charte) {
+      const piece = await pieceStockee(charte.chemin, charte.nom, DOCX);
+      if (piece) {
+        pj.push(piece);
+        charteJointe = true;
+      } else {
+        const { data: lien } = await admin.storage.from("rapports")
+          .createSignedUrl(charte.chemin, LIEN_VALIDITE_S, { download: charte.nom });
+        charteLien = lien?.signedUrl ?? null;
+      }
+    }
+
     const resume = ((rapport.donnees as Record<string, unknown>)?.resume ?? {}) as Record<string, unknown>;
     const verdict = String(resume.verdict ?? "");
     const p = `${rapport.score_performance}/100 (${rapport.grade_performance})`;
     const c = `${rapport.score_conformite}/100 (${rapport.grade_conformite})`;
     const espace = SITE ? `<a href="${esc(SITE)}" style="color:#000">« Mes diagnostics »</a>` : "« Mes diagnostics »";
+    // Ligne « Votre courrier d'honoraires 2027 » : la référence est celle du courrier ; aucun montant n'est repris dans l'e-mail.
+    const refTexte = charte?.reference ? ` (réf. ${charte.reference})` : "";
+    const ligne_charte = charteJointe
+      ? `Votre <b>courrier d'honoraires 2027</b>${esc(refTexte)} est joint à cet e-mail. Vous pouvez y répondre en ligne depuis ${espace}.`
+      : charteLien
+        ? `Votre <b>courrier d'honoraires 2027</b>${esc(refTexte)} est disponible en téléchargement : <a href="${esc(charteLien)}" style="color:#000;font-weight:700">télécharger mon courrier d'honoraires</a> (lien sécurisé valable 7 jours). Vous pouvez y répondre en ligne depuis ${espace}.`
+        : "";
+    const texte_charte = charteJointe
+      ? `Votre courrier d'honoraires 2027${refTexte} est joint à cet e-mail. Vous pouvez y répondre en ligne depuis « Mes diagnostics ».`
+      : charteLien
+        ? `Votre courrier d'honoraires 2027${refTexte} est disponible en téléchargement (lien sécurisé valable 7 jours) : ${charteLien}\nVous pouvez y répondre en ligne depuis « Mes diagnostics ».`
+        : "";
     await envoyer(destinataire, "Votre diagnostic financier — Journées Portes Ouvertes DC-KNOWING",
       page([`Bonjour ${esc(nom)},`, `Votre diagnostic est prêt : <b>performance ${esc(p)}</b> et <b>conformité ${esc(c)}</b>.`,
         `En bref : ${esc(verdict)}`,
         `Il est aussi rangé dans ${espace}, avec le programme. Votre conseiller vous attend pour un entretien individuel.`,
         rapportJoint ? "Le rapport Word est joint à cet e-mail." : "Téléchargez votre rapport avec le bouton ci-dessous.",
         ...(ligne_planning ? [ligne_planning] : []),
+        ...(ligne_charte ? [ligne_charte] : []),
         `Vous n'êtes pas encore inscrit ? <a href="${INSCRIPTION}" style="color:#000;font-weight:700">Réservez votre place</a>.`],
         ["Télécharger mon rapport", signe.signedUrl],
         "Lien sécurisé valable 7 jours. Ce diagnostic ne constitue ni un audit, ni une certification des comptes, ni un avis juridique. Vos fichiers bruts sont supprimés sous 24 h."),
-      `Bonjour ${nom},\n\nVotre diagnostic est prêt : performance ${p} et conformité ${c}.\nEn bref : ${verdict}\n\nTélécharger mon rapport (lien sécurisé valable 7 jours) : ${signe.signedUrl}\n${planning ? "\nVotre planning des obligations 2027 est joint" + (agenda ? ", avec son agenda (.ics) : chaque échéance y figure, avec un rappel avant la date" : "") + ".\n" : ""}\nVous n'êtes pas encore inscrit ? Réservez votre place : ${INSCRIPTION}\n\nCe diagnostic ne constitue ni un audit, ni une certification des comptes, ni un avis juridique.\n\n${PIED}\n`,
+      `Bonjour ${nom},\n\nVotre diagnostic est prêt : performance ${p} et conformité ${c}.\nEn bref : ${verdict}\n\nTélécharger mon rapport (lien sécurisé valable 7 jours) : ${signe.signedUrl}\n${planning ? "\nVotre planning des obligations 2027 est joint" + (agenda ? ", avec son agenda (.ics) : chaque échéance y figure, avec un rappel avant la date" : "") + ".\n" : ""}${texte_charte ? `\n${texte_charte}\n` : ""}\nVous n'êtes pas encore inscrit ? Réservez votre place : ${INSCRIPTION}\n\nCe diagnostic ne constitue ni un audit, ni une certification des comptes, ni un avis juridique.\n\n${PIED}\n`,
       pj, true);
 
     await admin.from("rapports").update({ statut: "envoye", envoye_le: new Date().toISOString(), erreur: null }).eq("id", id);
-    return json(200, { ok: true, piece_jointe: rapportJoint });
+    return json(200, { ok: true, piece_jointe: rapportJoint, charte_jointe: charteJointe, charte_lien: charteLien !== null });
   } catch (e) {
     console.error("rapport", e);
     await admin.from("rapports").update({ statut: "erreur", erreur: `e-mail non envoyé : ${String(e).slice(0, 300)}` }).eq("id", id);

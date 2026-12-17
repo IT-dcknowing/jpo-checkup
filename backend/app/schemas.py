@@ -48,6 +48,8 @@ OBLIGATIONS_CODES = (
 )
 ReponseObligation = Literal["FAIT", "PAS_FAIT", "NE_SAIT_PAS", "PAS_CONCERNE"]
 MONTANT_MAX = 10_000_000_000_000  # 10^13 F CFA : au-delà, c'est une faute de frappe
+HONORAIRE_ACTUEL_MAX = 100_000_000_000  # 10^11 F CFA HT : borne du montant de l'honoraire actuel (par mois ou par an)
+PERIODES_HONORAIRE = ("M", "A")  # M : par mois (convention du portefeuille du cabinet, valeur par défaut) ; A : par an
 
 
 def _nsp(v):
@@ -146,6 +148,12 @@ class DepotForm(BaseModel):
     obligations: dict[str, ReponseObligation] = Field(default_factory=dict)
     financement: Financement | None = None
     cap_2027: Cap2027 | None = None
+    # Mise à jour du 17 décembre 2026 : chiffre d'affaires exact de l'an dernier (F CFA), facultatif. Il sert au calcul de l'honoraire
+    # 2027 des clients sans courrier d'honoraires (honoraires_calcules) et ne retient jamais un dossier. Vide ou 0 : pas de valeur.
+    ca_exact: int | None = None
+    # Avenant du 17 décembre 2026 : honoraire que l'ancien client paie aujourd'hui au cabinet, {"montant": F CFA HT, "periode": "M" | "A"},
+    # facultatif. Il évite de proposer, par le calcul à 1 %, moins que ce que le client paie déjà. Vide ou montant 0 : pas de valeur.
+    honoraire_actuel: dict[str, Any] | None = None
 
     @field_validator("raison_sociale", "contact_nom", "ncc", "contact_telephone", "commune", mode="before")
     @classmethod
@@ -169,6 +177,34 @@ class DepotForm(BaseModel):
     @classmethod
     def _optionnel(cls, v):
         return _vide(v)
+
+    @field_validator("ca_exact", mode="before")
+    @classmethod
+    def _ca_exact(cls, v):
+        montant = _montant(v, "chiffre d'affaires exact")
+        if not montant:  # vide ou 0 : pas de valeur
+            return None
+        if not 1 <= montant <= MONTANT_MAX:
+            raise ValueError(f"chiffre d'affaires exact : un montant entre 1 et {MONTANT_MAX} F CFA est attendu")
+        return montant
+
+    @field_validator("honoraire_actuel", mode="before")
+    @classmethod
+    def _honoraire_actuel(cls, v):
+        v = _vide(v)
+        if v is None:
+            return None
+        if not isinstance(v, dict):
+            raise ValueError("honoraire actuel : un objet {montant, periode} est attendu")
+        periode = str(_vide(v.get("periode")) or "M").strip().upper()
+        if periode not in PERIODES_HONORAIRE:
+            raise ValueError("honoraire actuel : la période est M (par mois) ou A (par an)")
+        montant = _montant(v.get("montant"), "montant de l'honoraire actuel")
+        if not montant:  # vide ou 0 : pas de valeur
+            return None
+        if not 1 <= montant <= HONORAIRE_ACTUEL_MAX:
+            raise ValueError(f"honoraire actuel : un montant entre 1 et {HONORAIRE_ACTUEL_MAX} F CFA est attendu")
+        return {"montant": montant, "periode": periode}
 
     @field_validator("obligations", mode="before")
     @classmethod

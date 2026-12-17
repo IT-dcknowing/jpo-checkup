@@ -274,9 +274,76 @@ class Database:
         row = self.sb.select_one("entretiens", {"select": "jour,heure", "user_id": f"eq.{owner}", "order": "created_at.desc"})
         return {"jour": str(row["jour"]), "heure": row["heure"]} if row else None
 
+    # ------------------------------------------------------------------ courriers d'honoraires (chartes_catalogue, chartes_honoraires)
+    def catalogue(self) -> list[dict]:
+        """Courriers importés, par numéro (une vingtaine : lus d'un coup, triés ici car PostgREST trierait « 10 » avant « 2 » en texte)."""
+        rows = self.sb.select("chartes_catalogue", {"select": "*", "limit": "1000"})
+        return sorted(rows, key=lambda r: (r.get("numero") is None, r.get("numero") or 0, r["reference"]))
+
+    def catalogue_entree(self, entree_id: str) -> dict | None:
+        return self.sb.select_one("chartes_catalogue", {"select": "*", "id": f"eq.{entree_id}"})
+
+    def catalogue_enregistrer(self, valeurs: dict) -> tuple[dict, bool]:
+        """Crée le courrier, ou met à jour celui de même référence (le NCC et l'e-mail saisis par un conseiller ne sont pas touchés).
+        Renvoie (ligne, créé). Rejouable : deux lots qui se croisent donnent le même résultat."""
+        filtre = {"reference": f"eq.{valeurs['reference']}"}
+        if self.sb.select_one("chartes_catalogue", {"select": "id", **filtre}) is None:
+            try:
+                return self.sb.insert("chartes_catalogue", valeurs)[0], True
+            except SupabaseError as e:
+                if e.status != 409:
+                    raise  # sinon : un autre lot vient de créer la ligne, on la met à jour
+        return self.sb.update("chartes_catalogue", filtre, {**valeurs, "updated_at": now_iso()})[0], False
+
+    def catalogue_modifier(self, entree_id: str, valeurs: dict) -> dict | None:
+        rows = self.sb.update("chartes_catalogue", {"id": f"eq.{entree_id}"}, {**valeurs, "updated_at": now_iso()})
+        return rows[0] if rows else None
+
+    def charte_de(self, rapport_id: str) -> dict | None:
+        return self.sb.select_one("chartes_honoraires", {"select": "*", "rapport_id": f"eq.{rapport_id}"})
+
+    def chartes_de(self, job_ids: list[str]) -> dict[str, dict]:
+        """Rattachements des dossiers cités, par identifiant de dossier (par lots de 100 : l'URL reste courte)."""
+        out: dict[str, dict] = {}
+        for i in range(0, len(job_ids), 100):
+            rows = self.sb.select("chartes_honoraires", {"select": "*", "rapport_id": _ids(job_ids[i:i + 100])})
+            out |= {r["rapport_id"]: r for r in rows}
+        return out
+
+    def chartes_liees(self) -> list[dict]:
+        """Tous les rattachements (au plus un par dossier, y compris ceux dont le dossier a été purgé : leur réponse est conservée)."""
+        return self.sb.select("chartes_honoraires", {"select": "*", "limit": "1000"})
+
+    def charte_enregistrer(self, rapport_id: str, valeurs: dict) -> dict:
+        """Crée ou met à jour le rattachement du dossier (un seul par dossier)."""
+        existant = self.charte_de(rapport_id)
+        if existant is None:
+            try:
+                return self.sb.insert("chartes_honoraires", {**valeurs, "rapport_id": rapport_id})[0]
+            except SupabaseError as e:
+                if e.status != 409 or (existant := self.charte_de(rapport_id)) is None:
+                    raise  # sinon : une écriture simultanée vient de créer la ligne, on la met à jour
+        return self.sb.update("chartes_honoraires", {"id": f"eq.{existant['id']}"}, {**valeurs, "updated_at": now_iso()})[0]
+
+    def charte_supprimer(self, rapport_id: str) -> None:
+        self.supprimer_chartes([rapport_id])
+
+    def supprimer_chartes(self, job_ids: list[str]) -> None:
+        for i in range(0, len(job_ids), 100):
+            self.sb.delete("chartes_honoraires", {"rapport_id": _ids(job_ids[i:i + 100])})
+
+    def references_dossiers(self, job_ids: list[str]) -> dict[str, str]:
+        """Référence publique (JPO-2026-0001) des dossiers cités ; un dossier purgé n'y figure plus."""
+        out: dict[str, str] = {}
+        for i in range(0, len(job_ids), 100):
+            out |= {r["id"]: r["reference"] for r in self.sb.select("rapports", {"select": "id,reference", "id": _ids(job_ids[i:i + 100])})}
+        return out
+
     # ------------------------------------------------------------------ effacement
     def delete_owner(self, owner: str) -> list[dict]:
-        """Droit à l'effacement : supprime les rapports (documents et entretiens en cascade) ; retourne les rapports supprimés."""
+        """Droit à l'effacement : supprime le rattachement au courrier d'honoraires et la réponse de chaque dossier, puis les rapports
+        (documents et entretiens en cascade) ; retourne les rapports supprimés."""
+        self.supprimer_chartes([r["id"] for r in self.sb.select("rapports", {"select": "id", "user_id": f"eq.{owner}"})])
         return [_job(r) for r in self.sb.delete("rapports", {"user_id": f"eq.{owner}"})]
 
     # ------------------------------------------------------------------ audit
