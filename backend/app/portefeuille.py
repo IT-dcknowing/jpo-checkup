@@ -17,6 +17,43 @@ NOMS_APPS = {"comptaflow": "ComptaFlow", "sellflow": "SellFlow", "rhflow": "RH F
 PRESTATIONS = ("Tenue comptable", "Déclarations fiscales (TVA, impôts)", "États financiers (bilan)", "Paie et déclarations sociales (CNPS)",
                "Juridique", "Conseil")
 
+# Fiche honoraires : missions du cabinet à cocher (période M/A et montant), puis applications Flow 2027.
+# (code, titre, colonne de la fiche imprimée, libellé de PRESTATIONS correspondant, [(code mission, libellé)])
+GROUPES_MISSIONS = (
+    ("compta", "Comptabilité et assistance", "g", "Tenue comptable", (
+        ("tenue", "Tenue de la comptabilité"), ("assistance", "Assistance comptable, révision"),
+        ("situations", "Situations intermédiaires"), ("portail", "Portail client (accès en ligne)"))),
+    ("etats", "États financiers (bilan annuel)", "g", "États financiers (bilan)", (
+        ("bilan", "Bilan SYSCOHADA (actif, passif)"), ("resultat", "Compte de résultat"), ("tft", "Tableau des flux de trésorerie (TFT)"),
+        ("annexes", "Notes annexes"), ("dsf", "DSF et dépôt des états financiers"), ("visa", "Visa de l'expert-comptable"))),
+    ("juridique", "Juridique", "g", "Juridique", (
+        ("secretariat", "Secrétariat juridique (AGO annuelle)"), ("statuts", "Modifications statutaires"),
+        ("creation", "Création d'entreprise, formalités"))),
+    ("fiscal", "Déclarations fiscales", "d", "Déclarations fiscales (TVA, impôts)", (
+        ("tva", "TVA"), ("its", "ITS (impôt sur les salaires)"), ("ras", "Retenues à la source"), ("airsi", "AIRSI"),
+        ("acomptes", "Acomptes d'impôt BIC / IS"), ("patente", "Patente"), ("foncier", "Impôt foncier"), ("tee", "TEE, impôt synthétique"))),
+    ("social", "Social et ressources humaines", "d", "Paie et déclarations sociales (CNPS)", (
+        ("paie", "Bulletins de paie"), ("cnps", "Déclarations CNPS"), ("fdfp", "FDFP (apprentissage, formation)"),
+        ("disa", "DISA (salaires de l'année)"), ("rh", "Gestion RH (contrats, congés)"))),
+    ("conseil", "Conseil et accompagnement", "d", "Conseil", (
+        ("controles", "Assistance aux contrôles fiscaux"), ("conseil", "Conseil fiscal et de gestion"), ("autre", "Autre"))),
+)
+MISSIONS = {m: (g[0], lib) for g in GROUPES_MISSIONS for m, lib in g[4]}
+DESC_APPS = {"comptaflow": "Comptabilité à jour en ligne, états et accès client.",
+             "sellflow": "Ventes, achats, stock et factures normalisées DGI (FNE).",
+             "rhflow": "Paie automatique, déclarations sociales (CNPS, ITS).",
+             "legalflow": "Vie juridique : statuts, assemblées, registres.",
+             "taskflow": "Suivi des demandes et des tâches avec le cabinet."}
+TEXTES_HONORAIRES = {"interlocuteur": 120, "portail": 300, "remarques": 1000, "rempli_par": 120}
+MAX_HONORAIRE = 100_000_000_000
+
+
+def missions_publiques() -> list[dict]:
+    """Liste servie au navigateur (fiche à remplir et fiche imprimée)."""
+    return [{"code": g[0], "titre": g[1], "colonne": g[2], "missions": [{"code": m, "libelle": lib} for m, lib in g[4]]}
+            for g in GROUPES_MISSIONS]
+
+
 # Chiffres du dernier exercice, en FCFA (montants entiers). « sous_traitance » = prestataires externes refacturés au client.
 MONTANTS = {
     "ca": "Chiffre d'affaires", "achats": "Achats de marchandises et matières", "sous_traitance": "Prestataires externes",
@@ -53,7 +90,8 @@ def ligne_vide(raison_sociale: str) -> dict:
     return {"numero": None, "raison_sociale": raison_sociale, "cle": cle(raison_sociale), "telephone": None, "email_contact": None,
             "ncc": None, "secteur": None, "forme_juridique": None, "regime_fiscal": None, "effectif": None, "collaborateur": None,
             "notes_appel": None, "comptes_apps": {}, "prestations": [], "honoraires_mensuels": None, "honoraires_2027": None,
-            "jour_prevu": None, "venu": False, "venu_le": None, "venu_par": None, "chiffres": {}, "entretien": {}, "offre": {}}
+            "jour_prevu": None, "venu": False, "venu_le": None, "venu_par": None, "chiffres": {}, "entretien": {}, "offre": {},
+            "honoraires": {}}
 
 
 def _texte(v, n: int, champ: str, err: list[str]) -> str | None:
@@ -88,7 +126,7 @@ def valider(body: dict) -> dict:
         raise Invalide(["Corps JSON attendu"])
     err: list[str] = []
     out: dict = {}
-    connus = set(TEXTES) | set(ENTIERS) | {"prestations", "jour_prevu", "chiffres", "entretien", "offre"}
+    connus = set(TEXTES) | set(ENTIERS) | {"prestations", "jour_prevu", "chiffres", "entretien", "offre", "honoraires"}
     for k in body:
         if k not in connus:
             err.append(f"{k} : champ inconnu")
@@ -120,9 +158,102 @@ def valider(body: dict) -> dict:
         out["entretien"] = valider_entretien(body["entretien"], err)
     if "offre" in body:
         out["offre"] = valider_offre(body["offre"], err)
+    if "honoraires" in body:
+        out["honoraires"] = valider_honoraires(body["honoraires"], err)
+        # La fiche honoraires fait foi : honoraires actuels, prestations et applications retenues en découlent.
+        calc = calcul_honoraires(out["honoraires"])
+        if calc["actuel_mensuel"] is not None:
+            out["honoraires_mensuels"] = calc["actuel_mensuel"]
+            out["honoraires_2027"] = calc["actuel_mensuel"]
+        groupes = {MISSIONS[m][0] for m, v in out["honoraires"]["missions"].items() if v["coche"]}
+        if groupes:
+            out["prestations"] = [g[3] for g in GROUPES_MISSIONS if g[0] in groupes]
+        apps = [a for a in APPS if out["honoraires"]["apps"].get(a, {}).get("coche")]
+        if apps or any("montant" in v for v in out["honoraires"]["apps"].values()):
+            out["offre"] = {"apps": apps}
     if err:
         raise Invalide(err)
     return out
+
+
+def _ligne_honoraire(v, champ: str, err: list[str], periode: bool) -> dict | None:
+    if not isinstance(v, dict) or set(v) - {"coche", "periode", "montant", "libelle"}:
+        err.append(f"{champ} : objet {{coche, periode, montant}} attendu")
+        return None
+    out: dict = {"coche": bool(v.get("coche"))}
+    if v.get("coche") is not None and not isinstance(v.get("coche"), bool):
+        err.append(f"{champ}.coche : true ou false")
+    m = _entier(v.get("montant"), MAX_HONORAIRE, f"{champ}.montant", err)
+    if m is not None:
+        out["montant"] = m
+    if periode:
+        p = v.get("periode")
+        if p not in (None, "", "M", "A"):
+            err.append(f"{champ}.periode : M ou A")
+        elif p:
+            out["periode"] = p
+        elif m is not None:
+            out["periode"] = "M"
+    if "libelle" in v:
+        lib = _texte(v["libelle"], 80, f"{champ}.libelle", err)
+        if lib:
+            out["libelle"] = lib
+    return out if (out["coche"] or len(out) > 1) else None
+
+
+def valider_honoraires(h, err: list[str]) -> dict:
+    """{"missions": {code: {coche, periode, montant}}, "apps": {code: {coche, montant}}, "autre_app": {...}, textes}."""
+    out: dict = {"missions": {}, "apps": {}}
+    if not isinstance(h, dict):
+        err.append("honoraires : objet attendu")
+        return out
+    for k in set(h) - {"missions", "apps", "autre_app"} - set(TEXTES_HONORAIRES):
+        err.append(f"honoraires.{k} : champ inconnu")
+    ms = h.get("missions", {})
+    if not isinstance(ms, dict):
+        err.append("honoraires.missions : objet attendu")
+        ms = {}
+    for code, v in ms.items():
+        if code not in MISSIONS:
+            err.append(f"honoraires.missions.{code} : mission inconnue")
+        elif (ligne := _ligne_honoraire(v, f"honoraires.missions.{code}", err, True)) is not None:
+            out["missions"][code] = ligne
+    aps = h.get("apps", {})
+    if not isinstance(aps, dict):
+        err.append("honoraires.apps : objet attendu")
+        aps = {}
+    for code, v in aps.items():
+        if code not in APPS:
+            err.append(f"honoraires.apps.{code} : application inconnue")
+        elif (ligne := _ligne_honoraire(v, f"honoraires.apps.{code}", err, False)) is not None:
+            out["apps"][code] = ligne
+    if h.get("autre_app") is not None:
+        if (ligne := _ligne_honoraire(h["autre_app"], "honoraires.autre_app", err, False)) is not None:
+            out["autre_app"] = ligne
+    for k, n in TEXTES_HONORAIRES.items():
+        if (t := _texte(h.get(k), n, f"honoraires.{k}", err)) is not None:
+            out[k] = t
+    return out
+
+
+def calcul_honoraires(h: dict | None) -> dict:
+    """Totaux de la fiche : annuel = 12 x missions mensuelles + missions annuelles ; mensuel = annuel / 12 (arrondi).
+    2027 = honoraire actuel + applications cochées (montants mensuels)."""
+    h = h or {}
+    mens = [v["montant"] for v in (h.get("missions") or {}).values() if v.get("coche") and v.get("montant") is not None and v.get("periode", "M") == "M"]
+    ann = [v["montant"] for v in (h.get("missions") or {}).values() if v.get("coche") and v.get("montant") is not None and v.get("periode") == "A"]
+    actuel_annuel = 12 * sum(mens) + sum(ann) if (mens or ann) else None
+    actuel_mensuel = round(actuel_annuel / 12) if actuel_annuel is not None else None
+    lignes = list((h.get("apps") or {}).values()) + ([h["autre_app"]] if h.get("autre_app") else [])
+    apps = [v["montant"] for v in lignes if v.get("coche") and v.get("montant") is not None]
+    apps_mensuel = sum(apps) if apps else None
+    if actuel_mensuel is None and apps_mensuel is None:
+        m2027 = None
+    else:
+        m2027 = (actuel_mensuel or 0) + (apps_mensuel or 0)
+    return {"actuel_mensuel": actuel_mensuel, "actuel_annuel": actuel_annuel, "apps_mensuel": apps_mensuel,
+            "h2027_mensuel": m2027, "h2027_annuel": None if m2027 is None else (actuel_annuel or 0) + 12 * (apps_mensuel or 0),
+            "missions_cochees": sum(1 for v in (h.get("missions") or {}).values() if v.get("coche"))}
 
 
 def valider_chiffres(c, err: list[str]) -> dict:
@@ -376,8 +507,11 @@ def offre_chiffree(c: dict, tarifs: dict[str, dict]) -> dict:
     if choisies is None:
         choisies = [r["code"] for r in recs if r["statut"] == "recommande"]
     lignes, manquants = [], []
+    saisis = (c.get("honoraires") or {}).get("apps") or {}
     for code in choisies:
-        prix = (tarifs.get(code) or {}).get("prix_mensuel")
+        prix = (saisis.get(code) or {}).get("montant")
+        if prix is None:
+            prix = (tarifs.get(code) or {}).get("prix_mensuel")
         if prix is None:
             manquants.append(NOMS_APPS[code])
         lignes.append({"code": code, "nom": NOMS_APPS[code], "prix_mensuel": prix})

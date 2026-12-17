@@ -57,6 +57,19 @@ Les deux tables sont réservées au serveur (RLS, aucun accès visiteur). Ensuit
 4. À l'arrivée : cocher **Venu** ; après l'entretien : **Fiche KPI** (une page imprimable) et export **Plan 2027 (CSV)**.
 Le rapport Word de 6 pages et le formulaire visiteur restent disponibles et inchangés.
 
+**Mise à jour du 17 décembre 2026 (fiche honoraires en ligne, page unique par client) :** une migration de plus,
+`20261217100000_portefeuille_honoraires.sql` (colonne `honoraires` de `portefeuille`), à appliquer **après** celle du 16 décembre,
+dans le SQL Editor de Supabase. Tant que ces deux migrations manquent, la page Portefeuille JPO affiche un message qui le dit
+(HTTP 503) au lieu de rester sur « Chargement… ». Dans la page :
+- un clic sur le **nom d'un client** ouvre sa page unique (`portefeuille.html#client/<id>`) : client, **fiche honoraires**
+  (missions cochées, M ou A, montants, honoraire global mensuel et annuel, applications Flow 2027 et honoraire 2027, calculés en direct),
+  chiffres, **analyse de la balance**, entretien, check-up ; un seul bouton **Enregistrer** ;
+- la fiche honoraires enregistrée met à jour les honoraires actuels, les prestations et les applications retenues de l'offre 2027 ;
+- **Enregistrer et imprimer la fiche honoraires** sort la même fiche A4 que la version papier, remplie ;
+- section **Analyse de la balance** (`section#analyse-balance`) : un script chargé dans `portefeuille.html` avant
+  `app-portefeuille.js` la remplit en déclarant `window.JPO_SECTIONS['analyse-balance'] = { render: function (h, ctx) { … } }`
+  (`ctx` : `client`, `form`, `lecture`, `api`, `maj`, `recharger`). Sans ce script, la section affiche un texte d'attente.
+
 Tests des migrations et de l'isolation (Postgres local ou CI) : `supabase/tests/run.sh`.
 
 ## 2. Supabase Auth — réglages du tableau de bord
