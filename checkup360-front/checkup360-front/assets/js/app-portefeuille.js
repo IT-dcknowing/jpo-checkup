@@ -597,9 +597,16 @@
           maj: function (groupe, cle, v) { self.maj(groupe, cle, v); }, recharger: function () { self.ouvrir(c.id, 'analyse-balance'); } });
       } catch (e) { contenu = h('div', { class: 'pf-erreur' }, 'L’analyse de la balance n’a pas pu s’afficher : ' + ((e && e.message) || e)); }
     }
-    return zone('analyse-balance', 'Analyse de la balance', 'À partir de la balance ou du grand livre du client',
+    var routes = h('div', { class: 'pf-routes no-print' },
+      h('div', { class: 'pf-route' }, h('b', null, 'Route standard : Check-up 360'),
+        h('p', null, 'Le client dépose ses documents au stand ou en ligne ; l’analyse et le rapport sont suivis dans l’espace conseiller.'),
+        h('span', { class: 'pf-route-liens' }, h('a', { class: 'btn btn-g btn-sm', href: 'index.html' }, 'Nouveau dépôt au stand'),
+          h('a', { class: 'btn btn-g btn-sm', href: 'conseiller.html' }, 'Ouvrir les diagnostics'))),
+      h('div', { class: 'pf-route on' }, h('b', null, 'Parcours JPO : analyse préalable'),
+        h('p', null, 'Ici, sur la fiche du client : balance, grand livre, ventes, achats, charges ou montants saisis, puis fiche honoraires et fiche de description.')));
+    return zone('analyse-balance', 'Analyse préalable', 'Deux routes possibles pour l’analyse du client', [routes,
       contenu || h('div', { class: 'pf-attente' }, 'Cet espace accueillera l’analyse préalable : chiffre d’affaires, charges, CA FNE, impôts payés, '
-        + 'déclaré et non déclaré, risques et plan d’action pas à pas.'), 'zone-analyse');
+        + 'déclaré et non déclaré, risques et plan d’action pas à pas.')], 'zone-analyse');
   };
 
   function articleKpi(c) {
@@ -645,7 +652,7 @@
     var self = this, s = this.state, f = s.form, c = s.sel, ro = this.lecture();
     var reco = {};
     (c.offre_2027.recommandations || []).forEach(function (r) { reco[r.code] = r; });
-    var nav = [['zone-infos', 'Client'], ['zone-fh', 'Honoraires'], ['zone-chiffres', 'Chiffres'], ['analyse-balance', 'Analyse balance'],
+    var nav = [['zone-infos', 'Client'], ['zone-fh', 'Honoraires'], ['zone-chiffres', 'Chiffres'], ['analyse-balance', 'Analyse'],
       ['zone-entretien', 'Entretien'], ['zone-kpi', 'Check-up']];
     return h('div', { class: 'pf-client' + (s.imprime ? ' imprime-' + s.imprime : '') },
       h('div', { class: 'pf-top no-print' },
@@ -796,7 +803,7 @@
   // ---------------------------------------------------------------- en-tête JPO et aiguillage
   function entete() {
     return h('header', { class: 'pf-entete no-print' },
-      h('a', { href: '#', class: 'pf-logo', 'aria-label': 'Portefeuille JPO' },
+      h('a', { href: '#', class: 'pf-logo', 'aria-label': 'Parcours JPO' },
         h('img', { src: 'assets/img/logo-dc-knowing.png', alt: 'DC-KNOWING — The bespoke partner', style: 'height:34px;width:auto;display:block' }),
         h('span', { 'aria-hidden': 'true', style: 'width:1px;height:40px;background:#E0E0E0' }),
         h('span', { class: 'lockup' },
@@ -805,9 +812,10 @@
           h('svg', { viewBox: '0 0 300 44', 'aria-hidden': 'true', style: 'width:92px;height:auto;display:block;margin-top:2px' },
             h('path', { d: 'M8 13 C 90 4, 210 2, 294 6 C 297 8, 293 10, 288 10 C 200 11, 100 16, 10 20 C 4 20, 2 15, 8 13 Z', fill: '#000000' }),
             h('path', { d: 'M64 38 C 120 27, 190 21, 252 18 C 257 18, 257 21, 252 22 C 190 27, 128 34, 68 42 C 60 43, 58 40, 64 38 Z', fill: '#000000' })))),
+      // Deux routes : « Parcours JPO » (nouvelle logique, cette page) et la route standard de l'espace conseiller.
       h('nav', { class: 'pf-onglets', 'aria-label': 'Espace conseiller' },
-        h('a', { class: 'tab on', href: '#', 'aria-current': 'page' }, 'Portefeuille JPO'),
-        h('a', { class: 'tab', href: 'conseiller.html' }, 'Diagnostics'),
+        h('a', { class: 'tab on', href: '#', 'aria-current': 'page' }, 'Parcours JPO ', h('span', { class: 'pf-nouv' }, 'nouvelle logique')),
+        h('a', { class: 'tab', href: 'conseiller.html', title: 'Route standard : dépôts Check-up 360, rapports, chartes d’honoraires' }, 'Route standard : Diagnostics'),
         h('a', { class: 'tab', href: 'conseiller.html' }, 'Satisfaction')));
   }
 
@@ -825,7 +833,7 @@
     else if (s.etat === 'client' && s.sel && s.form) corps = this.renderClient();
     else if (s.etat === 'honoraires') corps = this.renderHonoraires();
     else corps = h('div', null,
-      h('div', { class: 'pf-top' }, h('h1', null, 'Portefeuille JPO'),
+      h('div', { class: 'pf-top' }, h('h1', null, 'Parcours JPO : portefeuille clients'),
         h('span', { class: 'muted', style: 'font-size:13px' }, 'Cliquez sur le nom d’un client pour ouvrir sa page complète.')),
       this.messages(), this.renderListe());
     return h('div', null, s.etat === 'honoraires' ? null : entete(), h('main', { class: 'pf' }, corps));

@@ -1,5 +1,7 @@
 # Mise en ligne — Check-up 360 (Vercel + Supabase)
 
+> Deux routes d'analyse coexistent : la **route standard** (dépôt Check-up 360, Diagnostics, Chartes d'honoraires) et le **Parcours JPO** (`portefeuille.html`, nouvelle logique). Tout ce qu'il faut savoir pour reprendre ou fusionner le Parcours JPO est dans [`docs/NOUVELLE_LOGIQUE_JPO.md`](docs/NOUVELLE_LOGIQUE_JPO.md).
+
 ## Architecture
 
 | Élément | Où | Rôle |
