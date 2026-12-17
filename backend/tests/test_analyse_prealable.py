@@ -1,0 +1,276 @@
+"""Analyse préalable d'un client à partir de sa balance, de son grand livre ou de ses états financiers (données fictives)."""
+import io
+from datetime import date
+
+import pytest
+from app import analyse_prealable as ap
+from app.supa import SupabaseError
+from openpyxl import Workbook
+from test_api import admin_headers, client  # noqa: F401 (fixtures)
+
+M = 1_000_000
+NOMS = {"101000": "Capital social", "521000": "Banque", "411000": "Clients", "701000": "Ventes de marchandises", "443100": "TVA facturée",
+        "601000": "Achats de marchandises", "445200": "TVA récupérable", "401000": "Fournisseurs", "661000": "Rémunérations",
+        "422000": "Personnel", "447100": "ITS retenu", "664000": "Charges sociales", "431000": "CNPS", "444100": "TVA due",
+        "641200": "Patente", "647000": "Pénalités", "571000": "Caisse"}
+OUVERTURE = [("101000", 0, 10 * M), ("521000", 10 * M, 0)]
+# Écritures équilibrées d'un exercice fictif : (date, [(compte, débit, crédit)])
+ECRITURES = [
+    ("2025-01-31", [("411000", 118 * M, 0), ("701000", 0, 100 * M), ("443100", 0, 18 * M)]),
+    ("2025-02-28", [("521000", 100 * M, 0), ("411000", 0, 100 * M)]),
+    ("2025-03-31", [("601000", 40 * M, 0), ("445200", 7.2 * M, 0), ("401000", 0, 47.2 * M)]),
+    ("2025-04-30", [("401000", 40 * M, 0), ("521000", 0, 40 * M)]),
+    ("2025-05-31", [("661000", 20 * M, 0), ("422000", 0, 18 * M), ("447100", 0, 2 * M)]),
+    ("2025-05-31", [("422000", 18 * M, 0), ("521000", 0, 18 * M)]),
+    ("2025-06-15", [("447100", 1 * M, 0), ("521000", 0, 1 * M)]),
+    ("2025-06-30", [("664000", 3 * M, 0), ("431000", 0, 3 * M)]),
+    ("2025-07-15", [("431000", 3 * M, 0), ("521000", 0, 3 * M)]),
+    ("2025-08-31", [("443100", 18 * M, 0), ("445200", 0, 7.2 * M), ("444100", 0, 10.8 * M)]),
+    ("2025-09-15", [("444100", 6 * M, 0), ("521000", 0, 6 * M)]),
+    ("2025-10-15", [("641200", 0.5 * M, 0), ("521000", 0, 0.5 * M)]),
+    ("2025-11-15", [("647000", 0.2 * M, 0), ("521000", 0, 0.2 * M)]),
+    ("2025-12-15", [("521000", 0.1 * M, 0), ("571000", 0, 0.1 * M)]),
+]
+
+
+def balance_csv(sans_ouverture=False) -> str:
+    acc = {}
+    for c, d, cr in OUVERTURE:
+        acc.setdefault(c, [0, 0, 0, 0])[0:2] = [d, cr]
+    for _, lignes in ECRITURES:
+        for c, d, cr in lignes:
+            a = acc.setdefault(c, [0, 0, 0, 0])
+            a[2] += d
+            a[3] += cr
+    f = lambda x: str(round(x)) if x else ""  # noqa: E731
+    out = ["BALANCE GENERALE AU 31/12/2025;;;;;;;", ";;Solde initial;;Mouvements;;Solde final;",
+           "Compte;Intitulé;Débit;Crédit;Débit;Crédit;Débit;Crédit"]
+    for c in sorted(acc):
+        od, oc, md, mc = acc[c]
+        s = od - oc + md - mc
+        out.append(";".join([c, NOMS[c], f(od), f(oc), f(md), f(mc), f(max(s, 0)), f(max(-s, 0))]))
+    out.append(";TOTAL GENERAL;;;;;;")
+    return "\n".join(out) + "\n"
+
+
+def grand_livre_xlsx() -> bytes:
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Grand livre 2025"
+    ws.append(["Date", "Compte", "Libellé", "Débit", "Crédit"])
+    for c, d, cr in OUVERTURE:
+        ws.append([date(2025, 1, 1), c, "A nouveau", d or None, cr or None])
+    for jour, lignes in ECRITURES:
+        for c, d, cr in lignes:
+            ws.append([date.fromisoformat(jour), c, NOMS[c], d or None, cr or None])
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def analyser(tmp_path, fichiers, contexte=None):
+    chemins = []
+    for nom, data in fichiers:
+        p = tmp_path / nom
+        p.write_bytes(data.encode("utf-8") if isinstance(data, str) else data)
+        chemins.append((nom, p))
+    return ap.analyser(chemins, contexte or {"effectif": 5})
+
+
+def par_code(lignes, cle="code"):
+    return {x[cle]: x for x in lignes}
+
+
+# ------------------------------------------------------------------ lecture et calculs
+def test_balance_six_colonnes_chiffres_et_impots(tmp_path):
+    base = analyser(tmp_path, [("balance 2025.csv", balance_csv())])
+    assert base["niveau"] == "balance" and base["mouvements"] and base["equilibre"] == {"ecart": 0, "ok": True}
+    assert base["exercice"]["annee"] == 2025 and base["nb_comptes"] == len(NOMS)
+    v = base["valeurs"]
+    assert v["ca"] == 100 * M and v["achats"] == 40 * M and v["personnel"] == 23 * M and v["impots_taxes"] == 700_000
+    assert v["resultat"] == 36_300_000 and v["tresorerie"] == 41_300_000 and v["creances_clients"] == 18 * M
+    f = par_code(base["fiscal"])
+    tva = f["tva"]
+    assert (tva["theorique"], tva["comptabilise"], tva["paye"], tva["reste_du"]) == (10_800_000, 10_800_000, 6 * M, 4_800_000)
+    assert tva["collectee"] == 18 * M and tva["deductible"] == 7_200_000
+    assert (f["its"]["comptabilise"], f["its"]["paye"], f["its"]["reste_du"]) == (2 * M, 1 * M, 1 * M)
+    assert (f["cnps"]["comptabilise"], f["cnps"]["reste_du"]) == (3 * M, 0)
+    assert f["contributions"]["theorique"] == 560_000 and f["contributions"]["comptabilise"] == 0
+    assert f["patente"]["comptabilise"] == 500_000
+    assert par_code(base["anomalies"])["caisse_crediteur"]["montant"] == 100_000
+
+
+def test_vue_declare_risques_et_plan(tmp_path):
+    base = analyser(tmp_path, [("balance.csv", balance_csv())])
+    v = ap.vue(base, {"declare": {"tva": 8 * M, "its": 2 * M}, "suivi": {"echeancier": "fait"}})
+    f = par_code(v["fiscal"])
+    assert f["tva"]["statut"] == "sous_declare" and f["tva"]["non_declare"] == 2_800_000
+    assert f["its"]["statut"] == "conforme" and f["cnps"]["statut"] == "a_verifier"
+    r = par_code(v["risques"])
+    assert {"non_declare_tva", "reste_tva", "reste_its", "penalites", "caisse_crediteur", "fne_a_verifier", "estime_contributions"} <= set(r)
+    assert r["reste_tva"]["niveau"] == "eleve" and v["risques"][0]["niveau"] == "eleve"
+    p = par_code(v["plan"])
+    assert p["declarations"]["statut"] == "a_faire" and p["echeancier"]["statut"] == "fait" and p["echeancier"]["auto"] == "a_faire"
+    assert p["retenues"]["detail"].startswith("5 800 000 F") and p["ecritures"]["statut"] == "a_faire"
+    assert [e["ordre"] for e in v["plan"]] == list(range(1, len(v["plan"]) + 1))
+    assert v["kpi"]["reste_du_etat"] == 5_800_000 and v["kpi"]["non_declare"] == 2_800_000
+    fiche = v["chiffres_fiche"]
+    assert fiche["ca"] == 100 * M and fiche["tva_collectee"] == 18 * M and fiche["exercice"] == "2025" and "ca_fne" not in fiche
+
+
+def test_fne_saisie_couverture_et_conformite(tmp_path):
+    base = analyser(tmp_path, [("balance.csv", balance_csv())])
+    ecart = ap.vue(base, {"fne_ca": 80 * M})
+    assert ecart["fne"]["statut"] == "ecart" and ecart["fne"]["couverture_pct"] == 80.0
+    assert par_code(ecart["risques"])["fne_ventes"]["montant"] == 20 * M and par_code(ecart["plan"])["fne"]["statut"] == "a_faire"
+    ok = ap.vue(base, {"fne_ca": 99 * M})
+    assert ok["fne"]["statut"] == "conforme" and par_code(ok["plan"])["fne"]["statut"] == "fait" and ok["chiffres_fiche"]["ca_fne"] == 99 * M
+
+
+def test_export_fne_lu_comme_journal(tmp_path):
+    fne = "Numéro;Date;Client;Montant HT;TVA;TTC\nF1;2025-01-05;Client A;60000000;10800000;70800000\nF2;2025-02-05;Client B;30000000;5400000;35400000\n"
+    base = analyser(tmp_path, [("balance.csv", balance_csv()), ("export FNE 2025.csv", fne)])
+    assert base["fne"]["journal_fne_ht"] == 90 * M
+    v = ap.vue(base)
+    assert v["fne"]["couverture_pct"] == 90.0 and v["fne"]["statut"] == "ecart"
+
+
+def test_grand_livre_mois_sans_paiement(tmp_path):
+    base = analyser(tmp_path, [("grand livre.xlsx", grand_livre_xlsx())])
+    assert base["niveau"] == "grand_livre" and base["equilibre"]["ok"]
+    assert base["exercice"]["debut"] == "2025-01-01" and base["exercice"]["fin"] == "2025-12-15" and base["exercice"]["annee"] == 2025
+    assert base["valeurs"]["ca"] == 100 * M
+    tva = par_code(base["fiscal"])["tva"]
+    assert tva["paye"] == 6 * M and tva["reste_du"] == 4_800_000
+    grilles = par_code(base["mois_payes"])
+    assert grilles["tva"]["sans_paiement"] >= 2 and any(m["paye"] for m in grilles["tva"]["mois"])
+    assert any(r["code"] == "mois_tva" for r in ap.vue(base)["risques"])
+
+
+def test_balance_soldes_seuls_et_desequilibree(tmp_path):
+    csv = "Compte;Libellé;Débit;Crédit\n411000;Clients;5000000;\n701000;Ventes;;3000000\n521000;Banque;;500000\n"
+    base = analyser(tmp_path, [("balance.csv", csv)])
+    assert not base["mouvements"] and any("soldes" in a for a in base["avertissements"])
+    assert base["equilibre"]["ok"] is False and base["equilibre"]["ecart"] == 1_500_000
+    tva = par_code(base["fiscal"])["tva"]
+    assert tva["paye"] is None
+    v = ap.vue(base)
+    r = par_code(v["risques"])
+    assert "balance_desequilibree" in r and "tresorerie" in r and "clients" in r
+
+
+def test_etats_financiers_par_references():
+    lec = ap.Lecture()
+    vus = ap._lire_etats(lec, "etats.pdf", ["TA Ventes de marchandises 120 000 000 98 000 000", "XB CHIFFRE D'AFFAIRES 150 000 000",
+                                            "RI Impôts et taxes 2 500 000", "XI RESULTAT NET (1 200 000)", "ZZ inconnu 5 000", "texte libre"])
+    assert vus == 4 and lec.etats["XB"] == 150 * M and lec.etats["XI"] == -1_200_000
+    lignes, v = ap._chiffres_etats(lec.etats)
+    assert v["ca"] == 150 * M and v["impots_taxes"] == 2_500_000 and v["resultat"] == -1_200_000
+    assert {x["code"] for x in lignes} >= {"ca", "impots_taxes", "resultat"}
+
+
+def test_fichier_illisible_ou_vide(tmp_path):
+    with pytest.raises(ap.AnalyseImpossible):
+        analyser(tmp_path, [("notes.csv", "Nom;Ville\nA;Abidjan\n")])
+
+
+def test_saisies_validees_et_fusionnees():
+    s = ap.valider_saisies({"declare": {"tva": "1 200 000", "its": None}, "suivi": {"portail": "fait"}, "fne_ca": "5000000,4",
+                            "ventes_exonerees": True, "note": "  vu au portail  "})
+    assert s == {"declare": {"tva": 1_200_000, "its": None}, "suivi": {"portail": "fait"}, "fne_ca": 5_000_000, "ventes_exonerees": True,
+                 "note": "vu au portail"}
+    for mauvais in ({"declare": {"iss": 1}}, {"declare": {"tva": "abc"}}, {"declare": {"tva": -5}}, {"suivi": {"portail": "fini"}},
+                    {"ventes_exonerees": "oui"}, {"note": 3}, {"autre": 1}, {"declare": []}, {"suivi": "x"}):
+        with pytest.raises(ValueError):
+            ap.valider_saisies(mauvais)
+    with pytest.raises(ValueError):
+        ap.valider_saisies([])
+    assert ap.fusion_saisies({"declare": {"tva": 1}, "note": "a"}, {"declare": {"its": 2}, "note": "b"}) == {"declare": {"tva": 1, "its": 2}, "note": "b"}
+
+
+def test_ventes_exonerees_sans_risque_tva_collectee(tmp_path):
+    csv = balance_csv().replace("443100;TVA facturée;;;18000000;18000000;;", "443100;TVA facturée;;;9000000;9000000;;")
+    base = analyser(tmp_path, [("balance.csv", csv)])
+    assert "tva_collectee" in par_code(ap.vue(base)["risques"])
+    assert "tva_collectee" not in par_code(ap.vue(base, {"ventes_exonerees": True})["risques"])
+
+
+# ------------------------------------------------------------------ API
+@pytest.fixture
+def h(client):
+    return {**admin_headers(client), "X-Checkup": "1"}
+
+
+@pytest.fixture
+def pid(client, h):
+    r = client.post("/api/admin/portefeuille", json={"raison_sociale": "Atelier Fictif", "regime_fiscal": "Réel normal", "effectif": 4}, headers=h)
+    assert r.status_code in (200, 201), r.text
+    return r.json()["id"]
+
+
+def deposer(client, h, url, fichiers):
+    return client.post(url, files=[("fichiers", f) for f in fichiers], headers=h)
+
+
+def test_api_depot_lecture_saisies(client, h, pid):
+    url = f"/api/admin/portefeuille/{pid}/analyse"
+    assert client.get(url, headers=h).json() == {"analyse": None}
+    assert client.patch(url, json={"fne_ca": 1}, headers=h).status_code == 404
+    r = deposer(client, h, url, [("balance.csv", balance_csv().encode(), "text/csv")])
+    assert r.status_code == 200, r.text
+    a = r.json()["analyse"]
+    assert a["enregistre"] and a["kpi"]["ca"] == 100 * M and a["fichiers"] == [{"nom": "balance.csv", "taille": len(balance_csv().encode())}]
+    assert client.sb.tables["analyses_prealables"][0]["exercice"] == "2025"
+    r = client.patch(url, json={"declare": {"tva": 8 * M}, "suivi": {"portail": "fait"}}, headers=h)
+    assert r.status_code == 200 and par_code(r.json()["analyse"]["fiscal"])["tva"]["statut"] == "sous_declare"
+    assert client.patch(url, json={"declare": {"tva": "x"}}, headers=h).status_code == 422
+    # Un nouveau dépôt reprend les montants déclarés et le suivi déjà saisis
+    r = deposer(client, h, url, [("grand livre.xlsx", grand_livre_xlsx(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")])
+    assert r.status_code == 200, r.text
+    a = client.get(url, headers=h).json()["analyse"]
+    assert a["niveau"] == "grand_livre" and a["saisies"]["declare"] == {"tva": 8 * M} and par_code(a["plan"])["portail"]["statut"] == "fait"
+    assert client.get("/api/admin/portefeuille/inconnu/analyse", headers=h).status_code == 404
+
+
+def test_api_refus_fichiers(client, h, pid):
+    url = f"/api/admin/portefeuille/{pid}/analyse"
+    assert deposer(client, h, url, []).status_code == 422
+    assert deposer(client, h, url, [("balance.txt", b"x", "text/plain")]).status_code == 422
+    assert deposer(client, h, url, [("faux.pdf", b"pas un pdf", "application/pdf")]).status_code == 422
+    assert deposer(client, h, url, [("vide.csv", b"", "text/csv")]).status_code == 422
+    r = deposer(client, h, url, [("notes.csv", b"Nom;Ville\nA;Abidjan\n", "text/csv")])
+    assert r.status_code == 422 and "Aucun compte" in r.json()["detail"]
+    trop = [(f"b{i}.csv", b"x", "text/csv") for i in range(client.settings.max_files + 1)]
+    assert deposer(client, h, url, trop).status_code == 422
+
+
+def test_api_sans_migration_analyse_affichee_non_enregistree(client, h, pid, monkeypatch):
+    def panne(*a, **k):
+        raise SupabaseError(404, "relation analyses_prealables does not exist")
+    insert, select = client.sb.insert, client.sb.select
+    monkeypatch.setattr(client.sb, "insert", lambda table, row: panne() if table == "analyses_prealables" else insert(table, row))
+    monkeypatch.setattr(client.sb, "select", lambda table, params=None: panne() if table == "analyses_prealables" else select(table, params))
+    url = f"/api/admin/portefeuille/{pid}/analyse"
+    r = deposer(client, h, url, [("balance.csv", balance_csv().encode(), "text/csv")])
+    assert r.status_code == 200, r.text
+    assert r.json()["analyse"]["enregistre"] is False and "migration" in r.json()["avertissement"]
+    r = client.get(url, headers=h)
+    assert r.json()["analyse"] is None and "migration" in r.json()["avertissement"]
+
+
+def test_api_essai_sans_client_puis_recalcul(client, h):
+    r = deposer(client, h, "/api/admin/analyse", [("balance.csv", balance_csv().encode(), "text/csv")])
+    assert r.status_code == 200, r.text
+    a = r.json()["analyse"]
+    assert a["enregistre"] is False and not client.sb.tables["analyses_prealables"]
+    base = {k: a[k] for k in ("version", "niveau", "mouvements", "exercice", "sources", "avertissements", "equilibre", "chiffres", "valeurs",
+                              "fiscal", "regime", "mois_payes", "fne", "anomalies", "nb_comptes")}
+    r = client.post("/api/admin/analyse/vue", json={"base": base, "saisies": {"fne_ca": 99 * M}}, headers=h)
+    assert r.status_code == 200 and r.json()["analyse"]["fne"]["statut"] == "conforme"
+    assert client.post("/api/admin/analyse/vue", json={"base": {"version": 0}}, headers=h).status_code == 422
+    assert client.post("/api/admin/analyse/vue", json={"base": base, "saisies": {"x": 1}}, headers=h).status_code == 422
+
+
+def test_api_reserve_aux_conseillers(client):
+    assert client.get("/api/admin/portefeuille/x/analyse").status_code in (401, 403)
+    assert client.post("/api/admin/analyse", headers={"X-Checkup": "1"}).status_code in (401, 403)

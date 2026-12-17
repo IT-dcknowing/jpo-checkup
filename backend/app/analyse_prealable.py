@@ -1,0 +1,835 @@
+"""Analyse préalable d'un client du portefeuille, faite par le cabinet AVANT sa venue à la JPO.
+
+Le conseiller charge la balance (2, 4 ou 6 colonnes), le grand livre ou les états financiers SYSCOHADA (PDF avec les références
+TA, XB, XI…). Le module en sort, sans IA et de façon traçable (comptes utilisés pour chaque montant) :
+  - les chiffres clés de l'exercice (chiffre d'affaires, charges par nature, résultat, trésorerie, créances, dettes) ;
+  - pour chaque impôt ou cotisation : ce que la loi laisse attendre (estimation), ce qui est comptabilisé, payé, et reste dû à
+    la clôture ; le montant déclaré, que seuls le portail e-impôts et e-CNPS connaissent, est saisi par le conseiller ;
+  - la FNE (facture normalisée électronique) : ventes à couvrir, charges et TVA déductible exposées si les fournisseurs n'en émettent pas ;
+  - les risques, classés (élevé, moyen, faible), et un plan pas à pas quand le client ne peut pas tout payer, avec le suivi de chaque étape.
+
+Règles de prudence :
+  - aucun taux n'est écrit ici : ils viennent de `parametres_budget.json` (TVA, IMF, patente, contributions employeur) ;
+    l'impôt sur les bénéfices et la CNPS n'y ont pas de taux validé, ils ne sont donc pas estimés ;
+  - tout chiffre déduit (et non lu) porte « estime » ; une lecture douteuse (PDF, colonnes non qualifiées) produit un avertissement ;
+  - les fichiers bruts ne sont jamais conservés : seul le résultat de l'analyse l'est.
+
+Deux étapes : `analyser(fichiers, contexte)` lit les fichiers et produit une base figée (enregistrée), puis `vue(base, saisies)`
+y applique ce que le conseiller a saisi (montants déclarés, CA facturé en FNE, suivi des étapes) pour produire écarts, risques et plan.
+"""
+from __future__ import annotations
+
+import re
+from collections import defaultdict
+from dataclasses import dataclass, field
+from datetime import date
+from pathlib import Path
+
+from . import budget_obligations
+from .comprehension import _col, _col_compte, _date, _entete, _est_total, _norm, _num, read_tables
+
+VERSION = 1
+TOLERANCE_PCT, TOLERANCE_ABS = 0.02, 10_000      # écart toléré entre comptabilisé et déclaré
+STATUTS_ETAPE = ("a_faire", "fait", "a_verifier", "sans_objet")
+MAX_MONTANT = 10**15
+
+
+class AnalyseImpossible(ValueError):
+    """Aucun compte ni état financier exploitable dans les fichiers."""
+
+
+# --------------------------------------------------------------------------------------------- lecture
+@dataclass
+class Compte:
+    libelle: str = ""
+    ouv: float = 0.0      # solde d'ouverture (débit - crédit)
+    mvt_d: float = 0.0    # mouvements débit de l'exercice
+    mvt_c: float = 0.0    # mouvements crédit de l'exercice
+    clo: float = 0.0      # solde de clôture (débit - crédit)
+
+
+@dataclass
+class Lecture:
+    comptes: dict[str, Compte] = field(default_factory=dict)
+    mouvements: bool = False                     # les mouvements de l'exercice sont connus (balance 4/6 colonnes ou grand livre)
+    mensuel: dict[str, dict[str, list[float]]] = field(default_factory=lambda: defaultdict(dict))  # compte -> mois -> [débit, crédit]
+    etats: dict[str, float] = field(default_factory=dict)   # références SYSCOHADA lues dans les états financiers (exercice N)
+    sources: list[dict] = field(default_factory=list)
+    avertissements: list[str] = field(default_factory=list)
+    debut: date | None = None
+    fin: date | None = None
+    journal_fne: float | None = None             # total HT d'un export de factures FNE (journal des ventes)
+    annees: list[int] = field(default_factory=list)  # années lues dans les titres (« Balance au 31/12/2025 ») et les noms de fichiers
+
+
+def _annees(textes) -> list[int]:
+    out = []
+    for t in textes:
+        for y in re.findall(r"(?<!\d)(20[0-4]\d)(?!\d)", str(t or "")):
+            if 2000 <= int(y) <= date.today().year:
+                out.append(int(y))
+    return out
+
+
+def _compte_de(v) -> str | None:
+    s = str(v if v is not None else "").strip().split(".")[0].replace(" ", "")
+    return s if re.fullmatch(r"[1-9]\d{1,11}", s) else None
+
+
+def _entetes(rows: list[list]) -> tuple[int, list[str]] | None:
+    """En-tête d'un tableau, fusionné avec la ligne de groupes au-dessus (« Solde initial | | Mouvements | | Solde final »)."""
+    h = _entete(rows)
+    if not h:
+        return None
+    i, ent = h
+    if i > 0:
+        prev = rows[i - 1]
+        if sum(1 for c in prev if isinstance(c, str) and c.strip() and _num(c) is None) >= 2:
+            grp, out = "", []
+            for j, e in enumerate(ent):
+                c = prev[j] if j < len(prev) else None
+                if isinstance(c, str) and c.strip():
+                    grp = _norm(c)
+                out.append(f"{grp} {e}".strip() if grp else e)
+            ent = out
+    return i, ent
+
+
+OUV = r"initial|ouverture|anterieur|a nouveau|debut|report|precedent"
+CLO_FORT = r"final|fin\b|cloture"
+MVT = r"mouvement|periode|exercice|cumul"
+CLO = r"solde"
+
+
+def _roles(ent: list[str]) -> dict[str, dict[str, int]]:
+    """{"ouv"|"mvt"|"clo": {"d": j, "c": j, "s": j}} à partir des intitulés de colonnes."""
+    deb = [j for j, h in enumerate(ent) if re.search(r"debit", h)]
+    cre = [j for j, h in enumerate(ent) if re.search(r"credit", h)]
+    roles: dict[str, dict[str, int]] = {}
+
+    def periode(h: str) -> str | None:
+        for nom, motif in (("ouv", OUV), ("clo", CLO_FORT), ("mvt", MVT), ("clo", CLO)):
+            if re.search(motif, h):
+                return nom
+        return None
+
+    for cols, cote in ((deb, "d"), (cre, "c")):
+        qualif = [periode(ent[j]) for j in cols]
+        if all(q is None for q in qualif):  # aucun qualificatif : ordre habituel des balances
+            qualif = {1: ["clo"], 2: ["mvt", "clo"], 3: ["ouv", "mvt", "clo"]}.get(len(cols), [None] * len(cols))
+        for j, q in zip(cols, qualif):
+            if q and cote not in roles.setdefault(q, {}):
+                roles[q][cote] = j
+    js = _col(ent, r"^solde$", r"solde final$", r"solde de cloture$", r"^solde\b", sauf=(r"debit", r"credit"))
+    if js is not None:
+        roles.setdefault("clo", {}).setdefault("s", js)
+    return roles
+
+
+def _val(r: list, j: int | None) -> float:
+    return (_num(r[j]) or 0.0) if j is not None and j < len(r) else 0.0
+
+
+def _lire_balance(lec: Lecture, nom: str, rows: list[list], ent: list[str]) -> int:
+    jc = _col_compte_lignes(ent, rows)
+    if jc is None:
+        return 0
+    jl = _col(ent, r"intitule", r"libelle", r"designation")
+    roles = _roles(ent)
+    clo, mvt, ouv = roles.get("clo", {}), roles.get("mvt", {}), roles.get("ouv", {})
+    une_paire = not mvt and not ouv and ("d" in clo or "c" in clo)
+    vus = 0
+    lignes: dict[str, Compte] = {}
+    soldes_seuls = True
+    for r in rows:
+        if _est_total(r):
+            continue
+        cpt = _compte_de(r[jc]) if jc < len(r) else None
+        if not cpt:
+            continue
+        c = lignes.setdefault(cpt, Compte(libelle=str(r[jl]).strip()[:80] if jl is not None and jl < len(r) and r[jl] else ""))
+        o = _val(r, ouv.get("d")) - _val(r, ouv.get("c"))
+        md, mc = _val(r, mvt.get("d")), _val(r, mvt.get("c"))
+        if "d" in clo or "c" in clo:
+            s = _val(r, clo.get("d")) - _val(r, clo.get("c"))
+        elif "s" in clo:
+            s = _val(r, clo["s"])
+        else:
+            s = o + md - mc
+        if une_paire:  # balance à deux colonnes : débit et crédit lus comme cumuls de l'exercice
+            md, mc = _val(r, clo.get("d")), _val(r, clo.get("c"))
+            if md and mc:
+                soldes_seuls = False
+        c.ouv += o
+        c.mvt_d += md
+        c.mvt_c += mc
+        c.clo += s
+        vus += 1
+    if not vus:
+        return 0
+    for cpt, c in _feuilles(lignes).items():
+        x = lec.comptes.setdefault(cpt, Compte(libelle=c.libelle))
+        x.ouv, x.mvt_d, x.mvt_c, x.clo = x.ouv + c.ouv, x.mvt_d + c.mvt_d, x.mvt_c + c.mvt_c, x.clo + c.clo
+    if mvt or (une_paire and not soldes_seuls):
+        lec.mouvements = True
+    if une_paire and soldes_seuls:
+        lec.avertissements.append(f"{nom} : balance en soldes seuls, sans les mouvements de l'exercice : les montants payés ne se lisent pas, "
+                                  "seul le reste dû à la clôture est connu")
+    lec.sources.append({"fichier": nom, "type": "balance", "lignes": vus, "comptes": len(lignes),
+                        "colonnes": sorted(k for k in ("ouv", "mvt", "clo") if roles.get(k))})
+    return vus
+
+
+def _col_compte_lignes(ent: list[str], rows: list[list]) -> int | None:
+    from .comprehension import Table
+    return _col_compte(Table("", ent, rows))
+
+
+def _feuilles(lignes: dict[str, Compte]) -> dict[str, Compte]:
+    """Retire les lignes de regroupement (compte « 40 » égal à la somme de ses sous-comptes) pour ne pas compter deux fois."""
+    out = {}
+    for cpt, c in lignes.items():
+        enfants = [x for k, x in lignes.items() if k != cpt and k.startswith(cpt)]
+        if enfants and abs(sum(x.clo for x in enfants) - c.clo) <= max(1.0, abs(c.clo) * 1e-6):
+            continue
+        out[cpt] = c
+    return out
+
+
+A_NOUVEAU = re.compile(r"a nouveau|\breport\b|solde (anterieur|precedent|initial|d.ouverture)|^an\b")
+
+
+def _lire_grand_livre(lec: Lecture, nom: str, rows: list[list], ent: list[str]) -> int:
+    jd, jdeb, jcre = _col(ent, r"^date", r"date"), _col(ent, r"debit"), _col(ent, r"credit")
+    if jdeb is None or jcre is None:
+        return 0
+    jc = _col_compte_lignes(ent, rows)
+    jl = _col(ent, r"libelle", r"intitule", r"designation")
+    courant, vus, libelles = None, 0, {}
+    for r in rows:
+        if jc is not None:
+            cpt = _compte_de(r[jc]) if jc < len(r) else None
+        else:  # grand livre « par compte » : une ligne d'en-tête « 401100 Fournisseurs » puis les écritures
+            texte = [str(x).strip() for x in r if x not in (None, "")]
+            m = re.match(r"^(?:compte\s*:?\s*)?([1-9]\d{3,11})\b\s*[-:]?\s*(.*)$", _norm(texte[0])) if texte else None
+            if m and not _val(r, jdeb) and not _val(r, jcre):
+                courant = m.group(1)
+                libelles[courant] = m.group(2)[:80]
+                continue
+            cpt = courant
+        if not cpt or _est_total(r):
+            continue
+        d, c = _val(r, jdeb), _val(r, jcre)
+        if not (d or c):
+            continue
+        x = lec.comptes.setdefault(cpt, Compte(libelle=libelles.get(cpt, "")))
+        lib = _norm(r[jl]) if jl is not None and jl < len(r) else ""
+        dt = _date(r[jd]) if jd is not None and jd < len(r) else None
+        if dt:
+            lec.debut = min(lec.debut or dt, dt)
+            lec.fin = max(lec.fin or dt, dt)
+        if A_NOUVEAU.search(lib):
+            x.ouv += d - c
+        else:
+            x.mvt_d += d
+            x.mvt_c += c
+            if dt:
+                m = lec.mensuel[cpt].setdefault(dt.strftime("%Y-%m"), [0.0, 0.0])
+                m[0] += d
+                m[1] += c
+        x.clo += d - c
+        vus += 1
+    if vus:
+        lec.mouvements = True
+        lec.sources.append({"fichier": nom, "type": "grand_livre", "lignes": vus, "comptes": len({k for k in lec.comptes})})
+    return vus
+
+
+# États financiers SYSCOHADA révisé : références des lignes utiles (compte de résultat, bilan)
+REFS = {
+    "TA": "Ventes de marchandises", "TB": "Ventes de produits fabriqués", "TC": "Travaux, services vendus", "TD": "Produits accessoires",
+    "XB": "Chiffre d'affaires", "RA": "Achats de marchandises", "RB": "Variation de stocks de marchandises", "RC": "Achats de matières premières",
+    "RD": "Variation de stocks de matières", "RE": "Autres achats", "RG": "Transports", "RH": "Services extérieurs", "RI": "Impôts et taxes",
+    "RJ": "Autres charges", "XC": "Valeur ajoutée", "RK": "Charges de personnel", "XD": "Excédent brut d'exploitation",
+    "RL": "Dotations aux amortissements", "XE": "Résultat d'exploitation", "RM": "Frais financiers", "XF": "Résultat financier",
+    "RS": "Impôts sur le résultat", "XI": "Résultat net",
+    "BB": "Stocks", "BI": "Clients", "BT": "Trésorerie actif", "CA": "Capital", "CP": "Capitaux propres", "DJ": "Fournisseurs d'exploitation",
+    "DK": "Dettes fiscales et sociales", "DT": "Trésorerie passif", "BZ": "Total actif",
+}
+LIGNE_REF = re.compile(r"^\s*([A-Z]{2})\s+(.+?)\s+((?:[-+(]?\s*\d{1,3}(?:[ .\u00a0\u202f]\d{3})*\)?\s*)+)$")
+
+
+def _nombres(s: str) -> list[float]:
+    """« 1 420 000 000 1 300 000 000 » → [1420000000, 1300000000] : un nouveau nombre commence à un groupe de moins de 3 chiffres."""
+    out, cur, neg = [], "", False
+    for tok in re.findall(r"[-(]?\d+\)?", s.replace("\u00a0", " ").replace("\u202f", " ").replace(".", " ")):
+        n = tok.strip("-()")
+        if cur and len(n) == 3:
+            cur += n
+            continue
+        if cur:
+            out.append(-float(cur) if neg else float(cur))
+        cur, neg = n, tok.startswith(("-", "("))
+    if cur:
+        out.append(-float(cur) if neg else float(cur))
+    return out
+
+
+def _lire_etats(lec: Lecture, nom: str, lignes: list[str]) -> int:
+    vus = 0
+    for ligne in lignes:
+        m = LIGNE_REF.match(ligne)
+        if not m or m.group(1) not in REFS or m.group(1) in lec.etats:
+            continue
+        nombres = _nombres(m.group(3))
+        if nombres:
+            lec.etats[m.group(1)] = nombres[0]
+            vus += 1
+    if vus:
+        lec.sources.append({"fichier": nom, "type": "etats_financiers", "lignes": vus})
+        lec.avertissements.append(f"{nom} : états financiers lus dans le PDF par leurs références (TA, XB, XI…) : chiffres à vérifier sur le document")
+    return vus
+
+
+def _feuilles_pdf(path: Path) -> tuple[list[tuple[str, list[list]]], list[str]]:
+    import pdfplumber
+    tableaux, texte = [], []
+    with pdfplumber.open(path) as pdf:
+        lignes: list[list] = []
+        for page in pdf.pages[:80]:
+            for t in page.extract_tables() or []:
+                lignes += [list(r) for r in t if r and any(c not in (None, "") for c in r)]
+            texte += (page.extract_text() or "").splitlines()
+        if lignes:
+            tableaux.append(("PDF", lignes))
+    return tableaux, texte
+
+
+def lire(fichiers: list[tuple[str, Path]]) -> Lecture:
+    """fichiers : [(nom d'origine, chemin local)] en CSV, XLSX ou PDF."""
+    lec = Lecture()
+    for nom, path in fichiers:
+        try:
+            if path.suffix.lower() == ".pdf":
+                feuilles, texte = _feuilles_pdf(path)
+            else:
+                feuilles, texte = read_tables(path), []
+        except Exception as e:  # noqa: BLE001 — un fichier illisible n'empêche pas de lire les autres
+            lec.avertissements.append(f"{nom} : fichier illisible ({type(e).__name__})")
+            continue
+        lu = 0
+        for feuille, rows in feuilles:
+            rows = [r for r in rows if any(c not in (None, "") for c in r)]
+            h = _entetes(rows)
+            if not h:
+                continue
+            i, ent = h
+            corps = rows[i + 1:]
+            lec.annees += _annees([nom, feuille] + [c for r in rows[:i] for c in r if isinstance(c, str)])
+            etiquette = nom if len(feuilles) == 1 else f"{nom} › {feuille}"
+            if re.search(r"\bfne\b|facture.*normalis", _norm(nom) + " " + _norm(feuille)) and _col(ent, r"\bht\b", r"montant", r"ttc"):
+                j = _col(ent, r"\bht\b", r"hors tax", sauf=(r"tva", r"ttc"))
+                total = sum(_val(r, j) for r in corps if not _est_total(r)) if j is not None else None
+                if total is None and (j := _col(ent, r"\bttc\b")) is not None:
+                    total = sum(_val(r, j) for r in corps if not _est_total(r)) / 1.18
+                if total:
+                    lec.journal_fne = (lec.journal_fne or 0) + total
+                    lec.sources.append({"fichier": etiquette, "type": "export_fne", "lignes": len(corps)})
+                    lu += 1
+                continue
+            date_col = _col(ent, r"^date")
+            jc = _col_compte_lignes(ent, corps)
+            comptes_uniques = len({str(r[jc]) for r in corps if jc is not None and jc < len(r)})
+            if date_col is not None and (jc is None or comptes_uniques < len(corps) * 0.6):
+                lu += _lire_grand_livre(lec, etiquette, corps, ent)
+            else:
+                lu += _lire_balance(lec, etiquette, corps, ent)
+        if texte and not lu:
+            lu += _lire_etats(lec, nom, texte)
+            lec.annees += _annees(texte[:15])
+        if not lu:
+            lec.avertissements.append(f"{nom} : ni balance, ni grand livre, ni états financiers reconnus")
+    if not lec.comptes and not lec.etats:
+        raise AnalyseImpossible("Aucun compte ni état financier reconnu. Déposez la balance générale ou le grand livre "
+                                "(Excel ou CSV de préférence), ou les états financiers SYSCOHADA.")
+    return lec
+
+
+# --------------------------------------------------------------------------------------------- calculs
+class Soldes:
+    def __init__(self, comptes: dict[str, Compte]):
+        self.c = comptes
+
+    def _sel(self, ps, sauf=()):
+        return [x for k, x in self.c.items() if k.startswith(tuple(ps)) and not k.startswith(tuple(sauf))]
+
+    def clo(self, *ps, sauf=()):
+        return sum(x.clo for x in self._sel(ps, sauf))
+
+    def deb(self, *ps, sauf=()):
+        return sum(x.clo for x in self._sel(ps, sauf) if x.clo > 0)
+
+    def cre(self, *ps, sauf=()):
+        return -sum(x.clo for x in self._sel(ps, sauf) if x.clo < 0)
+
+    def md(self, *ps, sauf=()):
+        return sum(x.mvt_d for x in self._sel(ps, sauf))
+
+    def mc(self, *ps, sauf=()):
+        return sum(x.mvt_c for x in self._sel(ps, sauf))
+
+    def existe(self, *ps, sauf=()) -> bool:
+        return any(abs(x.clo) + x.mvt_d + x.mvt_c > 0.5 for x in self._sel(ps, sauf))
+
+
+def _r(x: float | None) -> int | None:
+    return None if x is None else int(round(x))
+
+
+def _ligne(code, libelle, montant, comptes, note="", estime=False) -> dict:
+    return {"code": code, "libelle": libelle, "montant": _r(montant), "comptes": comptes, "note": note, "estime": estime}
+
+
+def _chiffres_comptes(s: Soldes, lec: Lecture) -> tuple[list[dict], dict]:
+    a_resultat = s.existe("6", "7")
+    ca = -s.clo("70")
+    charges = {
+        "achats": s.clo("601", "602", "603"), "autres_achats": s.clo("604", "605", "608"), "transports": s.clo("61"),
+        "services": s.clo("62", "63"), "impots_taxes": s.clo("64"), "autres_charges": s.clo("65"), "personnel": s.clo("66"),
+        "financier": s.clo("67"), "dotations": s.clo("68", "69"), "hao": s.clo("81", "83", "85", "87"), "impot_resultat": s.clo("89"),
+    }
+    resultat_calcule = -s.clo("6", "7", "8") if a_resultat else None
+    resultat_13 = -s.clo("13") if s.existe("13") else None
+    resultat = resultat_calcule if resultat_calcule is not None else resultat_13
+    capitaux = -s.clo("10", "11", "12", "13", "14") + (resultat_calcule or 0)
+    v = {
+        "ca": ca if s.existe("70") else None, "total_charges": sum(charges.values()) if a_resultat else None,
+        "resultat": resultat, "tresorerie": s.clo("5"), "creances_clients": s.deb("41"), "dettes_fournisseurs": s.cre("40"),
+        "capitaux_propres": capitaux, "capital": -s.clo("101") if s.existe("101") else -s.clo("10"),
+        "dettes_fiscales": s.cre("44"), "dettes_sociales": s.cre("43"), **charges,
+        "salaires": s.clo("661", "662", "663"), "charges_sociales": s.clo("664"), "penalites": s.clo("647"),
+    }
+    lignes = [
+        _ligne("ca", "Chiffre d'affaires", v["ca"], "70"),
+        _ligne("achats", "Achats de marchandises et matières (variation de stock comprise)", charges["achats"], "601, 602, 603"),
+        _ligne("autres_achats", "Autres achats (fournitures, eau, électricité…)", charges["autres_achats"], "604, 605, 608"),
+        _ligne("transports", "Transports", charges["transports"], "61"),
+        _ligne("services", "Services extérieurs (loyer, honoraires, entretien…)", charges["services"], "62, 63"),
+        _ligne("impots_taxes", "Impôts et taxes", charges["impots_taxes"], "64"),
+        _ligne("autres_charges", "Autres charges", charges["autres_charges"], "65"),
+        _ligne("personnel", "Charges de personnel", charges["personnel"], "66"),
+        _ligne("financier", "Frais financiers", charges["financier"], "67"),
+        _ligne("dotations", "Dotations aux amortissements et provisions", charges["dotations"], "68, 69"),
+        _ligne("penalites", "dont pénalités et amendes fiscales", v["penalites"], "647"),
+        _ligne("impot_resultat", "Impôt sur le résultat", charges["impot_resultat"], "89"),
+        _ligne("total_charges", "Total des charges", v["total_charges"], "6, 81, 83, 85, 87, 89"),
+        _ligne("resultat", "Résultat de l'exercice", resultat, "classes 6, 7, 8 et 13",
+               "calculé : produits moins charges" if resultat_calcule is not None else "lu au compte 13", estime=resultat_calcule is not None),
+        _ligne("tresorerie", "Trésorerie nette (banques et caisse, découverts déduits)", v["tresorerie"], "5"),
+        _ligne("creances_clients", "Créances clients", v["creances_clients"], "41 débiteurs"),
+        _ligne("dettes_fournisseurs", "Dettes fournisseurs", v["dettes_fournisseurs"], "40 créditeurs"),
+        _ligne("dettes_fiscales", "Dettes envers l'État (impôts et taxes)", v["dettes_fiscales"], "44 créditeurs"),
+        _ligne("dettes_sociales", "Dettes envers la CNPS et les organismes sociaux", v["dettes_sociales"], "43 créditeurs"),
+        _ligne("capitaux_propres", "Capitaux propres", capitaux, "10 à 14 (+ résultat)", estime=True),
+    ]
+    return [x for x in lignes if x["montant"] not in (None, 0) or x["code"] in ("ca", "resultat")], v
+
+
+def _chiffres_etats(e: dict) -> tuple[list[dict], dict]:
+    g = lambda *refs: sum(e.get(r, 0.0) for r in refs) if any(r in e for r in refs) else None
+    ca = e.get("XB") if "XB" in e else g("TA", "TB", "TC", "TD")
+    v = {"ca": ca, "achats": g("RA", "RB", "RC", "RD"), "autres_achats": g("RE"), "transports": g("RG"), "services": g("RH"),
+         "impots_taxes": g("RI"), "autres_charges": g("RJ"), "personnel": g("RK"), "financier": g("RM"), "dotations": g("RL"),
+         "impot_resultat": g("RS"), "resultat": e.get("XI"), "tresorerie": (e["BT"] - e.get("DT", 0)) if "BT" in e else None,
+         "creances_clients": e.get("BI"), "dettes_fournisseurs": e.get("DJ"), "capitaux_propres": e.get("CP"), "capital": e.get("CA"),
+         "dettes_fiscales": None, "dettes_sociales": None, "dettes_fiscales_sociales": e.get("DK"), "hao": None, "total_charges": None}
+    noms = [("ca", "Chiffre d'affaires", "XB"), ("achats", "Achats de marchandises et matières", "RA à RD"), ("autres_achats", "Autres achats", "RE"),
+            ("transports", "Transports", "RG"), ("services", "Services extérieurs", "RH"), ("impots_taxes", "Impôts et taxes", "RI"),
+            ("autres_charges", "Autres charges", "RJ"), ("personnel", "Charges de personnel", "RK"), ("financier", "Frais financiers", "RM"),
+            ("dotations", "Dotations aux amortissements", "RL"), ("impot_resultat", "Impôt sur le résultat", "RS"), ("resultat", "Résultat net", "XI"),
+            ("tresorerie", "Trésorerie nette", "BT − DT"), ("creances_clients", "Créances clients", "BI"), ("dettes_fournisseurs", "Fournisseurs", "DJ"),
+            ("dettes_fiscales_sociales", "Dettes fiscales et sociales", "DK"), ("capitaux_propres", "Capitaux propres", "CP")]
+    return [_ligne(c, lib, v[c], "état financier, ligne " + ref) for c, lib, ref in noms if v.get(c) is not None], v
+
+
+def _fiscal(s: Soldes, v: dict, mouvements: bool, ctx: dict) -> tuple[list[dict], dict]:
+    """Une ligne par impôt ou cotisation : estimation, comptabilisé, payé, reste dû. Les montants inconnus valent None."""
+    p = budget_obligations.parametres()
+    ca = v.get("ca") or 0
+    salaires = s.clo("661", "662", "663")
+    tva_taux = round(p["tva"]["coef"] - 1, 4)
+    lignes = []
+    regime = ctx.get("regime") or budget_obligations.regime_attendu(ca or None)
+    estim = budget_obligations.estimer({"ca": ca or None, "regime": regime, "effectif": ctx.get("effectif") or 0,
+                                        "masse_salariale": salaires or None, "resultat": v.get("resultat")}, p)
+    par_code = {x["code"]: x for x in estim["lignes"]}
+
+    def ligne(code, impot, theorique, comptabilise, paye, reste, comptes, note="", base=None, credit=None):
+        lignes.append({"code": code, "impot": impot, "base": _r(base), "theorique": _r(theorique), "comptabilise": _r(comptabilise),
+                       "paye": _r(paye) if mouvements else None, "reste_du": _r(reste), "credit": _r(credit) if credit else None,
+                       "comptes": comptes, "note": note})
+
+    if ca or s.existe("443", "445", "444"):
+        collectee = s.mc("443") if mouvements else s.cre("443")
+        deductible = s.md("445") if mouvements else s.deb("445")
+        paye = s.md("4441") if s.existe("4441") else s.md("444", sauf=("4449",))
+        reste = s.cre("444", sauf=("4449",)) + max(0.0, s.cre("443") - s.deb("445"))
+        ligne("tva", "TVA nette (collectée moins déductible)", ca * tva_taux - deductible if ca and mouvements else None,
+              collectee - deductible if mouvements else None, paye, reste, "443 collectée, 445 déductible, 444 due",
+              f"Estimation : {round(tva_taux * 100)} % du chiffre d'affaires moins la TVA déductible lue ; ventes exonérées ou à l'export "
+              "non déduites.", base=ca, credit=s.deb("4449"))
+        lignes[-1].update(collectee=_r(collectee), deductible=_r(deductible), collectee_attendue=_r(ca * tva_taux) if ca else None)
+    if salaires or s.existe("447"):
+        ligne("its", "Impôts retenus sur les salaires (ITS) et autres retenues à la source", None, s.mc("447") if mouvements else None,
+              s.md("447"), s.cre("447"), "447", "L'ITS se calcule salarié par salarié : seul le comptabilisé est comparé au déclaré.", base=salaires)
+        if salaires:
+            ligne("contributions", "Contributions employeur (contribution nationale, apprentissage, formation continue)",
+                  salaires * p["contributions_employeur"]["taux"] if salaires else None, s.clo("6413", "6414", "6415"), None, None,
+                  "6413, 6414, 6415", "Estimation : 2,8 % de la masse salariale brute (" + p["contributions_employeur"]["source"] + ").", base=salaires)
+    if salaires or s.existe("43"):
+        ligne("cnps", "CNPS et organismes sociaux (parts patronale et salariale)", None, s.mc("43") if mouvements else None,
+              s.md("43"), s.cre("43"), "43, charges patronales 664",
+              f"Charges patronales comptabilisées : {_r(s.clo('664')) or 0:,} F".replace(",", " ")
+              + (f", soit {round(100 * s.clo('664') / salaires, 1)} % des salaires".replace(".", ",") if salaires else "")
+              + ". Taux CNPS à confirmer par l'équipe sociale : pas d'estimation.", base=salaires)
+    imf = par_code.get("imf") or par_code.get("tee") or par_code.get("rme")
+    if s.existe("89", "441") or imf:
+        ligne("benefices", "Impôt sur le résultat (BIC ou IS, minimum IMF) " + ({"TEE": "· TEE", "RME": "· RME"}.get(estim["regime"], "")),
+              imf["montant"] if imf else None, s.clo("89"), s.md("441"), s.cre("441"), "89, acomptes et solde au 441",
+              ("Estimation : " + imf["libelle"].lower() + ", minimum à payer, l'impôt réel peut être plus élevé (taux de l'impôt sur les bénéfices à confirmer)."
+               if imf else "Taux de l'impôt sur les bénéfices à confirmer par le cabinet : pas d'estimation."), base=v.get("resultat"), credit=s.deb("441"))
+    if "patente" in par_code or s.existe("6412"):
+        pt = par_code.get("patente")
+        ligne("patente", "Patente (chiffre d'affaires et valeur locative)", pt["montant"] if pt else None, s.clo("6412"), None, None, "6412",
+              "Estimation : droit sur le chiffre d'affaires plus un tiers pour la valeur locative (loyer non connu)." if pt else "")
+    if s.existe("6411"):
+        ligne("foncier", "Impôt foncier", None, s.clo("6411"), None, None, "6411")
+    autres = s.cre("442", "446", "448", "449")
+    if autres:
+        ligne("autres", "Autres impôts et taxes dus à l'État", None, None, None, autres, "442, 446, 448, 449 créditeurs")
+    return lignes, {"regime": estim["regime"], "regime_lu": bool(ctx.get("regime"))}
+
+
+def _mois_payes(lec: Lecture) -> list[dict]:
+    """Grand livre : mois de l'exercice où un paiement a été vu (débit) sur la TVA due, les retenues sur salaires et la CNPS."""
+    if not lec.mensuel or not (lec.debut and lec.fin):
+        return []
+    mois, d = [], date(lec.debut.year, lec.debut.month, 1)
+    while d <= lec.fin and len(mois) < 24:
+        mois.append(d.strftime("%Y-%m"))
+        d = date(d.year + (d.month == 12), d.month % 12 + 1, 1)
+    out = []
+    for code, nom, ps in (("tva", "TVA", ("4441",)), ("its", "Retenues sur salaires (ITS)", ("447",)), ("cnps", "CNPS", ("431", "432", "433"))):
+        comptes = [k for k in lec.mensuel if k.startswith(ps)]
+        if not comptes:
+            continue
+        grille = []
+        for m in mois:
+            paye = sum(lec.mensuel[k].get(m, [0, 0])[0] for k in comptes)
+            grille.append({"mois": m, "paye": _r(paye)})
+        out.append({"code": code, "impot": nom, "mois": grille, "sans_paiement": sum(1 for g in grille if not g["paye"])})
+    return out
+
+
+def _anomalies(s: Soldes) -> list[dict]:
+    out = []
+    if s.cre("57") > 0:
+        out.append({"code": "caisse_crediteur", "montant": _r(s.cre("57")),
+                    "titre": "Caisse créditrice", "detail": "La caisse ne peut pas être négative : dépenses sans pièce ou recettes non enregistrées."})
+    if abs(s.clo("471")) > 1:
+        out.append({"code": "compte_attente", "montant": _r(abs(s.clo("471"))),
+                    "titre": "Compte d'attente non soldé", "detail": "Des opérations ne sont pas affectées (compte 471) : à régulariser avant la DSF."})
+    return out
+
+
+def analyser(fichiers: list[tuple[str, Path]], contexte: dict | None = None) -> dict:
+    """Base figée de l'analyse (enregistrée telle quelle). contexte : {regime, effectif} de la fiche portefeuille."""
+    ctx = contexte or {}
+    lec = lire(fichiers)
+    s = Soldes(lec.comptes)
+    if lec.comptes:
+        chiffres, v = _chiffres_comptes(s, lec)
+        fiscal, regime = _fiscal(s, v, lec.mouvements, ctx)
+        ecart = s.clo("1", "2", "3", "4", "5", "6", "7", "8")
+        equilibre = {"ecart": _r(ecart), "ok": abs(ecart) <= max(1000.0, sum(abs(x.clo) for x in lec.comptes.values()) * 1e-4)}
+        niveau = "grand_livre" if any(x["type"] == "grand_livre" for x in lec.sources) else "balance"
+        anomalies = _anomalies(s)
+        if not s.existe("6", "7"):
+            lec.avertissements.append("aucun compte de charges ni de produits (classes 6 et 7) : balance après clôture ? Le résultat est lu au compte 13")
+    else:
+        chiffres, v = _chiffres_etats(lec.etats)
+        fiscal, regime = [], {"regime": budget_obligations.regime_attendu(v.get("ca")), "regime_lu": False}
+        equilibre, niveau, anomalies = None, "etats_financiers", []
+        lec.avertissements.append("états financiers seuls : le détail des impôts (TVA, ITS, CNPS, payé et reste dû) demande la balance ou le grand livre")
+    ca = v.get("ca")
+    fne = {"ca_ht": _r(ca), "ca_ttc": _r(ca * budget_obligations.parametres()["tva"]["coef"]) if ca else None,
+           "charges_concernees": _r(v.get("achats", 0) + v.get("autres_achats", 0) + v.get("transports", 0) + v.get("services", 0))
+           if lec.comptes else None,
+           "tva_deductible": next((x.get("deductible") for x in fiscal if x["code"] == "tva"), None),
+           "journal_fne_ht": _r(lec.journal_fne)}
+    annee = (lec.fin or lec.debut).year if (lec.fin or lec.debut) else max(lec.annees) if lec.annees else None
+    return {
+        "version": VERSION, "niveau": niveau, "mouvements": lec.mouvements,
+        "exercice": {"debut": lec.debut.isoformat() if lec.debut else None, "fin": lec.fin.isoformat() if lec.fin else None,
+                     "annee": annee},
+        "sources": lec.sources, "avertissements": lec.avertissements[:30], "equilibre": equilibre,
+        "chiffres": chiffres, "valeurs": {k: _r(x) for k, x in v.items() if isinstance(x, (int, float))},
+        "fiscal": fiscal, "regime": regime, "mois_payes": _mois_payes(lec), "fne": fne, "anomalies": anomalies,
+        "nb_comptes": len(lec.comptes),
+    }
+
+
+# --------------------------------------------------------------------------------------------- saisies du conseiller
+CODES_DECLARES = ("tva", "its", "contributions", "cnps", "benefices", "patente", "foncier", "autres")
+
+
+def valider_saisies(body) -> dict:
+    """{declare: {code: montant|null}, suivi: {etape: statut}, fne_ca: montant|null, ventes_exonerees: bool, exercice: "2025"}"""
+    if not isinstance(body, dict):
+        raise ValueError("objet attendu")
+    err, out = [], {}
+
+    def montant(v, champ):
+        if v in (None, ""):
+            return None
+        try:
+            n = int(round(float(str(v).replace(" ", "").replace("\u202f", "").replace(",", "."))))
+        except ValueError:
+            err.append(f"{champ} : nombre attendu")
+            return None
+        if not 0 <= n <= MAX_MONTANT:
+            err.append(f"{champ} : montant hors limites")
+            return None
+        return n
+
+    for k, v in body.items():
+        if k == "declare":
+            if not isinstance(v, dict):
+                err.append("declare : objet attendu")
+                continue
+            out["declare"] = {}
+            for code, m in v.items():
+                if code not in CODES_DECLARES:
+                    err.append(f"declare.{code} : impôt inconnu")
+                else:
+                    out["declare"][code] = montant(m, f"declare.{code}")
+        elif k == "suivi":
+            if not isinstance(v, dict):
+                err.append("suivi : objet attendu")
+                continue
+            out["suivi"] = {}
+            for etape, st in v.items():
+                if not isinstance(etape, str) or not re.fullmatch(r"[a-z_]{2,40}", etape) or st not in STATUTS_ETAPE:
+                    err.append(f"suivi.{str(etape)[:40]} : statut parmi {', '.join(STATUTS_ETAPE)}")
+                else:
+                    out["suivi"][etape] = st
+        elif k == "fne_ca":
+            out["fne_ca"] = montant(v, "fne_ca")
+        elif k == "ventes_exonerees":
+            if not isinstance(v, bool):
+                err.append("ventes_exonerees : true ou false")
+            else:
+                out["ventes_exonerees"] = v
+        elif k == "note":
+            if v is not None and (not isinstance(v, str) or len(v) > 2000):
+                err.append("note : texte de 2000 caractères au plus")
+            else:
+                out["note"] = (v or "").strip() or None
+        else:
+            err.append(f"{str(k)[:40]} : champ inconnu")
+    if err:
+        raise ValueError("; ".join(err))
+    return out
+
+
+def fusion_saisies(anciennes: dict, nouvelles: dict) -> dict:
+    out = {**(anciennes or {})}
+    for k, v in nouvelles.items():
+        out[k] = {**(out.get(k) or {}), **v} if k in ("declare", "suivi") else v
+    return out
+
+
+# --------------------------------------------------------------------------------------------- vue : écarts, risques, plan
+def _f(n) -> str:
+    return f"{int(round(n)):,}".replace(",", " ") + " F"
+
+
+def _statut_declaration(compta, declare) -> tuple[str, int | None]:
+    if declare is None or compta is None:
+        return "a_verifier", None
+    ecart = compta - declare
+    if abs(ecart) <= max(TOLERANCE_ABS, abs(compta) * TOLERANCE_PCT):
+        return "conforme", ecart
+    return ("sous_declare" if ecart > 0 else "sur_declare"), ecart
+
+
+def vue(base: dict, saisies: dict | None = None) -> dict:
+    sa = saisies or {}
+    declare = sa.get("declare") or {}
+    v = base.get("valeurs") or {}
+    ca = v.get("ca") or 0
+    exonere = bool(sa.get("ventes_exonerees"))
+    fiscal, risques = [], []
+
+    def risque(niveau, code, titre, detail, montant=None):
+        risques.append({"niveau": niveau, "code": code, "titre": titre, "detail": detail, "montant": _r(montant)})
+
+    for x in base.get("fiscal") or []:
+        x = dict(x)
+        compta = x["comptabilise"]
+        statut, ecart = _statut_declaration(compta, declare.get(x["code"]))
+        x.update(declare=declare.get(x["code"]), ecart_declare=ecart, statut=statut,
+                 non_declare=ecart if statut == "sous_declare" else 0 if statut in ("conforme", "sur_declare") else None)
+        if x["theorique"] and compta is not None and x["code"] in ("contributions", "benefices", "patente") and compta < 0.9 * x["theorique"]:
+            x["sous_estime"] = x["theorique"] - compta
+        fiscal.append(x)
+        nom = x["impot"].split(" (")[0]
+        if statut == "sous_declare":
+            risque("eleve", f"non_declare_{x['code']}", f"{nom} : montant non déclaré",
+                   f"Comptabilisé {_f(compta)}, déclaré {_f(x['declare'])} : {_f(ecart)} à régulariser par une déclaration rectificative.", ecart)
+        if x["reste_du"] and compta:
+            mois = 12 * x["reste_du"] / compta if compta > 0 else 0
+            if mois > 2:
+                risque("eleve" if mois > 4 else "moyen", f"reste_{x['code']}", f"{nom} : impayé à la clôture",
+                       f"{_f(x['reste_du'])} restaient dus, soit environ {round(mois)} mois d'échéances : retard de paiement probable, "
+                       "pénalités et majorations à prévoir.", x["reste_du"])
+        elif x["reste_du"] and not compta:
+            risque("moyen", f"reste_{x['code']}", f"{nom} : dette à la clôture", f"{_f(x['reste_du'])} restaient dus à la clôture.", x["reste_du"])
+        if x.get("sous_estime"):
+            risque("moyen", f"estime_{x['code']}", f"{nom} : comptabilisé inférieur à l'estimation",
+                   f"Comptabilisé {_f(compta)} pour une estimation de {_f(x['theorique'])} : charge oubliée ou minimum légal non payé, à vérifier.",
+                   x["sous_estime"])
+        att = x.get("collectee_attendue")
+        if x["code"] == "tva" and att and base.get("mouvements") and x.get("collectee") is not None and not exonere and x["collectee"] < 0.9 * att:
+            risque("moyen", "tva_collectee", "TVA collectée inférieure à 18 % du chiffre d'affaires",
+                   f"{_f(x['collectee'])} collectés pour {_f(att)} attendus : ventes exonérées ou à l'export à justifier, "
+                   "sinon TVA non facturée ou non comptabilisée.", att - x["collectee"])
+        if x.get("credit"):
+            risque("faible", f"credit_{x['code']}", f"{nom} : crédit en faveur de l'entreprise",
+                   f"{_f(x['credit'])} à récupérer (remboursement ou imputation sur les prochaines échéances).", x["credit"])
+
+    if (v.get("salaires") or 0) > 0 and (v.get("charges_sociales") or 0) <= 0:
+        risque("eleve", "cnps_absente", "Salaires sans cotisations CNPS", "Des salaires sont comptabilisés sans aucune charge sociale : "
+               "salariés non déclarés ou cotisations non enregistrées.", v["salaires"])
+    if (v.get("penalites") or 0) > 0:
+        risque("eleve", "penalites", "Pénalités fiscales déjà payées",
+               f"{_f(v['penalites'])} de pénalités et amendes comptabilisées (647) : l'administration a déjà sanctionné des retards.", v["penalites"])
+
+    for a in base.get("anomalies") or []:
+        risque("eleve" if a["code"] == "caisse_crediteur" else "moyen", a["code"], a["titre"], a["detail"], a["montant"])
+    eq = base.get("equilibre")
+    if eq and not eq["ok"]:
+        risque("eleve", "balance_desequilibree", "Balance déséquilibrée",
+               f"Écart de {_f(abs(eq['ecart']))} entre débits et crédits : balance incomplète ou mal exportée, analyse à confirmer.", abs(eq["ecart"]))
+    if v.get("resultat") is not None and v["resultat"] < 0:
+        risque("moyen", "deficit", "Exercice déficitaire", f"Perte de {_f(-v['resultat'])}.", -v["resultat"])
+    cp, capital = v.get("capitaux_propres"), v.get("capital")
+    if cp is not None and capital and capital > 0 and cp < capital / 2:
+        risque("eleve", "capitaux_propres", "Capitaux propres inférieurs à la moitié du capital",
+               "Les associés doivent décider de la poursuite de l'activité et la régularisation suivre dans les délais (OHADA) : à vérifier.", capital / 2 - cp)
+    if ca and v.get("creances_clients"):
+        jours = round(360 * v["creances_clients"] / (ca * (1 if exonere else 1.18)))
+        if jours > 90:
+            risque("moyen", "clients", "Clients qui paient tard", f"Environ {jours} jours de ventes restent à encaisser.", v["creances_clients"])
+    if v.get("tresorerie") is not None and v["tresorerie"] < 0:
+        risque("moyen", "tresorerie", "Trésorerie négative", f"Découvert net de {_f(-v['tresorerie'])} à la clôture.", -v["tresorerie"])
+    for g in base.get("mois_payes") or []:
+        if g["sans_paiement"] >= 2:
+            sans = [m["mois"] for m in g["mois"] if not m["paye"]]
+            risque("moyen", f"mois_{g['code']}", f"{g['impot']} : {g['sans_paiement']} mois sans paiement",
+                   "Aucun paiement vu dans le grand livre pour " + ", ".join(sans[:6]) + ("…" if len(sans) > 6 else "") + ".")
+
+    fne = dict(base.get("fne") or {})
+    fne_ca = sa.get("fne_ca") if sa.get("fne_ca") is not None else fne.get("journal_fne_ht")
+    fne["ca_fne"] = fne_ca
+    if ca and fne_ca is not None:
+        fne["ecart"] = _r(ca - fne_ca)
+        fne["couverture_pct"] = round(100 * fne_ca / ca, 1)
+        fne["statut"] = "conforme" if fne["couverture_pct"] >= 98 else "ecart"
+        if fne["statut"] == "ecart":
+            risque("eleve", "fne_ventes", "Ventes non couvertes par des FNE",
+                   f"{_f(ca - fne_ca)} de chiffre d'affaires sans facture normalisée ({str(fne['couverture_pct']).replace('.', ',')} % couverts).", ca - fne_ca)
+    elif ca:
+        fne["statut"] = "a_verifier"
+        risque("moyen", "fne_a_verifier", "FNE à vérifier", "Comparer le chiffre d'affaires aux factures émises sur la plateforme FNE "
+               "(export de la plateforme, ou montant saisi ici) et demander des FNE aux fournisseurs : sans elles, charges et TVA déductible "
+               "peuvent être rejetées en cas de contrôle.", fne.get("charges_concernees"))
+
+    ordre = {"eleve": 0, "moyen": 1, "faible": 2}
+    risques.sort(key=lambda r: (ordre[r["niveau"]], -(r["montant"] or 0)))
+    reste_total = sum(x["reste_du"] or 0 for x in fiscal)
+    plan = _plan(base, fiscal, risques, fne, sa.get("suivi") or {}, declare, reste_total, v)
+    nb = {n: sum(1 for r in risques if r["niveau"] == n) for n in ordre}
+    return {**base, "fiscal": fiscal, "fne": fne, "risques": risques, "plan": plan, "saisies": sa,
+            "kpi": {"ca": _r(ca) if ca else None, "charges": v.get("total_charges"), "resultat": v.get("resultat"),
+                    "reste_du_etat": _r(reste_total), "non_declare": _r(sum(x["non_declare"] or 0 for x in fiscal)),
+                    "risques_eleves": nb["eleve"], "risques_moyens": nb["moyen"],
+                    "declarations_a_verifier": sum(1 for x in fiscal if x["statut"] == "a_verifier")},
+            "chiffres_fiche": chiffres_fiche(base, fne_ca)}
+
+
+def _plan(base, fiscal, risques, fne, suivi, declare, reste_total, v) -> list[dict]:
+    codes = {r["code"] for r in risques}
+    tresorerie = v.get("tresorerie")
+    etapes = []
+
+    def etape(code, titre, detail, auto, appli=None):
+        etapes.append({"code": code, "titre": titre, "detail": detail, "appli": appli, "auto": auto, "statut": suivi.get(code, auto)})
+
+    tous = fiscal and all(declare.get(x["code"]) is not None for x in fiscal if x["comptabilise"] is not None)
+    etape("portail", "Relever ce qui a été déclaré et payé",
+          "Sur le portail e-impôts et sur e-CNPS, noter pour l'exercice les montants déclarés et payés de chaque impôt, puis les saisir ici.",
+          "fait" if tous else "a_faire", "ComptaFlow")
+    if any(x["statut"] in ("sous_declare", "a_verifier") for x in fiscal):
+        etape("declarations", "Déposer les déclarations manquantes ou rectificatives",
+              "Déposer à temps même sans pouvoir payer tout de suite : l'absence de déclaration est sanctionnée en plus du retard de paiement "
+              "(règles et taux à confirmer par le cabinet pour chaque impôt).",
+              "a_faire" if any(x["statut"] == "sous_declare" for x in fiscal) else "a_verifier", "ComptaFlow")
+    retenues = sum(x["reste_du"] or 0 for x in fiscal if x["code"] in ("tva", "its", "cnps"))
+    if retenues:
+        etape("retenues", "Payer d'abord la TVA encaissée et les retenues sur salaires",
+              f"{_f(retenues)} dus : TVA facturée aux clients, ITS et part salariale CNPS sont des sommes encaissées pour le compte de l'État "
+              "et de la CNPS, à régler en priorité.", "a_faire", "RH Flow")
+    if reste_total and (tresorerie is None or tresorerie < reste_total or any(r["niveau"] == "eleve" for r in risques)):
+        etape("echeancier", "Demander un échéancier de paiement",
+              f"{_f(reste_total)} restent dus" + (f" pour {_f(max(tresorerie, 0))} de trésorerie" if tresorerie is not None else "")
+              + " : écrire au centre des impôts et à la CNPS avec un plan de trésorerie, avant toute relance ou mise en demeure.", "a_faire", "TaskFlow")
+    if v.get("penalites") or any(c.startswith(("non_declare", "reste_")) for c in codes):
+        etape("penalites", "Demander la remise des pénalités", "Une fois le principal réglé, demander par écrit la remise gracieuse "
+              "des pénalités et majorations.", "a_faire", "TaskFlow")
+    if any(c.startswith("credit_") for c in codes):
+        etape("credit", "Récupérer les crédits d'impôt", "Demander le remboursement du crédit de TVA ou l'imputer sur les échéances suivantes, "
+              "et imputer l'excédent d'acomptes.", "a_faire", "ComptaFlow")
+    if "clients" in codes:
+        etape("clients", "Relancer les clients en retard", "Encaisser les créances anciennes pour financer les échéances fiscales.", "a_faire", "SellFlow")
+    if v.get("ca"):
+        etape("fne", "Mettre toutes les ventes et les achats en FNE",
+              "Facturer chaque vente par la FNE et exiger une FNE de chaque fournisseur.",
+              "fait" if fne.get("statut") == "conforme" else "a_faire" if fne.get("statut") == "ecart" else "a_verifier", "SellFlow")
+    if codes & {"caisse_crediteur", "compte_attente", "balance_desequilibree"}:
+        etape("ecritures", "Corriger les anomalies comptables", "Caisse, compte d'attente, équilibre de la balance : corriger avant la DSF.",
+              "a_faire", "ComptaFlow")
+    etape("dsf", "Vérifier la DSF et le dépôt au greffe", "États financiers de l'exercice déposés à la DGI (DSF) et au greffe, "
+          "DISA déposée à la CNPS.", "a_verifier", "LegalFlow")
+    etape("suivi", "Suivre les échéances chaque mois", "Calendrier des déclarations et des paiements partagé avec le cabinet.", "a_faire", "TaskFlow")
+    for i, e in enumerate(etapes, 1):
+        e["ordre"] = i
+    return etapes
+
+
+def chiffres_fiche(base: dict, fne_ca=None) -> dict:
+    """Chiffres au format de la fiche portefeuille (portefeuille.MONTANTS), prêts à y être reportés."""
+    v = base.get("valeurs") or {}
+    g = lambda *ks: sum(v.get(k) or 0 for k in ks)
+    out = {"ca": v.get("ca"), "achats": v.get("achats"), "charges_externes": g("autres_achats", "transports", "services") or None,
+           "charges_personnel": v.get("personnel"), "impots_taxes": v.get("impots_taxes"),
+           "autres_charges": g("autres_charges", "financier", "dotations", "hao", "impot_resultat") or None,
+           "resultat_net": v.get("resultat"), "tresorerie": v.get("tresorerie"), "creances_clients": v.get("creances_clients"),
+           "dettes_fournisseurs": v.get("dettes_fournisseurs"), "ca_fne": fne_ca}
+    tva = next((x for x in base.get("fiscal") or [] if x["code"] == "tva"), None)
+    if tva and base.get("mouvements"):
+        out["tva_collectee"], out["tva_deductible"] = tva.get("collectee"), tva.get("deductible")
+    out = {k: int(x) for k, x in out.items() if x is not None and (x >= 0 or k in ("resultat_net", "tresorerie"))}
+    if (base.get("exercice") or {}).get("annee"):
+        out["exercice"] = str(base["exercice"]["annee"])
+    return out
