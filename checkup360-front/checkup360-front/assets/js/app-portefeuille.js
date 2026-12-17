@@ -47,7 +47,7 @@
     rhflow: 'Paie automatique, déclarations sociales (CNPS, ITS).', legalflow: 'Vie juridique : statuts, assemblées, registres.',
     taskflow: 'Suivi des demandes et des tâches avec le cabinet.' };
   var PILLS = { comptaflow: 'p-compta', sellflow: 'p-sell', rhflow: 'p-rh', legalflow: 'p-legal', taskflow: 'p-task' };
-  var TEXTES_HON = ['interlocuteur', 'portail', 'remarques', 'rempli_par'];
+  var TEXTES_HON = ['interlocuteur', 'portail', 'remarques', 'rempli_par', 'ca_exercice'];
   var ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
   function jourIso() { var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
@@ -67,10 +67,13 @@
     return { coche: !!v.coche, periode: v.periode || '', montant: txt(v.montant), libelle: txt(v.libelle) };
   }
   function honDe(c) {
-    var hn = c.honoraires || {}, out = { missions: {}, apps: {}, autre_app: ligneHon(hn.autre_app) };
+    var hn = c.honoraires || {}, out = { missions: {}, groupes: {}, apps: {}, autre_app: ligneHon(hn.autre_app), actuel: ligneHon(hn.actuel),
+      ca: txt(hn.ca), ca_exercice: txt(hn.ca_exercice), cga: (hn.cga || []).map(function (l) { return { libelle: txt(l.libelle), montant: txt(l.montant) }; }) };
     Object.keys(hn.missions || {}).forEach(function (k) { out.missions[k] = ligneHon(hn.missions[k]); });
+    Object.keys(hn.groupes || {}).forEach(function (k) { out.groupes[k] = ligneHon(hn.groupes[k]); });
     Object.keys(hn.apps || {}).forEach(function (k) { out.apps[k] = ligneHon(hn.apps[k]); });
     if (!Object.keys(out.apps).length && c.offre && c.offre.apps) c.offre.apps.forEach(function (k) { out.apps[k] = ligneHon({ coche: true }); });
+    while (out.cga.length < 4) out.cga.push({ libelle: out.cga.length ? '' : 'Adhésion', montant: '' });
     TEXTES_HON.forEach(function (k) { out[k] = txt(hn[k]); });
     return out;
   }
@@ -82,30 +85,60 @@
       if (v.libelle && v.libelle.trim()) o.libelle = v.libelle.trim();
       return o.coche || m !== null || o.libelle ? o : null;
     }
+    function montant(v) { var m = num(v.montant); return m === null ? null : { montant: m, periode: v.periode || 'M' }; }
     var b = { missions: {}, apps: {} };
     Object.keys(hn.missions).forEach(function (k) { var x = l(hn.missions[k], true); if (x) b.missions[k] = x; });
+    Object.keys(hn.groupes).forEach(function (k) { var x = montant(hn.groupes[k]); if (x) { b.groupes = b.groupes || {}; b.groupes[k] = x; } });
+    var ac = montant(hn.actuel); if (ac) b.actuel = ac;
+    if (num(hn.ca) !== null) b.ca = num(hn.ca);
     Object.keys(hn.apps).forEach(function (k) { var x = l(hn.apps[k], false); if (x) b.apps[k] = x; });
     var au = l(hn.autre_app, false); if (au) b.autre_app = au;
+    var cga = hn.cga.filter(function (x) { return x.montant.trim() || (x.libelle.trim() && x.libelle.trim() !== 'Adhésion'); })
+      .map(function (x) { return { libelle: x.libelle.trim(), montant: num(x.montant) }; });
+    if (cga.length) b.cga = cga;
     TEXTES_HON.forEach(function (k) { if (hn[k].trim()) b[k] = hn[k].trim(); });
     return b;
   }
   function entier(v) { v = num(v); return v === null || !/^\d+$/.test(v) ? null : Number(v); }
-  // Mêmes règles que calcul_honoraires (serveur) : annuel = 12 x mensuelles + annuelles ; mensuel = annuel / 12.
-  function calcHon(hn) {
-    var mens = 0, ann = 0, vu = false, apps = 0, vuApps = false, nb = 0;
-    Object.keys(hn.missions || {}).forEach(function (k) {
-      var v = hn.missions[k], m = entier(v.montant);
-      if (v.coche) nb++;
-      if (!v.coche || m === null) return;
-      vu = true; if ((v.periode || 'M') === 'A') ann += m; else mens += m;
-    });
+  function annuelDe(lignes) {
+    var vu = false, t = 0;
+    lignes.forEach(function (v) { var m = entier(v.montant); if (m === null) return; vu = true; t += v.periode === 'A' ? m : 12 * m; });
+    return vu ? t : null;
+  }
+  // Barème 2027 des clients du cabinet (backend/app/honoraires_calcules.py) : 1 % du CA, minimum 60 000 F par an, sur devis au-delà de 200 M F.
+  var MINIMUM_2027 = 60000, PLAFOND_CA = 200000000;
+  function bareme(ca) {
+    if (!ca) return null;
+    if (ca > PLAFOND_CA) return { statut: 'SUR_DEVIS', annuel: null, mensuel: null, minimum: false };
+    var un = Math.floor((ca + 50) / 100), annuel = Math.max(un, MINIMUM_2027);
+    return { statut: 'CALCULE', annuel: annuel, mensuel: Math.round(annuel / 12), minimum: un < MINIMUM_2027 };
+  }
+  // Mêmes règles que calcul_honoraires (serveur).
+  function calcHon(hn, caSecours, actuelSecours) {
+    var actuel, source = null;
+    if (entier(hn.actuel && hn.actuel.montant) !== null) { actuel = annuelDe([hn.actuel]); source = 'fiche'; }
+    else {
+      var lignes = Object.keys(hn.groupes || {}).map(function (k) { return hn.groupes[k]; })
+        .concat(Object.keys(hn.missions || {}).map(function (k) { return hn.missions[k]; }).filter(function (v) { return v.coche; }));
+      actuel = annuelDe(lignes); source = actuel === null ? null : 'rubriques';
+      if (actuel === null && actuelSecours > 0) { actuel = 12 * actuelSecours; source = 'portefeuille'; }
+    }
+    var ca = entier(hn.ca), sourceCa = 'fiche';
+    if (!ca) { ca = entier(caSecours); sourceCa = 'chiffres'; }
+    if (!ca) { ca = null; sourceCa = null; }
+    var b = bareme(ca) || { statut: 'A_CALCULER', annuel: null, mensuel: null, minimum: false };
+    var apps = 0, vuApps = false;
     Object.keys(hn.apps || {}).map(function (k) { return hn.apps[k]; }).concat(hn.autre_app ? [hn.autre_app] : []).forEach(function (v) {
       var m = entier(v.montant); if (v.coche && m !== null) { apps += m; vuApps = true; }
     });
-    var aa = vu ? 12 * mens + ann : null, am = aa === null ? null : Math.round(aa / 12);
-    var m27 = aa === null && !vuApps ? null : (am || 0) + apps;
-    return { actuel_mensuel: am, actuel_annuel: aa, apps_mensuel: vuApps ? apps : null, h2027_mensuel: m27,
-      h2027_annuel: m27 === null ? null : (aa || 0) + 12 * apps, missions_cochees: nb };
+    var am = actuel === null ? null : Math.round(actuel / 12), hm = b.mensuel === null ? null : b.mensuel + apps;
+    var cga = 0, vuCga = false;
+    (hn.cga || []).forEach(function (l) { var m = entier(l.montant); if (m !== null) { cga += m; vuCga = true; } });
+    return { actuel_mensuel: am, actuel_annuel: actuel, source_actuel: source, ca: ca, source_ca: sourceCa, statut_2027: b.statut,
+      minimum_applique: b.minimum, base_2027_annuel: b.annuel, base_2027_mensuel: b.mensuel, apps_mensuel: vuApps ? apps : null,
+      h2027_mensuel: hm, h2027_annuel: b.annuel === null ? null : b.annuel + 12 * apps, ecart_mensuel: hm === null || am === null ? null : hm - am,
+      cga_total: vuCga ? cga : null,
+      missions_cochees: Object.keys(hn.missions || {}).filter(function (k) { return hn.missions[k].coche; }).length };
   }
   function montantTxt(n) { return n === null || n === undefined ? '' : Number(n).toLocaleString('fr-FR'); }
 
@@ -247,25 +280,39 @@
   };
 
   App.prototype.maj = function (groupe, cle, valeur) {
-    var f = Object.assign({}, this.state.form);
-    if (groupe) { f[groupe] = Object.assign({}, f[groupe]); f[groupe][cle] = valeur; } else f[cle] = valeur;
-    this.setState({ form: f, modifie: true });
+    this.setState(function (st) {
+      var f = Object.assign({}, st.form);
+      if (groupe) { f[groupe] = Object.assign({}, f[groupe]); f[groupe][cle] = valeur; } else f[cle] = valeur;
+      return { form: f, modifie: true };
+    });
   };
 
   // Fiche honoraires : zone = 'missions' | 'apps' | 'autre_app' | 'texte'.
+  // Mise à jour fonctionnelle : deux saisies rapprochées ne s'écrasent pas.
   App.prototype.majHon = function (zone, code, cle, valeur) {
-    var f = this.state.form, hn = Object.assign({}, f.hon), l;
-    if (zone === 'texte') hn[code] = valeur;
-    else {
-      if (zone === 'autre_app') l = Object.assign(ligneHon(), hn.autre_app);
-      else { hn[zone] = Object.assign({}, hn[zone]); l = Object.assign(ligneHon(), hn[zone][code]); }
-      l[cle] = valeur;
-      if (cle === 'montant' && num(valeur) !== null) l.coche = true;
-      if (zone === 'apps' && cle === 'coche' && valeur && !l.montant && num(this.state.prix[code]) !== null) l.montant = this.state.prix[code];
-      if (zone === 'autre_app') hn.autre_app = l; else hn[zone][code] = l;
-    }
-    this.setState({ form: Object.assign({}, f, { hon: hn }), modifie: true });
+    this.setState(function (st) { return majHonEtat(st, zone, code, cle, valeur); });
   };
+  function majHonEtat(st, zone, code, cle, valeur) {
+    var f = st.form, hn = Object.assign({}, f.hon), l;
+    if (zone === 'texte') hn[code] = valeur;
+    else if (zone === 'cga') {
+      hn.cga = hn.cga.slice();
+      if (cle === 'ajout') hn.cga.push({ libelle: '', montant: '' });
+      else { hn.cga[code] = Object.assign({}, hn.cga[code]); hn.cga[code][cle] = valeur; }
+    } else if (zone === 'actuel' || zone === 'autre_app') {
+      l = Object.assign(ligneHon(), hn[zone]); l[cle] = valeur;
+      if (zone === 'autre_app' && cle === 'montant' && num(valeur) !== null) l.coche = true;
+      hn[zone] = l;
+    } else {
+      hn[zone] = Object.assign({}, hn[zone]); l = Object.assign(ligneHon(), hn[zone][code]);
+      l[cle] = valeur;
+      if (zone === 'apps' && cle === 'montant' && num(valeur) !== null) l.coche = true;
+      if (zone === 'apps' && cle === 'coche' && valeur && !l.montant && num(st.prix[code]) !== null) l.montant = st.prix[code];
+      hn[zone][code] = l;
+    }
+    return { form: Object.assign({}, f, { hon: hn }), modifie: true };
+  }
+
 
   App.prototype.importer = function (ev) {
     var self = this, fichier = ev.target.files && ev.target.files[0];
@@ -346,7 +393,8 @@
 
   function honConnus(c) {
     var hn = c.honoraires || {};
-    return (c.honoraires_mensuels !== null && c.honoraires_mensuels !== undefined) || Object.keys(hn.missions || {}).length > 0;
+    return (c.honoraires_mensuels !== null && c.honoraires_mensuels !== undefined) || Object.keys(hn.missions || {}).length > 0
+      || Object.keys(hn.groupes || {}).length > 0 || !!hn.actuel || !!hn.ca;
   }
 
   App.prototype.renderListe = function () {
@@ -438,47 +486,71 @@
       h('span', { class: 'fhw-tot-v' }, valeur === null || valeur === undefined ? '—' : montantTxt(valeur), h('i', null, unite)));
   }
 
+  function bascule(per, onChange, ro) {
+    return h('span', { class: 'fhw-per', role: 'group', 'aria-label': 'Période' }, [['M', 'Par mois'], ['A', 'Par an']].map(function (p) {
+      return h('button', { type: 'button', class: (per || 'M') === p[0] ? 'on' : '', title: p[1], 'aria-pressed': (per || 'M') === p[0] ? 'true' : 'false',
+        disabled: ro, onClick: function () { onChange(p[0]); } }, p[0]);
+    }));
+  }
+
   App.prototype.renderHonorairesEnLigne = function () {
     var self = this, s = this.state, f = s.form, hn = f.hon, ro = this.lecture(), c = s.sel, comptes = c.comptes_apps || {};
-    var calc = calcHon(hn);
+    var calc = calcHon(hn, f.chiffres.ca, c.honoraires_mensuels);
     function ligne(m) {
-      var v = Object.assign(ligneHon(), hn.missions[m.code]), per = v.periode || 'M', lib;
+      var v = Object.assign(ligneHon(), hn.missions[m.code]), lib;
       if (m.code === 'paie') lib = h('span', { class: 'fhw-lib' }, m.libelle, ' ',
         h('input', { class: 'in fhw-petit', inputMode: 'numeric', value: f.info.effectif, disabled: ro, 'aria-label': 'Nombre de salariés',
           onInput: function (e) { self.maj('info', 'effectif', e.target.value); } }), ' salariés');
       else if (m.code === 'autre') lib = h('span', { class: 'fhw-lib' }, h('input', { class: 'in', value: v.libelle, disabled: ro, placeholder: 'Autre mission (préciser)',
         maxLength: 80, onInput: function (e) { self.majHon('missions', m.code, 'libelle', e.target.value); } }));
       else lib = h('span', { class: 'fhw-lib' }, m.libelle);
-      return h('div', { class: 'fhw-l' + (v.coche ? ' on' : ''), key: m.code },
-        h('input', { type: 'checkbox', checked: v.coche, disabled: ro, 'aria-label': m.libelle, onChange: function (e) { self.majHon('missions', m.code, 'coche', e.target.checked); } }),
-        lib,
-        h('span', { class: 'fhw-per', role: 'group', 'aria-label': 'Période' }, [['M', 'Mensuel'], ['A', 'Annuel']].map(function (p) {
-          return h('button', { type: 'button', class: per === p[0] ? 'on' : '', title: p[1], 'aria-pressed': per === p[0] ? 'true' : 'false', disabled: ro,
-            onClick: function () { self.majHon('missions', m.code, 'periode', p[0]); } }, p[0]);
-        })),
-        montantEntree(v.montant, function (x) { self.majHon('missions', m.code, 'montant', x); }, ro, { 'aria-label': 'Montant ' + m.libelle }));
+      return h('label', { class: 'fhw-l' + (v.coche ? ' on' : ''), key: m.code },
+        h('input', { type: 'checkbox', checked: v.coche, disabled: ro, onChange: function (e) { self.majHon('missions', m.code, 'coche', e.target.checked); } }), lib);
     }
     function colonne(col) {
       return h('div', { class: 'fhw-col' }, s.missions.filter(function (g) { return g.colonne === col; }).map(function (g) {
-        return h('div', { class: 'fhw-grp', key: g.code }, h('h3', null, g.titre), g.missions.map(ligne));
+        var gv = Object.assign(ligneHon(), hn.groupes[g.code]);
+        return h('div', { class: 'fhw-grp', key: g.code },
+          h('div', { class: 'fhw-grp-t' }, h('h3', null, g.titre),
+            h('span', { class: 'fhw-facult', title: 'Montant facultatif pour cette rubrique' },
+              bascule(gv.periode, function (p) { self.majHon('groupes', g.code, 'periode', p); }, ro),
+              montantEntree(gv.montant, function (x) { self.majHon('groupes', g.code, 'montant', x); }, ro,
+                { 'aria-label': 'Montant facultatif ' + g.titre, placeholder: 'facultatif' }))),
+          h('div', { class: 'fhw-missions' }, g.missions.map(ligne)));
       }));
     }
-    var apps = Object.keys(s.apps);
-    var au = Object.assign(ligneHon(), hn.autre_app);
-    return zone('zone-fh', 'Fiche honoraires', 'Cochez ce que fait le cabinet, choisissez M (mensuel) ou A (annuel) et saisissez le montant HT en F CFA', [
-      h('div', { class: 'fhw-band' }, h('span', { class: 'fh-n' }, '01'), h('b', null, 'Prestations actuelles du cabinet')),
+    var au = Object.assign(ligneHon(), hn.autre_app), ac = Object.assign(ligneHon(), hn.actuel);
+    var caAuto = calc.source_ca === 'chiffres' ? 'repris des chiffres : ' + montantTxt(calc.ca) : 'chiffre d’affaires de l’année';
+    var actuelAuto = calc.source_actuel === 'rubriques' ? 'somme des rubriques : ' + montantTxt(calc.actuel_mensuel) + ' / mois'
+      : calc.source_actuel === 'portefeuille' ? 'déjà connu : ' + montantTxt(calc.actuel_mensuel) + ' / mois' : 'ce qu’il paie aujourd’hui';
+    var base = calc.statut_2027 === 'SUR_DEVIS' ? 'Sur devis : chiffre d’affaires au-delà de 200 millions F'
+      : calc.base_2027_annuel === null ? 'Saisissez le chiffre d’affaires pour calculer l’honoraire 2027'
+      : '1 % du CA = ' + montantTxt(calc.base_2027_annuel) + ' F par an' + (calc.minimum_applique ? ' (minimum de 60 000 F appliqué)' : '')
+        + ', soit ' + montantTxt(calc.base_2027_mensuel) + ' F par mois';
+    return zone('zone-fh', 'Fiche honoraires', 'Montants HT en F CFA', [
+      h('div', { class: 'fhw-band' }, h('span', { class: 'fh-n' }, '01'), h('b', null, 'Prestations actuelles du cabinet'),
+        h('small', null, 'Cochez ce que fait le cabinet · montant par rubrique facultatif')),
       h('div', { class: 'fhw-cols' }, colonne('g'), colonne('d')),
       h('div', { class: 'pf-grille', style: 'margin:14px 0' },
         champ('Lien du portail client', hn.portail, function (v) { self.majHon('texte', 'portail', null, v); }, { disabled: ro, placeholder: 'https://' }),
         champ('Remarques (périodicité, retards, pièces manquantes)', hn.remarques, function (v) { self.majHon('texte', 'remarques', null, v); }, { disabled: ro, multi: true })),
+      h('div', { class: 'fhw-saisie' }, h('b', null, 'Honoraire actuel (ce qu’il paie aujourd’hui)'),
+        bascule(ac.periode, function (p) { self.majHon('actuel', null, 'periode', p); }, ro),
+        montantEntree(ac.montant, function (x) { self.majHon('actuel', null, 'montant', x); }, ro, { 'aria-label': 'Honoraire actuel', placeholder: actuelAuto })),
       h('div', { class: 'fhw-tots' },
-        totalBloc('Honoraire global mensuel', calc.missions_cochees + ' mission' + (calc.missions_cochees > 1 ? 's' : '') + ' cochée' + (calc.missions_cochees > 1 ? 's' : '') + ' · annuel ÷ 12', calc.actuel_mensuel, 'F CFA / mois'),
-        totalBloc('Honoraire global annuel', 'Mensuelles x 12 + annuelles', calc.actuel_annuel, 'F CFA / an')),
-      h('div', { class: 'fhw-band', style: 'margin-top:22px' }, h('span', { class: 'fh-n' }, '02'), h('b', null, 'Perspective 2027 : en plus de ce que nous faisons')),
+        totalBloc('Honoraire actuel mensuel', 'Ce qu’il paie aujourd’hui', calc.actuel_mensuel, 'F CFA / mois'),
+        totalBloc('Honoraire actuel annuel', 'Mensuel x 12', calc.actuel_annuel, 'F CFA / an')),
+      h('div', { class: 'fhw-band', style: 'margin-top:22px' }, h('span', { class: 'fh-n' }, '02'), h('b', null, 'Honoraire 2027 : 1 % du chiffre d’affaires + applications'),
+        h('small', null, 'Clients du cabinet')),
+      h('div', { class: 'fhw-saisie' }, h('b', null, 'Chiffre d’affaires de l’année'),
+        h('input', { class: 'in fhw-exercice', value: hn.ca_exercice, disabled: ro, maxLength: 20, placeholder: '2025', 'aria-label': 'Année du chiffre d’affaires',
+          onInput: function (e) { self.majHon('texte', 'ca_exercice', null, e.target.value); } }),
+        montantEntree(hn.ca, function (x) { self.majHon('texte', 'ca', null, x); }, ro, { 'aria-label': 'Chiffre d’affaires de l’année', placeholder: caAuto })),
+      h('p', { class: 'fhw-formule' + (calc.base_2027_annuel === null ? ' attente' : '') }, base),
       h('div', { class: 'fhw-apps' },
-        h('div', { class: 'fhw-app fhw-report' }, h('span', { class: 'fh-pt' }), h('b', null, 'Prestations actuelles du cabinet'),
-          h('span', { class: 'fhw-desc' }, 'Report de l’honoraire global mensuel (partie 01)'), h('span', { class: 'fhw-val' }, montantTxt(calc.actuel_mensuel) || '—', ' F')),
-        apps.map(function (code) {
+        h('div', { class: 'fhw-app fhw-report' }, h('span', { class: 'fh-pt' }), h('b', null, 'Honoraire de base 2027'),
+          h('span', { class: 'fhw-desc' }, '1 % du chiffre d’affaires ÷ 12'), h('span', { class: 'fhw-val' }, montantTxt(calc.base_2027_mensuel) || '—', ' F')),
+        Object.keys(s.apps).map(function (code) {
           var v = Object.assign(ligneHon(), hn.apps[code]);
           return h('div', { class: 'fhw-app' + (v.coche ? ' on' : ''), key: code },
             h('input', { type: 'checkbox', checked: v.coche, disabled: ro, 'aria-label': s.apps[code], onChange: function (e) { self.majHon('apps', code, 'coche', e.target.checked); } }),
@@ -494,8 +566,20 @@
           h('span', { class: 'fhw-desc' }, 'Montant mensuel'),
           montantEntree(au.montant, function (x) { self.majHon('autre_app', null, 'montant', x); }, ro))),
       h('div', { class: 'fhw-tots' },
-        totalBloc('Honoraire 2027 mensuel', 'Actuel + applications cochées' + (calc.apps_mensuel ? ' (+' + montantTxt(calc.apps_mensuel) + ' F)' : ''), calc.h2027_mensuel, 'F CFA / mois', true),
-        totalBloc('Honoraire 2027 annuel', 'Annuel actuel + applications x 12', calc.h2027_annuel, 'F CFA / an', true)),
+        totalBloc('Honoraire 2027 mensuel', '1 % du CA ÷ 12 + applications' + (calc.apps_mensuel ? ' (+' + montantTxt(calc.apps_mensuel) + ' F)' : ''), calc.h2027_mensuel, 'F CFA / mois', true),
+        totalBloc('Honoraire 2027 annuel', '1 % du CA + applications x 12', calc.h2027_annuel, 'F CFA / an', true)),
+      calc.ecart_mensuel !== null ? h('p', { class: 'fhw-formule' }, 'Écart avec aujourd’hui : ' + (calc.ecart_mensuel > 0 ? '+' : '') + montantTxt(calc.ecart_mensuel) + ' F par mois.') : null,
+      h('div', { class: 'fhw-band', style: 'margin-top:22px' }, h('span', { class: 'fh-n' }, '03'), h('b', null, 'Perspective 2027 : adhésion CGA'),
+        h('small', null, 'Tous les clients du cabinet adhèrent à un CGA')),
+      h('p', { class: 'muted', style: 'font-size:13px;margin:0 0 10px' }, 'Saisissez la répartition du montant de l’adhésion, ligne par ligne, avec le montant en face.'),
+      h('div', { class: 'fhw-cga' }, hn.cga.map(function (l, i) {
+        return h('div', { class: 'fhw-cga-l', key: i },
+          h('input', { class: 'in', value: l.libelle, disabled: ro, maxLength: 80, placeholder: 'Poste (adhésion, cotisation…)', 'aria-label': 'Poste CGA ' + (i + 1),
+            onInput: function (e) { self.majHon('cga', i, 'libelle', e.target.value); } }),
+          montantEntree(l.montant, function (x) { self.majHon('cga', i, 'montant', x); }, ro, { 'aria-label': 'Montant CGA ' + (i + 1) }));
+      })),
+      ro || hn.cga.length >= 8 ? null : h('button', { type: 'button', class: 'btn btn-g btn-sm', style: 'margin-top:8px', onClick: function () { self.majHon('cga', null, 'ajout'); } }, 'Ajouter une ligne'),
+      h('div', { class: 'fhw-tots', style: 'margin-top:12px' }, totalBloc('Total adhésion CGA', 'Somme des lignes ci-dessus', calc.cga_total, 'F CFA', true), h('span')),
       h('div', { class: 'pf-grille', style: 'margin-top:14px' },
         champ('Rempli par', hn.rempli_par, function (v) { self.majHon('texte', 'rempli_par', null, v); }, { disabled: ro }))]);
   };
@@ -613,17 +697,18 @@
     return h('span', { class: 'fh-per' }, h('span', { class: 'fh-mini' + (p === 'M' ? ' on' : '') }), 'M', h('span', { class: 'fh-mini' + (p === 'A' ? ' on' : '') }), 'A');
   }
   function fhColonne(groupes, hn, effectif) {
-    return h('div', { class: 'fh-col' },
-      h('div', { class: 'fh-leg' }, h('span', null, 'Mission'), h('span', null, 'Période'), h('span', null, 'Montant')),
-      groupes.map(function (g) {
-        return h('div', { class: 'fh-grp' }, h('h3', null, g.titre), g.missions.map(function (m) {
-          var v = hn.missions[m.code] || ligneHon(), mt = entier(v.montant), lib = m.libelle;
+    return h('div', { class: 'fh-col' }, groupes.map(function (g) {
+      var gv = hn.groupes[g.code] || ligneHon(), gm = entier(gv.montant);
+      return h('div', { class: 'fh-grp' },
+        h('div', { class: 'fh-grp-t' }, h('h3', null, g.titre),
+          fhPeriode(gm !== null ? (gv.periode || 'M') : ''), fhMontant('F', gm !== null ? montantTxt(gm) : '')),
+        h('div', { class: 'fh-ms' }, g.missions.map(function (m) {
+          var v = hn.missions[m.code] || ligneHon(), lib = m.libelle;
           if (m.code === 'paie') lib += ' (' + (effectif ? effectif : '____') + ' salariés)';
           if (m.code === 'autre') lib = 'Autre : ' + (v.libelle || '____________');
-          return h('div', { class: 'fh-l' }, h('span', { class: 'fh-case' + (v.coche ? ' on' : '') }), h('span', { class: 'fh-lib' }, lib),
-            fhPeriode(mt !== null || v.periode ? (v.periode || 'M') : ''), fhMontant('F CFA', mt !== null ? montantTxt(mt) : ''));
-        }));
-      }));
+          return h('div', { class: 'fh-l' }, h('span', { class: 'fh-case' + (v.coche ? ' on' : '') }), h('span', { class: 'fh-lib' }, lib));
+        })));
+    }));
   }
   function fhTotal(label, sous, unite, valeur, or) {
     return h('div', { class: 'fh-tot' + (or ? ' or' : '') }, h('div', null, h('b', null, label), h('small', null, sous)),
@@ -633,15 +718,17 @@
 
   function ficheHonoraires(c, s, rang, nb) {
     c = c || {};
-    var comptes = c.comptes_apps || {}, hn = honDe(c), calc = calcHon(hn), missions = s.missions || MISSIONS_DEFAUT;
-    var mensuel = calc.actuel_mensuel !== null ? calc.actuel_mensuel : c.honoraires_mensuels;
+    var comptes = c.comptes_apps || {}, hn = honDe(c), missions = s.missions || MISSIONS_DEFAUT;
+    var calc = calcHon(hn, c.chiffres && c.chiffres.ca, c.honoraires_mensuels);
     var infos = [['Téléphone', c.telephone], ['Collaborateur', c.collaborateur], ['Interlocuteur', hn.interlocuteur], ['NCC', c.ncc], ['Date', fhDate(c.jour_prevu)]];
-    var au = hn.autre_app;
+    var au = hn.autre_app, surDevis = calc.statut_2027 === 'SUR_DEVIS';
+    var cga = hn.cga.slice(0, 8);
+    while (cga.length < 6 || cga.length % 2) cga.push({ libelle: '', montant: '' });
     return h('article', { class: 'fh' },
       h('header', { class: 'fh-tete' },
         h('img', { src: 'assets/img/logo-dc-knowing.png', alt: 'DC Knowing' }),
         h('div', null, h('p', { class: 'fh-micro' }, 'Journées Portes Ouvertes · 16 - 18 décembre 2026'), h('h1', null, 'Fiche honoraires'),
-          h('p', { class: 'fh-sous' }, 'Aujourd’hui avec DC Knowing · Perspective 2027 avec la Suite Flow'))),
+          h('p', { class: 'fh-sous' }, 'Aujourd’hui avec DC Knowing · Perspective 2027 avec la Suite Flow et le CGA'))),
       h('section', { class: 'fh-client' },
         h('div', { class: 'fh-num' }, h('small', null, 'N°'), h('b', null, txt(c.numero))),
         h('div', { class: 'fh-id' },
@@ -649,20 +736,24 @@
             h('span', { class: 'fh-venu' }, h('span', { class: 'fh-case' + (c.venu ? ' on' : '') }), 'Venu à la JPO')),
           h('div', { class: 'fh-infos' }, infos.map(function (x) { return h('div', null, h('small', null, x[0]), h('span', null, txt(x[1]) || '\u00a0')); })))),
       h('div', { class: 'fh-band' }, h('span', { class: 'fh-n' }, '01'), h('b', null, 'Prestations actuelles du cabinet'),
-        h('small', null, 'Cochez ce que DC Knowing fait · M = mensuel, A = annuel · montants HT')),
+        h('small', null, 'Cochez ce que DC Knowing fait · montant par rubrique facultatif (M = mois, A = an)')),
       h('div', { class: 'fh-cols' },
         fhColonne(missions.filter(function (g) { return g.colonne === 'g'; }), hn, c.effectif),
         fhColonne(missions.filter(function (g) { return g.colonne === 'd'; }), hn, c.effectif)),
       h('div', { class: 'fh-portail' }, h('small', null, 'Lien du portail client'),
         h('span', { class: hn.portail || hn.remarques ? 'rempli' : '' }, [hn.portail, hn.remarques].filter(Boolean).join(' · ') || 'Remarques : périodicité, retards, pièces manquantes…')),
       h('div', { class: 'fh-tots' },
-        fhTotal('Honoraire global mensuel', 'Total des missions cochées', 'F CFA / mois', montantTxt(mensuel)),
-        fhTotal('Honoraire global annuel', 'Mensuel x 12 + missions annuelles', 'F CFA / an', montantTxt(calc.actuel_annuel))),
-      h('div', { class: 'fh-band' }, h('span', { class: 'fh-n' }, '02'), h('b', null, 'Perspective 2027 : en plus de ce que nous faisons'),
-        h('small', null, 'Cochez les applications Flow retenues · montant mensuel HT')),
+        fhTotal('Honoraire actuel mensuel', 'Ce qu’il paie aujourd’hui', 'F CFA / mois', montantTxt(calc.actuel_mensuel)),
+        fhTotal('Honoraire actuel annuel', 'Mensuel x 12', 'F CFA / an', montantTxt(calc.actuel_annuel))),
+      h('div', { class: 'fh-band' }, h('span', { class: 'fh-n' }, '02'), h('b', null, 'Honoraire 2027 : 1 % du CA + applications'),
+        h('small', null, 'Clients du cabinet · applications Flow retenues, montant mensuel HT')),
+      h('div', { class: 'fh-ca' },
+        h('div', { class: 'fh-ca-c' }, h('small', null, 'Chiffre d’affaires de l’année ' + (hn.ca_exercice || '______')), fhMontant('F CFA', montantTxt(calc.ca))),
+        h('span', { class: 'fh-op' }, 'x 1 %'),
+        h('div', { class: 'fh-ca-c' }, h('small', null, '1 % du CA par an (min. 60 000 F)'), fhMontant('F CFA / an', surDevis ? 'Sur devis' : montantTxt(calc.base_2027_annuel))),
+        h('span', { class: 'fh-op' }, '÷ 12'),
+        h('div', { class: 'fh-ca-c' }, h('small', null, 'Honoraire de base mensuel'), fhMontant('F CFA / mois', surDevis ? 'Sur devis' : montantTxt(calc.base_2027_mensuel)))),
       h('div', { class: 'fh-apps' },
-        h('div', { class: 'fh-app' }, h('span', { class: 'fh-pt' }), h('b', null, 'Prestations actuelles du cabinet'),
-          h('span', { class: 'fh-desc' }, 'Report de l’honoraire global mensuel (partie 01)'), fhMontant('F CFA / mois', montantTxt(mensuel))),
         Object.keys(s.apps).map(function (code) {
           var v = hn.apps[code] || ligneHon(), mt = entier(v.montant);
           return h('div', { class: 'fh-app' }, h('span', { class: 'fh-case' + (v.coche ? ' on' : '') }), h('span', { class: 'pill ' + (PILLS[code] || '') }, s.apps[code]),
@@ -672,8 +763,16 @@
         h('div', { class: 'fh-app' }, h('span', { class: 'fh-case' + (au.coche ? ' on' : '') }), h('b', null, 'Autre : ' + (au.libelle || '____________________')),
           h('span', { class: 'fh-desc' }, 'Application ou service complémentaire'), fhMontant('F CFA / mois', au.coche && entier(au.montant) !== null ? montantTxt(entier(au.montant)) : ''))),
       h('div', { class: 'fh-tots' },
-        fhTotal('Honoraire 2027 mensuel', 'Actuel + applications cochées', 'F CFA / mois', montantTxt(calc.h2027_mensuel), true),
-        fhTotal('Honoraire 2027 annuel', 'Mensuel 2027 x 12 + annuelles', 'F CFA / an', montantTxt(calc.h2027_annuel), true)),
+        fhTotal('Honoraire 2027 mensuel', '1 % du CA ÷ 12 + applications', 'F CFA / mois', montantTxt(calc.h2027_mensuel), true),
+        fhTotal('Honoraire 2027 annuel', '1 % du CA + applications x 12', 'F CFA / an', montantTxt(calc.h2027_annuel), true)),
+      h('div', { class: 'fh-band' }, h('span', { class: 'fh-n' }, '03'), h('b', null, 'Perspective 2027 : adhésion CGA'),
+        h('small', null, 'Tous les clients du cabinet adhèrent à un CGA · répartition du montant')),
+      h('div', { class: 'fh-cga' },
+        h('div', { class: 'fh-cga-l' }, cga.map(function (l) {
+          var m = entier(l.montant);
+          return h('div', { class: 'fh-cga-r' }, h('span', { class: 'fh-lib' + (l.libelle ? '' : ' vide') }, l.libelle || '\u00a0'), fhMontant('F CFA', m !== null ? montantTxt(m) : ''));
+        })),
+        fhTotal('Total CGA', 'Somme des lignes', 'F CFA', montantTxt(calc.cga_total), true)),
       h('footer', { class: 'fh-pied' }, h('span', null, hn.rempli_par ? 'Rempli par : ' + hn.rempli_par : 'Rempli par : ______________________   le ____ / ____ / 2026'),
         h('span', null, 'DC Knowing · Document interne · Montants HT en F CFA' + (nb > 1 ? ' · Fiche ' + rang + ' / ' + nb : ''))));
   }

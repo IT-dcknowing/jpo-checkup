@@ -70,6 +70,16 @@ dans le SQL Editor de Supabase. Tant que ces deux migrations manquent, la page P
   `app-portefeuille.js` la remplit en déclarant `window.JPO_SECTIONS['analyse-balance'] = { render: function (h, ctx) { … } }`
   (`ctx` : `client`, `form`, `lecture`, `api`, `maj`, `recharger`). Sans ce script, la section affiche un texte d'attente.
 
+**Mise à jour du 17 décembre 2026 (après-midi, fiche honoraires : 1 % du CA et CGA) :** aucune migration (même colonne `honoraires`).
+- Partie 01 : les missions se cochent seulement ; plus de montant ni de période par mission. Une case montant **facultative** (M ou A)
+  par rubrique (comptabilité, états financiers, juridique, etc.), et un champ « Honoraire actuel » pour ce que le client paie aujourd'hui
+  (à défaut, la somme des rubriques, puis l'honoraire déjà connu du portefeuille).
+- Partie 02 : **honoraire 2027 = 1 % du chiffre d'affaires de l'année** (minimum 60 000 F par an, sur devis au-delà de 200 millions F,
+  barème de `backend/app/honoraires_calcules.py`), ÷ 12 pour le mensuel, **+ le montant des applications Flow retenues**.
+  Le CA se saisit sur la fiche ; sinon il est repris des chiffres du client (dont « Reporter ces chiffres » de l'analyse de la balance).
+- Partie 03 : **perspective 2027, adhésion CGA** : lignes libellé + montant (8 au plus) et total. Aucun montant n'est fixé dans le code.
+- Les anciennes fiches (montants par mission) restent lues : leurs montants cochés comptent dans l'honoraire actuel.
+
 Tests des migrations et de l'isolation (Postgres local ou CI) : `supabase/tests/run.sh`.
 
 ## 2. Supabase Auth — réglages du tableau de bord

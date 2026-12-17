@@ -11,13 +11,16 @@ import re
 import unicodedata
 from datetime import date
 
+from . import honoraires_calcules as hc
+
 APPS = ("comptaflow", "sellflow", "rhflow", "legalflow", "taskflow")
 NOMS_APPS = {"comptaflow": "ComptaFlow", "sellflow": "SellFlow", "rhflow": "RH Flow", "legalflow": "LegalFlow", "taskflow": "TaskFlow"}
 
 PRESTATIONS = ("Tenue comptable", "Déclarations fiscales (TVA, impôts)", "États financiers (bilan)", "Paie et déclarations sociales (CNPS)",
                "Juridique", "Conseil")
 
-# Fiche honoraires : missions du cabinet à cocher (période M/A et montant), puis applications Flow 2027.
+# Fiche honoraires : missions du cabinet à cocher (un montant facultatif par rubrique), honoraire actuel, honoraire 2027
+# (1 % du chiffre d'affaires de l'année + applications Flow, clients du cabinet) et adhésion CGA (perspective 2027).
 # (code, titre, colonne de la fiche imprimée, libellé de PRESTATIONS correspondant, [(code mission, libellé)])
 GROUPES_MISSIONS = (
     ("compta", "Comptabilité et assistance", "g", "Tenue comptable", (
@@ -44,7 +47,10 @@ DESC_APPS = {"comptaflow": "Comptabilité à jour en ligne, états et accès cli
              "rhflow": "Paie automatique, déclarations sociales (CNPS, ITS).",
              "legalflow": "Vie juridique : statuts, assemblées, registres.",
              "taskflow": "Suivi des demandes et des tâches avec le cabinet."}
-TEXTES_HONORAIRES = {"interlocuteur": 120, "portail": 300, "remarques": 1000, "rempli_par": 120}
+TEXTES_HONORAIRES = {"interlocuteur": 120, "portail": 300, "remarques": 1000, "rempli_par": 120, "ca_exercice": 20}
+GROUPES = {g[0]: g for g in GROUPES_MISSIONS}
+MAX_LIGNES_CGA = 8
+MAX_CA = 10_000_000_000_000
 MAX_HONORAIRE = 100_000_000_000
 
 
@@ -161,10 +167,12 @@ def valider(body: dict) -> dict:
     if "honoraires" in body:
         out["honoraires"] = valider_honoraires(body["honoraires"], err)
         # La fiche honoraires fait foi : honoraires actuels, prestations et applications retenues en découlent.
-        calc = calcul_honoraires(out["honoraires"])
+        ca = (out.get("chiffres") or {}).get("ca")
+        calc = calcul_honoraires(out["honoraires"], ca_secours=ca)
         if calc["actuel_mensuel"] is not None:
             out["honoraires_mensuels"] = calc["actuel_mensuel"]
-            out["honoraires_2027"] = calc["actuel_mensuel"]
+        if calc["base_2027_mensuel"] is not None:  # honoraires de base 2027 = 1 % du CA / 12
+            out["honoraires_2027"] = calc["base_2027_mensuel"]
         groupes = {MISSIONS[m][0] for m, v in out["honoraires"]["missions"].items() if v["coche"]}
         if groupes:
             out["prestations"] = [g[3] for g in GROUPES_MISSIONS if g[0] in groupes]
@@ -202,12 +210,14 @@ def _ligne_honoraire(v, champ: str, err: list[str], periode: bool) -> dict | Non
 
 
 def valider_honoraires(h, err: list[str]) -> dict:
-    """{"missions": {code: {coche, periode, montant}}, "apps": {code: {coche, montant}}, "autre_app": {...}, textes}."""
+    """{"missions": {code: {coche}}, "groupes": {rubrique: {montant, periode}}, "actuel": {montant, periode}, "ca": entier,
+    "apps": {code: {coche, montant}}, "autre_app": {...}, "cga": [{libelle, montant}], textes}. Les montants par mission des fiches
+    du 17 décembre au matin restent acceptés (comptés dans l'honoraire actuel)."""
     out: dict = {"missions": {}, "apps": {}}
     if not isinstance(h, dict):
         err.append("honoraires : objet attendu")
         return out
-    for k in set(h) - {"missions", "apps", "autre_app"} - set(TEXTES_HONORAIRES):
+    for k in set(h) - {"missions", "groupes", "apps", "autre_app", "actuel", "ca", "cga"} - set(TEXTES_HONORAIRES):
         err.append(f"honoraires.{k} : champ inconnu")
     ms = h.get("missions", {})
     if not isinstance(ms, dict):
@@ -218,6 +228,32 @@ def valider_honoraires(h, err: list[str]) -> dict:
             err.append(f"honoraires.missions.{code} : mission inconnue")
         elif (ligne := _ligne_honoraire(v, f"honoraires.missions.{code}", err, True)) is not None:
             out["missions"][code] = ligne
+    gs = h.get("groupes", {})
+    if not isinstance(gs, dict):
+        err.append("honoraires.groupes : objet attendu")
+        gs = {}
+    for code, v in gs.items():
+        if code not in GROUPES:
+            err.append(f"honoraires.groupes.{code} : rubrique inconnue")
+        elif (ligne := _ligne_honoraire(v, f"honoraires.groupes.{code}", err, True)) is not None and "montant" in ligne:
+            out.setdefault("groupes", {})[code] = {"montant": ligne["montant"], "periode": ligne.get("periode", "M")}
+    if h.get("actuel") is not None:
+        if (ligne := _ligne_honoraire(h["actuel"], "honoraires.actuel", err, True)) is not None and "montant" in ligne:
+            out["actuel"] = {"montant": ligne["montant"], "periode": ligne.get("periode", "M")}
+    if (ca := _entier(h.get("ca"), MAX_CA, "honoraires.ca", err)) is not None:
+        out["ca"] = ca
+    cga = h.get("cga", [])
+    if not isinstance(cga, list) or len(cga) > MAX_LIGNES_CGA:
+        err.append(f"honoraires.cga : liste de {MAX_LIGNES_CGA} lignes au plus attendue")
+        cga = []
+    for i, v in enumerate(cga):
+        if not isinstance(v, dict) or set(v) - {"libelle", "montant"}:
+            err.append(f"honoraires.cga.{i} : objet {{libelle, montant}} attendu")
+            continue
+        lib = _texte(v.get("libelle"), 80, f"honoraires.cga.{i}.libelle", err)
+        m = _entier(v.get("montant"), MAX_HONORAIRE, f"honoraires.cga.{i}.montant", err)
+        if lib or m is not None:
+            out.setdefault("cga", []).append({"libelle": lib, "montant": m})
     aps = h.get("apps", {})
     if not isinstance(aps, dict):
         err.append("honoraires.apps : objet attendu")
@@ -236,23 +272,51 @@ def valider_honoraires(h, err: list[str]) -> dict:
     return out
 
 
-def calcul_honoraires(h: dict | None) -> dict:
-    """Totaux de la fiche : annuel = 12 x missions mensuelles + missions annuelles ; mensuel = annuel / 12 (arrondi).
-    2027 = honoraire actuel + applications cochées (montants mensuels)."""
+def _annuel(lignes) -> int | None:
+    m = [v["montant"] for v in lignes if v.get("montant") is not None]
+    if not m:
+        return None
+    return sum(v["montant"] * (1 if v.get("periode") == "A" else 12) for v in lignes if v.get("montant") is not None)
+
+
+def calcul_honoraires(h: dict | None, ca_secours=None, actuel_mensuel_secours=None) -> dict:
+    """Totaux de la fiche.
+    - Honoraire actuel (ce que le client paie aujourd'hui) : montant saisi (« actuel »), sinon somme des montants par rubrique
+      (mensuels x 12 + annuels), sinon l'honoraire mensuel déjà connu du portefeuille. Mensuel = annuel / 12.
+    - Honoraire 2027 des clients du cabinet : 1 % du chiffre d'affaires de l'année (barème de honoraires_calcules : minimum
+      60 000 F par an, sur devis au-delà de 200 M F de CA), plus les applications cochées (montants mensuels).
+      Le CA vient de la fiche, sinon des chiffres du client (saisis ou reportés de l'analyse de la balance).
+    - Adhésion CGA : total des lignes de la répartition."""
     h = h or {}
-    mens = [v["montant"] for v in (h.get("missions") or {}).values() if v.get("coche") and v.get("montant") is not None and v.get("periode", "M") == "M"]
-    ann = [v["montant"] for v in (h.get("missions") or {}).values() if v.get("coche") and v.get("montant") is not None and v.get("periode") == "A"]
-    actuel_annuel = 12 * sum(mens) + sum(ann) if (mens or ann) else None
-    actuel_mensuel = round(actuel_annuel / 12) if actuel_annuel is not None else None
+    if h.get("actuel"):
+        actuel_annuel, source_actuel = _annuel([h["actuel"]]), "fiche"
+    else:
+        lignes = list((h.get("groupes") or {}).values()) + [v for v in (h.get("missions") or {}).values() if v.get("coche")]
+        actuel_annuel, source_actuel = _annuel(lignes), "rubriques"
+        if actuel_annuel is None and isinstance(actuel_mensuel_secours, int) and actuel_mensuel_secours > 0:
+            actuel_annuel, source_actuel = 12 * actuel_mensuel_secours, "portefeuille"
+    if actuel_annuel is None:
+        source_actuel = None
+    actuel_mensuel = hc.mensualiser(actuel_annuel)
+    ca, source_ca = h.get("ca"), "fiche"
+    if not ca:
+        ca, source_ca = hc.chiffre_d_affaires(ca_secours), "chiffres"
+    if not ca:
+        source_ca = None
+    bareme = hc.calculer(ca, None) if ca else {"statut": "A_CALCULER", "annuel": None, "mensuel": None, "minimum_applique": False}
+    base_annuel, base_mensuel = bareme["annuel"], bareme["mensuel"]
     lignes = list((h.get("apps") or {}).values()) + ([h["autre_app"]] if h.get("autre_app") else [])
     apps = [v["montant"] for v in lignes if v.get("coche") and v.get("montant") is not None]
     apps_mensuel = sum(apps) if apps else None
-    if actuel_mensuel is None and apps_mensuel is None:
-        m2027 = None
-    else:
-        m2027 = (actuel_mensuel or 0) + (apps_mensuel or 0)
-    return {"actuel_mensuel": actuel_mensuel, "actuel_annuel": actuel_annuel, "apps_mensuel": apps_mensuel,
-            "h2027_mensuel": m2027, "h2027_annuel": None if m2027 is None else (actuel_annuel or 0) + 12 * (apps_mensuel or 0),
+    h_mensuel = None if base_mensuel is None else base_mensuel + (apps_mensuel or 0)
+    h_annuel = None if base_annuel is None else base_annuel + 12 * (apps_mensuel or 0)
+    cga = [v["montant"] for v in (h.get("cga") or []) if v.get("montant") is not None]
+    return {"actuel_mensuel": actuel_mensuel, "actuel_annuel": actuel_annuel, "source_actuel": source_actuel,
+            "ca": ca, "source_ca": source_ca, "statut_2027": bareme["statut"], "minimum_applique": bareme["minimum_applique"],
+            "base_2027_annuel": base_annuel, "base_2027_mensuel": base_mensuel, "apps_mensuel": apps_mensuel,
+            "h2027_mensuel": h_mensuel, "h2027_annuel": h_annuel,
+            "ecart_mensuel": None if h_mensuel is None or actuel_mensuel is None else h_mensuel - actuel_mensuel,
+            "cga_total": sum(cga) if cga else None,
             "missions_cochees": sum(1 for v in (h.get("missions") or {}).values() if v.get("coche"))}
 
 

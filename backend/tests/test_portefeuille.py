@@ -202,31 +202,46 @@ def test_droits_lecture_seule_et_sans_connexion(client, h, settings):
 
 
 # ------------------------------------------------------------------ fiche honoraires remplie en ligne
-FICHE = {"missions": {"tva": {"coche": True, "montant": "50 000"}, "bilan": {"coche": True, "periode": "A", "montant": 600_000},
-                      "paie": {"coche": True}, "autre": {"coche": True, "libelle": "Recouvrement", "montant": 10_000, "periode": "M"}},
+FICHE = {"missions": {"tenue": {"coche": True}, "tva": {"coche": True}, "bilan": {"coche": True}, "autre": {"coche": True, "libelle": "Recouvrement"}},
+         "groupes": {"compta": {"montant": "50 000"}, "etats": {"periode": "A", "montant": 600_000}},
+         "ca": "30 000 000", "ca_exercice": "2025",
          "apps": {"sellflow": {"coche": True, "montant": 25_000}, "rhflow": {"coche": False, "montant": 15_000}},
          "autre_app": {"coche": True, "libelle": "Site web", "montant": 5_000},
+         "cga": [{"libelle": "Adhésion", "montant": "50 000"}, {"libelle": "Cotisation", "montant": 36_000}, {"libelle": "", "montant": None}],
          "interlocuteur": "M. Kouassi, gérant", "portail": "https://portail.exemple.ci", "remarques": "Pièces en retard", "rempli_par": "Awa"}
 
 
-def test_calcul_honoraires_mensuel_annuel_et_2027():
+def test_calcul_honoraires_1_pour_cent_du_ca_plus_applications():
     h = pf.valider({"honoraires": FICHE})["honoraires"]
-    assert h["missions"]["tva"] == {"coche": True, "montant": 50_000, "periode": "M"} and "periode" not in h["missions"]["paie"]
+    assert h["groupes"]["compta"] == {"montant": 50_000, "periode": "M"} and h["missions"]["tenue"] == {"coche": True}
+    assert h["cga"] == [{"libelle": "Adhésion", "montant": 50_000}, {"libelle": "Cotisation", "montant": 36_000}]
     calc = pf.calcul_honoraires(h)
-    assert calc["actuel_annuel"] == 12 * 60_000 + 600_000 and calc["actuel_mensuel"] == 110_000
-    assert calc["apps_mensuel"] == 30_000 and calc["h2027_mensuel"] == 140_000 and calc["h2027_annuel"] == 1_320_000 + 12 * 30_000
-    assert calc["missions_cochees"] == 4
+    assert calc["actuel_annuel"] == 12 * 50_000 + 600_000 and calc["actuel_mensuel"] == 100_000 and calc["source_actuel"] == "rubriques"
+    assert calc["base_2027_annuel"] == 300_000 and calc["base_2027_mensuel"] == 25_000 and calc["apps_mensuel"] == 30_000
+    assert calc["h2027_mensuel"] == 55_000 and calc["h2027_annuel"] == 300_000 + 12 * 30_000 and calc["ecart_mensuel"] == -45_000
+    assert calc["cga_total"] == 86_000 and calc["missions_cochees"] == 4
+    # Honoraire actuel saisi directement : il prime sur les rubriques.
+    assert pf.calcul_honoraires({**h, "actuel": {"montant": 80_000, "periode": "M"}})["actuel_mensuel"] == 80_000
+    # Minimum de 60 000 F par an ; sur devis au-delà de 200 M F de CA ; CA repris des chiffres du client.
+    petit = pf.calcul_honoraires({"ca": 1_000_000})
+    assert petit["base_2027_annuel"] == 60_000 and petit["minimum_applique"] and petit["base_2027_mensuel"] == 5_000
+    gros = pf.calcul_honoraires({"ca": 300_000_000})
+    assert gros["statut_2027"] == "SUR_DEVIS" and gros["h2027_mensuel"] is None
+    repris = pf.calcul_honoraires({}, ca_secours=12_000_000, actuel_mensuel_secours=40_000)
+    assert repris["source_ca"] == "chiffres" and repris["base_2027_mensuel"] == 10_000 and repris["actuel_mensuel"] == 40_000
     vide = pf.calcul_honoraires(None)
-    assert vide["actuel_mensuel"] is None and vide["h2027_mensuel"] is None and vide["missions_cochees"] == 0
+    assert vide["actuel_mensuel"] is None and vide["h2027_mensuel"] is None and vide["cga_total"] is None and vide["missions_cochees"] == 0
     assert [g["code"] for g in pf.missions_publiques()] == ["compta", "etats", "juridique", "fiscal", "social", "conseil"]
 
 
 def test_fiche_honoraires_derive_prestations_honoraires_et_offre():
     out = pf.valider({"honoraires": FICHE})
-    assert out["honoraires_mensuels"] == 110_000 and out["honoraires_2027"] == 110_000
+    assert out["honoraires_mensuels"] == 100_000 and out["honoraires_2027"] == 25_000
     assert len(out["prestations"]) == 4 and out["offre"] == {"apps": ["sellflow"]}
     offre = pf.offre_chiffree({**out, "comptes_apps": {}}, {"sellflow": {"prix_mensuel": 40_000}})
-    assert offre["total_2027"] == 135_000 and offre["lignes"][0]["prix_mensuel"] == 25_000
+    assert offre["total_2027"] == 50_000 and offre["lignes"][0]["prix_mensuel"] == 25_000
+    # Sans CA dans la fiche, celui des chiffres envoyés avec elle sert.
+    assert pf.valider({"honoraires": {}, "chiffres": {"ca": 24_000_000}})["honoraires_2027"] == 20_000
     # Une fiche vide ne touche pas aux honoraires déjà connus.
     assert pf.valider({"honoraires": {}}) == {"honoraires": {"missions": {}, "apps": {}}}
 
@@ -244,6 +259,14 @@ def test_fiche_honoraires_derive_prestations_honoraires_et_offre():
     ({"apps": {"autre": {"coche": True}}}, "application inconnue"),
     ({"apps": []}, "honoraires.apps"),
     ({"remarques": "x" * 1001}, "remarques"),
+    ({"groupes": {"zz": {"montant": 1}}}, "rubrique inconnue"),
+    ({"groupes": {"compta": {"periode": "S", "montant": 1}}}, "periode"),
+    ({"actuel": {"montant": "beaucoup"}}, "honoraires.actuel.montant"),
+    ({"ca": -5}, "honoraires.ca"),
+    ({"cga": {}}, "honoraires.cga"),
+    ({"cga": [{"libelle": "x"}] * 9}, "honoraires.cga"),
+    ({"cga": [{"taux": 1}]}, "honoraires.cga.0"),
+    ({"cga": [{"montant": "x"}]}, "honoraires.cga.0.montant"),
 ])
 def test_fiche_honoraires_refuse_les_valeurs_invalides(fiche, attendu):
     with pytest.raises(pf.Invalide) as e:
@@ -260,10 +283,11 @@ def test_fiche_honoraires_enregistree_par_client(client, h):
     r = client.patch(f"/api/admin/portefeuille/{pid}", json={"honoraires": FICHE, "effectif": 6}, headers=h)
     assert r.status_code == 200, r.text
     fiche = client.get(f"/api/admin/portefeuille/{pid}", headers=h).json()
-    assert fiche["honoraires"]["interlocuteur"] == "M. Kouassi, gérant" and fiche["honoraires_mensuels"] == 110_000
-    assert fiche["honoraires_calcul"]["h2027_mensuel"] == 140_000 and fiche["offre_2027"]["choisies"] == ["sellflow"]
+    assert fiche["honoraires"]["interlocuteur"] == "M. Kouassi, gérant" and fiche["honoraires_mensuels"] == 100_000
+    assert fiche["honoraires_calcul"]["h2027_mensuel"] == 55_000 and fiche["honoraires_calcul"]["cga_total"] == 86_000
+    assert fiche["offre_2027"]["choisies"] == ["sellflow"] and fiche["offre_2027"]["total_2027"] == 50_000
     ligne = par_nom(client, h, "Atelier Démo")
-    assert ligne["honoraires"]["missions"]["tva"]["montant"] == 50_000 and ligne["effectif"] == 6
+    assert ligne["honoraires"]["groupes"]["compta"]["montant"] == 50_000 and ligne["effectif"] == 6
     r = client.patch(f"/api/admin/portefeuille/{pid}", json={"honoraires": {"missions": {"tva": {"coche": 1}}}}, headers=h)
     assert r.status_code == 422
 

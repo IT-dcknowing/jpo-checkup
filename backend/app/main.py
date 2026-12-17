@@ -1306,7 +1306,8 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
 
     def pf_vue(c: dict, tarifs: dict[str, dict]) -> dict:
         return {**c, "kpi": portefeuille.fiche_kpi(c), "offre_2027": portefeuille.offre_chiffree(c, tarifs),
-                "honoraires_calcul": portefeuille.calcul_honoraires(c.get("honoraires"))}
+                "honoraires_calcul": portefeuille.calcul_honoraires(c.get("honoraires"), (c.get("chiffres") or {}).get("ca"),
+                                                                     c.get("honoraires_mensuels"))}
 
     def pf_invalide(e: portefeuille.Invalide) -> JSONResponse:
         return JSONResponse(status_code=422, content={"detail": e.erreurs})
