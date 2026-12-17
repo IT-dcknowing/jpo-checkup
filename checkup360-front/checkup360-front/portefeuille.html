@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Portefeuille JPO — Espace conseillers DC-KNOWING</title>
+<link rel="icon" href="assets/img/logo-dc-knowing.png">
+<link href="assets/css/fonts.css" rel="stylesheet">
+<link rel="stylesheet" href="assets/css/conseiller.css">
+<link rel="stylesheet" href="assets/css/portefeuille.css">
+<link rel="stylesheet" href="assets/css/analyse-prealable.css">
+</head>
+<body>
+<div id="app"></div>
+<script src="config.js"></script>
+<script src="assets/js/vendor/preact.min.js"></script>
+<script src="assets/js/api.js"></script>
+<!-- Analyse de la balance : un script ajouté ici (avant app-portefeuille.js) peut remplir la section « Analyse de la balance »
+     de la page client en déclarant window.JPO_SECTIONS['analyse-balance'] = { render: function (h, ctx) { … } }. -->
+<script src="assets/js/analyse-prealable.js"></script>
+<script src="assets/js/app-portefeuille.js"></script>
+</body>
+</html>

@@ -1,0 +1,193 @@
+/* Portefeuille JPO : liste d'accueil, fiche à compléter, check-up KPI d'une page (imprimable). */
+.pf{max-width:1320px;margin:0 auto;padding:20px 24px 60px;font-family:"Plus Jakarta Sans",Inter,system-ui,sans-serif;color:#000}
+.pf-top{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:18px}
+.pf-top h1{font-size:24px;margin:0;flex:1;min-width:220px}
+.pf-stats{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.pf-stat{padding:10px 16px;border:1px solid #E0E0E0;border-radius:16px;background:#fff;font-size:13px}
+.pf-stat b{display:block;font-size:22px}
+.pf-filtres{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.pf-filtres .in{width:auto;min-width:220px;flex:1}
+.pf table{width:100%;border-collapse:separate;border-spacing:0;font-size:14px}
+.pf td{padding:10px 12px;border-bottom:1px solid #EDEDED;vertical-align:middle}
+.pf tr.venu td{background:#F3FBF4}
+.pf .venu-box{display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:600;white-space:nowrap}
+.pf .venu-box input{width:22px;height:22px;accent-color:#16A34A;cursor:pointer}
+.pf .note{display:block;font-size:12px;color:#525252;margin-top:2px}
+.pf .ok{background:#DCFCE7;color:#166534}
+.pf .ko{background:#FEF3C7;color:#92400E}
+.pf-grille{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px}
+.pf-sec{padding:20px;margin-bottom:16px}
+.pf-sec h2{font-size:17px;margin:0 0 14px}
+.pf-cases{display:flex;flex-wrap:wrap;gap:8px}
+.pf-erreur{padding:12px 16px;border-radius:14px;background:#FEE2E2;color:#991B1B;margin-bottom:12px;font-size:14px}
+.pf-info{padding:12px 16px;border-radius:14px;background:#FEF9E7;margin-bottom:12px;font-size:14px}
+.pf-barre{position:sticky;bottom:0;background:rgba(255,255,255,.95);border-top:1px solid #E0E0E0;padding:12px 0;display:flex;gap:10px;flex-wrap:wrap}
+.pf textarea.in{min-height:80px;padding:10px 16px;resize:vertical}
+/* Fiche KPI : une page A4 */
+.kpi{max-width:820px;margin:0 auto;background:#fff;padding:28px 32px;border:1px solid #E0E0E0;border-radius:20px}
+.kpi h1{font-size:22px;margin:0}
+.kpi h2{font-size:15px;margin:18px 0 8px;text-transform:uppercase;letter-spacing:.06em}
+.kpi .verdict{font-size:20px;font-weight:800;padding:12px 16px;border-radius:14px;margin-top:12px}
+.kpi .v-rentable{background:#DCFCE7}.kpi .v-equilibre{background:#FEF3C7}.kpi .v-deficitaire{background:#FEE2E2}.kpi .v-inconnu{background:#EDEDED}
+.kpi .tuiles{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.kpi .tuile{border:1px solid #E0E0E0;border-radius:14px;padding:10px 12px;font-size:12px;color:#525252}
+.kpi .tuile b{display:block;font-size:17px;color:#000}
+.kpi table{width:100%;border-collapse:collapse;font-size:13px}
+.kpi td,.kpi th{padding:6px 8px;border-bottom:1px solid #EDEDED;text-align:left}
+.kpi td.n,.kpi th.n{text-align:right;white-space:nowrap}
+.kpi ol{margin:0;padding-left:20px;font-size:14px}
+.kpi li{margin-bottom:6px}
+.kpi .total{font-weight:800;font-size:15px}
+@media print{
+  .no-print{display:none!important}
+  body{background:#fff}
+  .pf{padding:0}
+  .kpi{border:0;padding:0;max-width:none;font-size:12px}
+  .kpi h2{margin-top:12px}
+  @page{size:A4;margin:14mm}
+}
+/* Fiche honoraires à imprimer : une page A4 par client (missions actuelles, applications Flow 2027), à remplir à la main. */
+.fh-pile{display:flex;flex-direction:column;align-items:center;gap:24px}
+.fh{page:fiche;width:194mm;min-height:281mm;padding:7mm 8mm;background:#fff;border:1px solid #E0E0E0;border-top:3mm solid #FFD700;box-shadow:inset 0 .8mm 0 #000;font:600 9pt/1.25 "Plus Jakarta Sans",Inter,sans-serif;color:#000;display:flex;flex-direction:column;gap:2mm;-webkit-print-color-adjust:exact;print-color-adjust:exact;box-sizing:border-box}
+.fh *{box-sizing:border-box}
+.fh small{display:block;font:700 5.6pt "Plus Jakarta Sans",sans-serif;text-transform:uppercase;letter-spacing:.04em;color:#525252}
+.fh-tete{display:flex;justify-content:space-between;align-items:flex-end;margin-top:1mm}
+.fh-tete img{width:44mm;height:auto}
+.fh-tete>div{text-align:right}
+.fh-micro{margin:0;font:700 6.6pt "Plus Jakarta Sans",sans-serif;text-transform:uppercase;color:#525252}
+.fh-tete h1{margin:0;font:800 19pt/1.15 Sora,sans-serif;letter-spacing:-.02em}
+.fh-sous{margin:0;font-size:7.4pt;color:#525252}
+.fh-client{display:flex;border:1px solid #000;border-radius:2.4mm;background:#FEF9E7;overflow:hidden;min-height:21mm}
+.fh-num{flex:0 0 22mm;background:#000;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.fh-num small{color:#FFD700}
+.fh-num b{font:800 17pt "JetBrains Mono",monospace}
+.fh-id{flex:1;padding:2mm 4mm;display:flex;flex-direction:column;gap:1.6mm}
+.fh-rs{display:flex;align-items:flex-end;gap:3mm;flex-wrap:wrap}
+.fh-rs small{flex-basis:100%}
+.fh-rs b{flex:1;font:800 13pt/1.1 Sora,sans-serif;text-transform:uppercase;border-bottom:.5px solid transparent;min-height:5mm}
+.fh-venu{display:inline-flex;white-space:nowrap;align-items:center;gap:1.6mm;font-weight:700;font-size:7.6pt}
+.fh-infos{display:grid;grid-template-columns:1fr 1.1fr 1fr .8fr .7fr;gap:3mm}
+.fh-infos>div{min-width:0}
+.fh-infos span{display:block;white-space:nowrap;overflow:hidden;border-bottom:.5px solid #9A9A9A;font-weight:700;font-size:7.6pt;min-height:4mm}
+.fh-case{flex:none;display:inline-block;width:3.4mm;height:3.4mm;border:.8px solid #000;border-radius:.6mm;background:#fff;position:relative}
+.fh-case.on::after{content:"";position:absolute;left:.9mm;top:.2mm;width:1.1mm;height:2mm;border:solid #000;border-width:0 1.3px 1.3px 0;transform:rotate(45deg)}
+.fh-venu .fh-case{width:4.2mm;height:4.2mm}
+.fh-band{display:flex;align-items:center;gap:3mm;background:#000;color:#fff;border-radius:1.8mm;padding:1.3mm 3mm 1.3mm 2mm}
+.fh-band b{font:800 10.5pt Sora,sans-serif;flex:1;white-space:nowrap}
+.fh-band small{white-space:nowrap;color:#FFD700;text-transform:none;font-size:6.8pt;letter-spacing:0;font-weight:600}
+.fh-n{background:#FFD700;color:#000;border-radius:1mm;padding:.4mm 2.5mm;font:800 8pt "JetBrains Mono",monospace}
+.fh-cols{display:grid;grid-template-columns:1fr 1fr;gap:6mm}
+.fh-leg,.fh-l{display:grid;grid-template-columns:4.4mm minmax(0,1fr) 10.5mm 25mm;align-items:center;column-gap:1mm}
+.fh-leg span{font:700 5.4pt "Plus Jakarta Sans",sans-serif;text-transform:uppercase;color:#525252}
+.fh-leg span:first-child{grid-column:2}
+.fh-grp h3{margin:1.4mm 0 .6mm;padding-bottom:.6mm;border-bottom:1.4px solid #F2C200;font:800 6.9pt Sora,sans-serif;text-transform:uppercase}
+.fh-l{height:5.05mm;border-bottom:.4px solid #E0E0E0}
+.fh-lib{font-size:7.1pt;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fh-per{display:inline-flex;align-items:center;gap:.5mm;font:700 5.2pt sans-serif;color:#525252}
+.fh-mini{display:inline-block;width:2.6mm;height:2.6mm;border:.5px solid #525252;background:#fff}
+.fh-mt{display:flex;align-items:flex-end;justify-content:flex-end;height:4.2mm;border:.5px solid #9A9A9A;border-radius:1mm;background:#FFFDF2;padding:0 1.2mm .5mm}
+.fh-mt i{font:600 5.6pt "Plus Jakarta Sans",sans-serif;font-style:normal;color:#525252}
+.fh-portail{border:.6px dashed #000;border-radius:1.6mm;padding:1.4mm 2.5mm;display:flex;justify-content:space-between;gap:4mm;min-height:9mm}
+.fh-portail span{font-size:5.8pt;color:#9A9A9A;font-weight:400;align-self:flex-end}
+.fh-tots{display:grid;grid-template-columns:1fr 1fr;gap:4mm}
+.fh-tot{display:flex;gap:3mm;align-items:stretch;background:#000;color:#fff;border-radius:2mm;padding:2mm 2mm 2mm 3mm;min-height:14mm}
+.fh-tot>div{display:flex;flex-direction:column;justify-content:space-between}
+.fh-tot b{font:800 9pt Sora,sans-serif;color:#FFD700;white-space:nowrap}
+.fh-tot small{color:#fff;text-transform:none;letter-spacing:0;font-weight:600;font-size:6pt}
+.fh-tot.or{background:#FFD700;color:#000}.fh-tot.or b,.fh-tot.or small{color:#000}
+.fh-tot-v{flex:1;background:#fff;border:.8px solid #fff;border-radius:1.4mm;display:flex;align-items:flex-end;justify-content:space-between;padding:0 1.4mm .8mm 2mm;color:#000}
+.fh-tot.or .fh-tot-v{border-color:#000}
+.fh-tot-v em{font:800 11pt "JetBrains Mono",monospace;font-style:normal;align-self:center}
+.fh-tot-v i{font:700 6pt "Plus Jakarta Sans",sans-serif;font-style:normal;color:#525252;margin-left:auto}
+.fh-apps{border-bottom:.8px solid #000}
+.fh-app{display:flex;align-items:center;gap:3mm;height:7.8mm;padding:0 1.5mm 0 2mm}
+.fh-app:nth-child(odd){background:#FFFDF2}
+.fh-app .fh-case{width:3.8mm;height:3.8mm}
+.fh-app>b{font:800 8pt Sora,sans-serif;white-space:nowrap}
+.fh-app .pill{font-size:8pt;padding:.6mm 2.5mm;border-radius:1.6mm;border-width:.8px}
+.fh-pt{width:3mm;height:3mm;border-radius:50%;background:#000;margin:0 .4mm}
+.fh-desc{flex:1;font-size:7pt;font-weight:400;color:#525252;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fh-ouvert{background:#FFD700;border-radius:1.8mm;padding:.5mm 2.4mm;font-size:5.9pt;font-weight:700;white-space:nowrap}
+.fh-app .fh-mt{flex:0 0 38mm;height:6.2mm}
+.fh-pied{margin-top:auto;display:flex;justify-content:space-between;border-top:.5px solid #E0E0E0;padding-top:1.4mm;font-size:7pt}
+.fh-pied span:last-child{font-size:6.4pt;color:#525252}
+@page fiche{size:A4;margin:8mm}
+@media print{
+  .fh-pile{gap:0;display:block}
+  .fh{border:0;width:auto;min-height:0;height:281mm;break-after:page;page-break-after:always;border-top:3mm solid #FFD700}
+  .fh:last-child{break-after:auto;page-break-after:auto}
+}
+/* En-tête JPO de la page Portefeuille (mêmes logo, lockup et onglets que l'espace conseiller). */
+.pf-entete{position:sticky;top:0;z-index:20;background:rgba(255,255,255,.94);backdrop-filter:blur(14px);border-bottom:1px solid #E0E0E0;
+  display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:10px 24px}
+.pf-logo{display:flex;align-items:center;gap:14px;text-decoration:none;color:#000}
+.pf-onglets{display:flex;gap:6px;flex-wrap:wrap}
+.pf-onglets .tab{display:inline-flex;align-items:center;text-decoration:none}
+.pf-nom{color:#000;font-weight:800;text-decoration:none;border-bottom:2px solid #FFD700}
+.pf-nom:hover,.pf-nom:focus{background:#FEF9E7}
+/* Page unique du client : toutes les sections à la suite, on fait défiler. */
+.pf-numero{margin-left:10px;font:700 13px "JetBrains Mono",monospace;background:#000;color:#FFD700;border-radius:8px;padding:2px 8px;vertical-align:middle}
+.pf-ancres{display:flex;gap:8px;flex-wrap:wrap;margin:-6px 0 16px}
+.pf-zone{scroll-margin-top:84px}
+.pf-zone-t{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:14px;padding-bottom:8px;border-bottom:2px solid #FFD700}
+.pf-zone-t h2{margin:0}
+.pf-zone-t .muted{font-size:13px}
+.pf-sous-t{font-size:14px;margin:18px 0 8px}
+.pf-attente{border:1.5px dashed #000;border-radius:16px;padding:18px;background:#FFFDF2;font-size:14px;color:#525252}
+.pf-modifie{align-self:center;font-size:13px;font-weight:700;color:#92400E}
+.zone-kpi .kpi{border:0;padding:0;max-width:none}
+/* Fiche honoraires à remplir en ligne */
+.fhw-band{display:flex;align-items:center;gap:10px;background:#000;color:#fff;border-radius:12px;padding:8px 14px 8px 10px;margin-bottom:12px}
+.fhw-band b{font:800 15px Sora,sans-serif}
+.fhw-band .fh-n{font-size:12px;padding:2px 9px;border-radius:6px}
+.fhw-cols{display:grid;grid-template-columns:1fr 1fr;gap:28px}
+.fhw-grp h3{margin:14px 0 4px;padding-bottom:4px;border-bottom:2px solid #F2C200;font:800 12px Sora,sans-serif;text-transform:uppercase;letter-spacing:.03em}
+.fhw-l{display:grid;grid-template-columns:22px minmax(0,1fr) auto 140px;align-items:center;gap:8px;padding:5px 4px;border-bottom:1px solid #EDEDED;border-radius:8px}
+.fhw-l.on{background:#FEF9E7}
+.fhw-l input[type=checkbox],.fhw-app input[type=checkbox]{width:20px;height:20px;accent-color:#000;cursor:pointer}
+.fhw-lib{font-size:14px;font-weight:600;min-width:0}
+.fhw-lib .in{min-height:34px}
+.fhw-petit{display:inline-block;width:64px!important;min-height:32px!important;padding:0 8px!important;text-align:center}
+.fhw-per{display:inline-flex;border:1.5px solid #E0E0E0;border-radius:10px;overflow:hidden}
+.fhw-per button{border:0;background:#fff;font:700 12px "JetBrains Mono",monospace;width:30px;height:30px;cursor:pointer;color:#525252}
+.fhw-per button.on{background:#000;color:#FFD700}
+.fhw-per button:disabled{cursor:default}
+.fhw-mt{display:flex;align-items:center;gap:4px}
+.fhw-mt .in{min-height:36px;padding:0 10px;text-align:right;font:600 14px "JetBrains Mono",monospace;background:#FFFDF2}
+.fhw-mt i{font:700 11px "Plus Jakarta Sans",sans-serif;font-style:normal;color:#525252}
+.fhw-tots{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.fhw-tot{display:flex;align-items:center;gap:14px;background:#000;color:#fff;border-radius:16px;padding:14px 16px}
+.fhw-tot>div{flex:1;display:flex;flex-direction:column}
+.fhw-tot b{font:800 14px Sora,sans-serif;color:#FFD700}
+.fhw-tot small{font-size:12px;color:#fff;opacity:.85}
+.fhw-tot-v{background:#fff;color:#000;border-radius:12px;padding:8px 12px;font:800 20px "JetBrains Mono",monospace;white-space:nowrap}
+.fhw-tot-v i{font:700 11px "Plus Jakarta Sans",sans-serif;font-style:normal;color:#525252;margin-left:6px}
+.fhw-tot.or{background:#FFD700;color:#000}
+.fhw-tot.or b,.fhw-tot.or small{color:#000}
+.fhw-tot.or .fhw-tot-v{border:1.5px solid #000}
+.fhw-apps{border-bottom:2px solid #000;margin-bottom:14px}
+.fhw-app{display:grid;grid-template-columns:22px auto minmax(0,1fr) 160px;align-items:center;gap:12px;padding:8px 6px;border-bottom:1px solid #EDEDED}
+.fhw-app.on{background:#FEF9E7}
+.fhw-report{grid-template-columns:22px auto minmax(0,1fr) 160px;background:#FFFDF2}
+.fhw-report .fh-pt{justify-self:center}
+.fhw-report b{font:800 13px Sora,sans-serif}
+.fhw-val{text-align:right;font:700 14px "JetBrains Mono",monospace}
+.fhw-desc{font-size:13px;color:#525252;display:flex;gap:8px;align-items:center;flex-wrap:wrap;min-width:0}
+.fhw-app .pill{font-size:12px;padding:4px 12px}
+.fhw-autre{min-height:34px!important}
+@media (max-width:900px){
+  .fhw-cols,.fhw-tots{grid-template-columns:1fr}
+  .fhw-l{grid-template-columns:22px minmax(0,1fr) auto 120px}
+  .fhw-app{grid-template-columns:22px auto 1fr;}
+  .fhw-app .fhw-mt,.fhw-app .fhw-val{grid-column:2 / -1}
+  .pf-entete{padding:8px 14px}
+}
+.fh-mini.on{background:#000}
+.fh-mt em{font:700 7.4pt "JetBrains Mono",monospace;font-style:normal;margin-right:auto;align-self:center}
+.fh-portail span.rempli{color:#000;font-size:7pt;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media print{
+  .pf-client .pf-barre,.pf-client .pf-ancres{display:none!important}
+  .pf-client.imprime-kpi .pf-zone:not(.zone-kpi){display:none!important}
+  .pf-client.imprime-kpi .zone-kpi{border:0;box-shadow:none;padding:0}
+  .pf-client.imprime-kpi .zone-kpi .pf-zone-t,.pf-client.imprime-kpi .pf-top{display:none!important}
+}

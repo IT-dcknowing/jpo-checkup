@@ -8,7 +8,7 @@
 | API Python (`api/index.py` → `backend/app`) | Fonction Vercel, 300 s max | Dépôt, traitement IA, calculs, rapport, Mes diagnostics, conseillers |
 | Rendu Word (`api/docx.js` → `word/md_vers_word.js`) | Fonction Vercel (Node) | Markdown → .docx, appelée par l'API avec `SECRET_KEY` |
 | Comptes visiteurs | Supabase Auth | Code à 6 chiffres par e-mail (sans mot de passe), confirmation de l'adresse incluse |
-| Base de données | Supabase Postgres (`supabase/migrations`) | `profiles`, `documents`, `rapports`, `entretiens`, `audit_logs`, RLS partout |
+| Base de données | Supabase Postgres (`supabase/migrations`) | `profiles`, `documents`, `rapports`, `entretiens`, `audit_logs`, `portefeuille`, `offre_tarifs`, RLS partout |
 | Fichiers | Supabase Storage | Buckets privés `documents` (20 Mo, PDF/XLSX/CSV ; dépôt uniquement par jeton signé délivré par l'API après contrôle des quotas) et `rapports` |
 | E-mails | Supabase Auth (SMTP Resend) + Edge Function `envoyer-rapport` (API Resend) | Codes de connexion ; rapport (lien signé 7 j, pièce jointe < 5 Mo), excuse, invitation |
 | Purge quotidienne | Vercel Cron → `/api/cron/purge` | Fichiers bruts et lignes `documents` > 24 h, dossiers entiers > 30 j, journal d'audit > 12 mois, traitements interrompus |
@@ -41,6 +41,34 @@ L'API est compatible avec le front précédent (champs facultatifs), mais l'anci
 déployer front et API ensemble. Dépendance ajoutée : `python-multipart` (envoi de documents par un conseiller). Redéployer
 l'Edge Function `envoyer-rapport` si elle est modifiée. Depuis le 9 décembre, l'envoi de documents par un conseiller est limité à
 4,5 Mo par requête (plafond Vercel) : les envoyer un par un.
+
+**Mise à jour du 16 décembre 2026 (portefeuille JPO, case « Venu », fiche KPI d'une page, offre 2027) :** une migration,
+`20261216180000_portefeuille_fiche_kpi.sql`, à appliquer **avant** le déploiement (après une sauvegarde, §6). Elle crée
+`portefeuille` (une fiche par client du cabinet : informations, prestations, honoraires, chiffres du dernier exercice, entretien,
+applications retenues) et `offre_tarifs` (prix mensuels 2027 de ComptaFlow, SellFlow, RH Flow, LegalFlow et TaskFlow, vides au départ).
+Les deux tables sont réservées au serveur (RLS, aucun accès visiteur). Ensuite, dans l'espace conseiller, onglet **Portefeuille JPO**
+(`/portefeuille.html`) :
+1. **Importer le fichier de suivi (CSV)** : colonnes reconnues `entreprise` (ou `raison_sociale`), `numero`, `telephone`,
+   `collaborateur`, `notes_appel` (ou `deja appele`), `venu`, `jour_prevu`, `email`, `ncc`, et une colonne par application
+   (adresse du compte). Séparateur `;`, `,` ou tabulation. Un nouvel import complète les fiches sans effacer ce qu'un conseiller a saisi.
+   **Aucune donnée client dans ce dépôt public** : le fichier reste hors Git.
+2. **Tarifs 2027** : saisir les prix décidés ; tant qu'un prix est vide, la fiche affiche « à compléter ».
+3. Avant l'arrivée d'un client : **Compléter** (NCC, prestations, honoraires, chiffres du bilan ou du grand livre).
+4. À l'arrivée : cocher **Venu** ; après l'entretien : **Fiche KPI** (une page imprimable) et export **Plan 2027 (CSV)**.
+Le rapport Word de 6 pages et le formulaire visiteur restent disponibles et inchangés.
+
+**Mise à jour du 17 décembre 2026 (fiche honoraires en ligne, page unique par client) :** une migration de plus,
+`20261217100000_portefeuille_honoraires.sql` (colonne `honoraires` de `portefeuille`), à appliquer **après** celle du 16 décembre,
+dans le SQL Editor de Supabase. Tant que ces deux migrations manquent, la page Portefeuille JPO affiche un message qui le dit
+(HTTP 503) au lieu de rester sur « Chargement… ». Dans la page :
+- un clic sur le **nom d'un client** ouvre sa page unique (`portefeuille.html#client/<id>`) : client, **fiche honoraires**
+  (missions cochées, M ou A, montants, honoraire global mensuel et annuel, applications Flow 2027 et honoraire 2027, calculés en direct),
+  chiffres, **analyse de la balance**, entretien, check-up ; un seul bouton **Enregistrer** ;
+- la fiche honoraires enregistrée met à jour les honoraires actuels, les prestations et les applications retenues de l'offre 2027 ;
+- **Enregistrer et imprimer la fiche honoraires** sort la même fiche A4 que la version papier, remplie ;
+- section **Analyse de la balance** (`section#analyse-balance`) : un script chargé dans `portefeuille.html` avant
+  `app-portefeuille.js` la remplit en déclarant `window.JPO_SECTIONS['analyse-balance'] = { render: function (h, ctx) { … } }`
+  (`ctx` : `client`, `form`, `lecture`, `api`, `maj`, `recharger`). Sans ce script, la section affiche un texte d'attente.
 
 Tests des migrations et de l'isolation (Postgres local ou CI) : `supabase/tests/run.sh`.
 

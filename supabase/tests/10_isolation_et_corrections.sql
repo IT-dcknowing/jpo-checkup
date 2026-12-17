@@ -309,5 +309,40 @@ select pg_temp.ok((select catalogue_id is null and reference = 'DCK/HON-2027/n°
 delete from public.chartes_honoraires where id = 'e0000000-0000-0000-0000-000000000901';
 select pg_temp.ok((select count(*) from public.chartes_honoraires) = 0, 'le serveur supprime un rattachement');
 reset role;
+-- ---------------------------------------------------------------- portefeuille JPO et tarifs 2027 : serveur uniquement
+select pg_temp.ok((select count(*) from public.offre_tarifs where prix_mensuel is null) = 5, 'cinq applications, prix à compléter');
+set role service_role;
+insert into public.portefeuille (raison_sociale, cle) values ('Atelier Démo', 'ATELIERDEMO');
+update public.portefeuille set venu = true, venu_le = now(), chiffres = '{"ca": 1000}' where cle = 'ATELIERDEMO';
+update public.offre_tarifs set prix_mensuel = 25000 where code = 'comptaflow';
+reset role;
+select pg_temp.ok((select venu from public.portefeuille where cle = 'ATELIERDEMO'), 'case Venu enregistrée par le serveur');
+select pg_temp.refus('insert into public.portefeuille (raison_sociale, cle) values (''Doublon'', ''ATELIERDEMO'')', 'clé d''import unique');
+select pg_temp.refus('insert into public.offre_tarifs (code, libelle) values (''autre'', ''Autre'')', 'application inconnue refusée');
+update public.portefeuille set honoraires = '{"missions": {"tva": {"coche": true, "periode": "M", "montant": 50000}}}' where cle = 'ATELIERDEMO';
+select pg_temp.ok((select (honoraires->'missions'->'tva'->>'montant')::int = 50000 from public.portefeuille where cle = 'ATELIERDEMO'), 'fiche honoraires enregistrée');
+select pg_temp.refus('update public.portefeuille set honoraires = ''[]'' where cle = ''ATELIERDEMO''', 'fiche honoraires : objet JSON obligatoire');
+set role anon;
+select pg_temp.refus('select * from public.portefeuille', 'portefeuille illisible en anonyme');
+select pg_temp.refus('select * from public.offre_tarifs', 'tarifs illisibles en anonyme');
+reset role;
+set role authenticated;
+select pg_temp.refus('select * from public.portefeuille', 'portefeuille illisible pour un visiteur connecté');
+reset role;
+
+-- ---------------------------------------------------------------- analyse préalable (balance, grand livre) : serveur uniquement
+set role service_role;
+insert into public.analyses_prealables (portefeuille_id, exercice, resultat)
+  values ((select id from public.portefeuille where cle = 'ATELIERDEMO'), '2025', '{"version": 1}');
+reset role;
+select pg_temp.ok((select count(*) from public.analyses_prealables) = 1, 'analyse enregistrée par le serveur');
+set role anon;
+select pg_temp.refus('select * from public.analyses_prealables', 'analyses illisibles en anonyme');
+reset role;
+set role authenticated;
+select pg_temp.refus('select * from public.analyses_prealables', 'analyses illisibles pour un visiteur connecté');
+reset role;
+delete from public.portefeuille where cle = 'ATELIERDEMO';
+select pg_temp.ok((select count(*) from public.analyses_prealables) = 0, 'analyses effacées avec la fiche du client');
 
 \echo 'Tous les tests SQL sont passés.'

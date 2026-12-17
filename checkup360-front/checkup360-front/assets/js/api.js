@@ -591,7 +591,23 @@
       fichierCharteDossier: function (id, ref) {
         if (cfg.mock) return Promise.resolve({ demo: true });
         return downloadBlob('/admin/diagnostics/' + encodeURIComponent(id) + '/charte/fichier', 'Courrier_honoraires_2027_' + refFichier(ref) + '.docx', true);
-      }
+      },
+      /* Portefeuille JPO : fiches pré-remplies, case « Venu », check-up KPI et offre 2027 */
+      portefeuille: function () { return req('GET', '/admin/portefeuille', null, { admin: true }); },
+      client: function (id) { return req('GET', '/admin/portefeuille/' + encodeURIComponent(id), null, { admin: true }); },
+      majClient: function (id, body) { return req('PATCH', '/admin/portefeuille/' + encodeURIComponent(id), body, { admin: true }); },
+      venu: function (id, venu) { return req('POST', '/admin/portefeuille/' + encodeURIComponent(id) + '/venu', { venu: venu }, { admin: true }); },
+      ajouterClient: function (body) { return req('POST', '/admin/portefeuille', body, { admin: true }); },
+      analyse: function (id) { return req('GET', '/admin/portefeuille/' + encodeURIComponent(id) + '/analyse', null, { admin: true }); },
+      deposerAnalyse: function (id, fichiers) {
+        var fd = new FormData();
+        Array.prototype.forEach.call(fichiers, function (f) { fd.append('fichiers', f, f.name); });
+        return req('POST', '/admin/portefeuille/' + encodeURIComponent(id) + '/analyse', fd, { admin: true });
+      },
+      saisiesAnalyse: function (id, body) { return req('PATCH', '/admin/portefeuille/' + encodeURIComponent(id) + '/analyse', body, { admin: true }); },
+      importerPortefeuille: function (texte) { return req('POST', '/admin/portefeuille/import', { csv: texte }, { admin: true }); },
+      tarifs: function (prix) { return req('PUT', '/admin/tarifs', prix, { admin: true }); },
+      exportPlan: function () { return downloadBlob('/admin/portefeuille.csv', 'plan-2027-portefeuille.csv', true); }
     }
   };
 

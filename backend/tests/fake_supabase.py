@@ -42,7 +42,11 @@ class FakeSupabase:
 
     def __init__(self) -> None:
         self.tables: dict[str, list[dict]] = {k: [] for k in ("profiles", "rapports", "documents", "entretiens", "audit_logs", "compteurs",
-                                                              "quotas", "satisfaction", "chartes_catalogue", "chartes_honoraires")}
+                                                              "quotas", "satisfaction", "chartes_catalogue", "chartes_honoraires", "portefeuille",
+                                                              "offre_tarifs", "analyses_prealables")}
+        self.tables["offre_tarifs"] = [{"code": c, "libelle": n, "description": "", "prix_mensuel": None, "maj_le": _now(), "maj_par": None}
+                                       for c, n in (("comptaflow", "ComptaFlow"), ("sellflow", "SellFlow"), ("rhflow", "RH Flow"),
+                                                    ("legalflow", "LegalFlow"), ("taskflow", "TaskFlow"))]
         self.satisfaction_fails = False  # simule une panne d'insertion de la table satisfaction
         self.storage: dict[str, dict[str, bytes]] = {"documents": {}, "rapports": {}}
         self.users: dict[str, dict] = {}       # jeton -> utilisateur
@@ -98,6 +102,8 @@ class FakeSupabase:
             for colonne in UNIQUES.get(table, ()):  # contraintes « unique » des tables chartes_* (409 comme PostgREST)
                 if r.get(colonne) is not None and any(x.get(colonne) == r[colonne] for x in self.tables[table]):
                     raise SupabaseError(409, f"duplicate key value violates unique constraint ({colonne})")
+            if table == "analyses_prealables":
+                r.setdefault("cree_le", _now())
             if table == "audit_logs":
                 r.setdefault("horodatage", _now())
             else:

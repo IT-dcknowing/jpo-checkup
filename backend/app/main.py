@@ -12,9 +12,11 @@ import hmac
 import io
 import logging
 import re
+import tempfile
 import unicodedata
 import uuid
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from urllib.parse import quote
 
 from fastapi import Depends, FastAPI, HTTPException, Request
@@ -23,14 +25,14 @@ from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
-from . import antivirus, completion, evenement, ics, satisfaction
+from . import analyse_prealable, antivirus, completion, evenement, ics, portefeuille, satisfaction
 from . import chartes_etablies as chartes
 from . import depot as validation_depot
 from .config import Settings, get_settings
 from .db import DATE, NON_TRAITABLES, Database, DocumentsIndisponibles, QuotaDepasse, a_valider, now_iso
 from .llm import LLMClient, make_llm_client
 from .pipeline import FRONT_ETAPE, TYPES_FICHIERS, Pipeline
-from .readers import ALLOWED_EXT
+from .readers import ALLOWED_EXT, ReaderError, sniff_kind
 from .schemas import EMAIL_RE, SECTEURS
 from .security import (
     RateLimiter,
@@ -195,6 +197,11 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
     @app.exception_handler(SupabaseError)
     async def _supabase_error(_: Request, exc: SupabaseError):
         log.error("Supabase : %s", exc)
+        msg = str(exc).lower()
+        if any(t in msg for t in ("portefeuille", "offre_tarifs", "honoraires")) and \
+                any(t in msg for t in ("does not exist", "schema cache", "could not find", "n'existe pas")):
+            return JSONResponse(status_code=503, content={"detail": "La base n'a pas encore les tables du portefeuille JPO : appliquer dans "
+                                "Supabase (SQL Editor) les migrations 20261216180000 et 20261217100000, puis recharger la page."})
         return JSONResponse(status_code=502, content={"detail": "Service de données momentanément indisponible. Réessayez dans un instant."})
 
     # ------------------------------------------------------------------ utilitaires
@@ -1286,6 +1293,299 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
             w.writerow([csv_sur(ligne[c]) for c in cols])
         name = f"satisfaction_{jour or 'tous'}.csv"
         return Response("\ufeff" + buf.getvalue(), media_type="text/csv; charset=utf-8", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+    # ------------------------------------------------------------------ portefeuille JPO : fiche pré-remplie, case « Venu », KPI, offre 2027
+    def pf_get(pid: str) -> dict:
+        c = sb.select_one("portefeuille", {"id": f"eq.{pid}"}) if UUID.match(pid) else None
+        if not c:
+            raise HTTPException(404, "Client introuvable dans le portefeuille")
+        return c
+
+    def pf_tarifs() -> dict[str, dict]:
+        return {t["code"]: t for t in sb.select("offre_tarifs", {"select": "*"})}
+
+    def pf_vue(c: dict, tarifs: dict[str, dict]) -> dict:
+        return {**c, "kpi": portefeuille.fiche_kpi(c), "offre_2027": portefeuille.offre_chiffree(c, tarifs),
+                "honoraires_calcul": portefeuille.calcul_honoraires(c.get("honoraires"))}
+
+    def pf_invalide(e: portefeuille.Invalide) -> JSONResponse:
+        return JSONResponse(status_code=422, content={"detail": e.erreurs})
+
+    @app.get("/api/admin/portefeuille")
+    def admin_portefeuille(request: Request, user: str = Depends(admin_email)):
+        """Tout le portefeuille, trié par nom : la liste de l'accueil et des conseillers."""
+        lignes = sb.select("portefeuille", {"select": "id,numero,raison_sociale,telephone,email_contact,ncc,collaborateur,notes_appel,"
+                                            "comptes_apps,prestations,honoraires_mensuels,jour_prevu,venu,venu_le,venu_par,chiffres,offre,honoraires,effectif,maj_le",
+                                            "order": "raison_sociale.asc"})
+        db.audit(None, user, "portefeuille_liste", client_ip(request))
+        for c in lignes:
+            c["a_chiffres"] = bool((c.pop("chiffres", None) or {}).get("ca"))
+        return {"clients": lignes, "tarifs": list(pf_tarifs().values()), "applications": portefeuille.NOMS_APPS,
+                "descriptions_apps": portefeuille.DESC_APPS, "missions": portefeuille.missions_publiques(),
+                "prestations": portefeuille.PRESTATIONS, "role": s.admin_accounts[user]["role"]}
+
+    @app.get("/api/admin/portefeuille.csv")
+    def admin_portefeuille_csv(request: Request, user: str = Depends(admin_ecriture)):
+        """Plan de départ 2027 : ce que fait le cabinet, honoraires actuels, applications retenues et montant 2027."""
+        tarifs = pf_tarifs()
+        clients = sb.select("portefeuille", {"select": "*", "order": "raison_sociale.asc"})
+        db.audit(None, user, "export_portefeuille", client_ip(request))
+        cols = ["numero", "entreprise", "collaborateur", "venu", "ce_que_fait_le_cabinet", "honoraires_actuels", "applications_2027",
+                "honoraires_base_2027", "total_2027", "a_completer", "note_collaboration", "perspectives_2027"]
+        buf = io.StringIO()
+        w = csv.writer(buf, delimiter=";")
+        w.writerow(cols)
+        for c in clients:
+            ligne = portefeuille.plan_ligne(c, tarifs)
+            w.writerow([csv_sur(ligne[k]) for k in cols])
+        return Response("﻿" + buf.getvalue(), media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": 'attachment; filename="plan-2027-portefeuille.csv"'})
+
+    @app.get("/api/admin/portefeuille/{pid}")
+    def admin_portefeuille_detail(pid: str, request: Request, user: str = Depends(admin_email)):
+        c = pf_get(pid)
+        db.audit(None, user, f"portefeuille_consultation:{pid}", client_ip(request))
+        return pf_vue(c, pf_tarifs())
+
+    @app.patch("/api/admin/portefeuille/{pid}")
+    def admin_portefeuille_maj(pid: str, payload: dict, request: Request, user: str = Depends(admin_ecriture)):
+        """Compléter une fiche : champs absents inchangés ; chiffres, entretien et offre remplacés en bloc."""
+        c = pf_get(pid)
+        try:
+            valeurs = portefeuille.valider(payload)
+        except portefeuille.Invalide as e:
+            return pf_invalide(e)
+        if "raison_sociale" in valeurs:
+            valeurs["cle"] = portefeuille.cle(valeurs["raison_sociale"])
+            autre = sb.select_one("portefeuille", {"cle": f"eq.{valeurs['cle']}"})
+            if autre and autre["id"] != pid:
+                raise HTTPException(409, "Une autre fiche porte déjà ce nom")
+        valeurs.update(maj_le=now_iso(), maj_par=user)
+        c = sb.update("portefeuille", {"id": f"eq.{pid}"}, valeurs)[0]
+        db.audit(None, user, f"portefeuille_maj:{pid}:" + ",".join(sorted(payload))[:80], client_ip(request))
+        return pf_vue(c, pf_tarifs())
+
+    @app.post("/api/admin/portefeuille/{pid}/venu")
+    def admin_portefeuille_venu(pid: str, payload: dict, request: Request, user: str = Depends(admin_ecriture)):
+        """Case « Venu » de l'accueil : {"venu": true|false}."""
+        pf_get(pid)
+        venu = payload.get("venu")
+        if not isinstance(venu, bool):
+            raise HTTPException(422, "venu : true ou false")
+        c = sb.update("portefeuille", {"id": f"eq.{pid}"}, {"venu": venu, "venu_le": now_iso() if venu else None,
+                                                             "venu_par": user if venu else None, "maj_le": now_iso(), "maj_par": user})[0]
+        db.audit(None, user, f"portefeuille_venu:{pid}:{int(venu)}", client_ip(request))
+        return {"ok": True, "venu": c["venu"], "venu_le": c["venu_le"]}
+
+    @app.post("/api/admin/portefeuille")
+    def admin_portefeuille_ajout(payload: dict, request: Request, user: str = Depends(admin_ecriture)):
+        """Client absent de la liste (arrivé sans être inscrit) : nouvelle fiche."""
+        try:
+            valeurs = portefeuille.valider(payload)
+        except portefeuille.Invalide as e:
+            return pf_invalide(e)
+        if not valeurs.get("raison_sociale"):
+            return JSONResponse(status_code=422, content={"detail": ["raison_sociale : obligatoire"]})
+        ligne = {**portefeuille.ligne_vide(valeurs["raison_sociale"]), **valeurs, "maj_le": now_iso(), "maj_par": user}
+        if sb.select_one("portefeuille", {"cle": f"eq.{ligne['cle']}"}):
+            raise HTTPException(409, "Ce client est déjà dans le portefeuille")
+        c = sb.insert("portefeuille", ligne)[0]
+        db.audit(None, user, f"portefeuille_ajout:{c['id']}", client_ip(request))
+        return pf_vue(c, pf_tarifs())
+
+    @app.post("/api/admin/portefeuille/import")
+    def admin_portefeuille_import(payload: dict, request: Request, user: str = Depends(admin_ecriture)):
+        """Import CSV du fichier de suivi : {"csv": "..."}. Crée les fiches absentes, complète les autres sans rien effacer."""
+        texte = payload.get("csv")
+        if not isinstance(texte, str) or not texte.strip() or len(texte) > 1_000_000:
+            raise HTTPException(422, "csv : texte CSV attendu (1 Mo au plus)")
+        try:
+            lignes, erreurs = portefeuille.lire_import(texte)
+        except portefeuille.Invalide as e:
+            return pf_invalide(e)
+        existants = {c["cle"]: c for c in sb.select("portefeuille", {"select": "id,cle,numero,telephone,email_contact,ncc,collaborateur,"
+                                                                      "notes_appel,comptes_apps,venu,jour_prevu"})}
+        nouveaux, maj, vus = [], 0, set()
+        for ligne in lignes:
+            if ligne["cle"] in vus:
+                erreurs.append(f"{ligne['raison_sociale']} : en double dans le fichier, ligne ignorée")
+                continue
+            vus.add(ligne["cle"])
+            if ex := existants.get(ligne["cle"]):
+                if diff := portefeuille.fusion_import(ex, ligne):
+                    if diff.get("venu"):
+                        diff.update(venu_le=now_iso(), venu_par=user)
+                    sb.update("portefeuille", {"id": f"eq.{ex['id']}"}, {**diff, "maj_le": now_iso(), "maj_par": user})
+                    maj += 1
+            else:
+                n = {**portefeuille.ligne_vide(ligne["raison_sociale"]), **ligne, "maj_le": now_iso(), "maj_par": user}
+                if n["venu"]:
+                    n.update(venu_le=now_iso(), venu_par=user)
+                nouveaux.append(n)
+        for i in range(0, len(nouveaux), 200):
+            sb.insert("portefeuille", nouveaux[i:i + 200])
+        db.audit(None, user, f"portefeuille_import:{len(nouveaux)}+{maj}", client_ip(request))
+        return {"crees": len(nouveaux), "mis_a_jour": maj, "erreurs": erreurs[:50], "nb_erreurs": len(erreurs)}
+
+    @app.get("/api/admin/tarifs")
+    def admin_tarifs(user: str = Depends(admin_email)):
+        return {"tarifs": list(pf_tarifs().values())}
+
+    @app.put("/api/admin/tarifs")
+    def admin_tarifs_maj(payload: dict, request: Request, user: str = Depends(admin_ecriture)):
+        """Prix mensuels 2027 des applications : {"comptaflow": 25000, "sellflow": null, ...} (null = à compléter)."""
+        try:
+            prix = portefeuille.valider_tarifs(payload)
+        except portefeuille.Invalide as e:
+            return pf_invalide(e)
+        for code, p in prix.items():
+            sb.update("offre_tarifs", {"code": f"eq.{code}"}, {"prix_mensuel": p, "maj_le": now_iso(), "maj_par": user})
+        db.audit(None, user, "tarifs_maj:" + ",".join(sorted(prix)), client_ip(request))
+        return {"tarifs": list(pf_tarifs().values())}
+
+    # ------------------------------------------------------------------ analyse préalable : balance, grand livre ou états financiers
+    # Le cabinet dépose les fichiers comptables d'un client avant sa venue ; le serveur en sort chiffres, impôts (estimé, comptabilisé,
+    # payé, reste dû), FNE, risques et plan pas à pas (analyse_prealable.py). Les fichiers ne sont pas conservés, seul le résultat l'est.
+    ANALYSE_NON_ENREGISTREE = ("L'analyse n'a pas pu être enregistrée : la table des analyses n'existe pas encore dans Supabase "
+                               "(migration 20261217120000_analyses_prealables.sql à appliquer).")
+
+    async def recus_analyse(request: Request) -> list[tuple[str, bytes]]:
+        try:
+            declare = int(request.headers.get("content-length") or 0)
+        except ValueError:
+            declare = 0
+        if declare > s.max_total_bytes + 512 * 1024:
+            raise HTTPException(413, f"{s.max_total_bytes // (1024 * 1024)} Mo maximum pour l'ensemble des fichiers.")
+        form = await request.form(max_files=s.max_files + 1)
+        try:
+            recus = []
+            for f in form.getlist("fichiers"):
+                if not hasattr(f, "filename"):
+                    continue
+                if f.size is not None and f.size > s.max_upload_bytes:
+                    raise HTTPException(413, f"« {f.filename} » : {s.max_upload_bytes // (1024 * 1024)} Mo maximum par fichier.")
+                recus.append((f.filename or "", await f.read()))
+        finally:
+            await form.close()
+        return recus
+
+    def lire_analyse(recus: list[tuple[str, bytes]], contexte: dict) -> tuple[dict, list[dict]]:
+        if not recus:
+            raise HTTPException(422, "Ajoutez la balance, le grand livre ou les états financiers du client.")
+        if len(recus) > s.max_files:
+            raise HTTPException(422, f"{s.max_files} fichiers au plus.")
+        if sum(len(d) for _, d in recus) > s.max_total_bytes:
+            raise HTTPException(413, f"{s.max_total_bytes // (1024 * 1024)} Mo maximum pour l'ensemble des fichiers.")
+        fichiers = []
+        for brut, data in recus:
+            nom = re.sub(r"[\x00-\x1f\x7f/\\]", " ", brut).strip()[:200]
+            ext = "." + nom.rsplit(".", 1)[-1].lower() if "." in nom else ""
+            if ext not in ALLOWED_EXT:
+                raise HTTPException(422, f"Format non accepté pour « {nom or '?'} » (CSV, XLSX ou PDF).")
+            if not data:
+                raise HTTPException(422, f"« {nom} » est vide.")
+            try:
+                sniff_kind(data[:4096], ext)
+                antivirus.verifier(data, nom, ext, s.clamav_host, s.clamav_port, s.clamav_obligatoire)
+            except (ReaderError, antivirus.FichierRefuse) as e:
+                raise HTTPException(422, f"« {nom} » : {e}") from e
+            fichiers.append((nom, ext, data))
+        with tempfile.TemporaryDirectory(prefix="analyse-") as tmp:
+            chemins = []
+            for i, (nom, ext, data) in enumerate(fichiers):
+                chemin = Path(tmp) / f"{i}{ext}"
+                chemin.write_bytes(data)
+                chemins.append((nom, chemin))
+            try:
+                base = analyse_prealable.analyser(chemins, contexte)
+            except analyse_prealable.AnalyseImpossible as e:
+                raise HTTPException(422, str(e)) from e
+        return base, [{"nom": n, "taille": len(d)} for n, _, d in fichiers]
+
+    def contexte_client(c: dict) -> dict:
+        regime = (c.get("regime_fiscal") or "").upper().replace(" ", "_").replace("É", "E")
+        regime = next((r for r in ("TEE", "RME", "REEL_SIMPLIFIE", "REEL_NORMAL") if r in regime), None)
+        return {"regime": regime, "effectif": c.get("effectif") or 0}
+
+    def analyse_vue(ligne: dict | None, enregistre: bool = True) -> dict:
+        if not ligne:
+            return {"analyse": None}
+        return {"analyse": {**analyse_prealable.vue(ligne["resultat"], ligne.get("saisies") or {}), "id": ligne.get("id"),
+                            "fichiers": ligne.get("fichiers") or [], "cree_le": ligne.get("cree_le"), "cree_par": ligne.get("cree_par"),
+                            "maj_le": ligne.get("maj_le"), "enregistre": enregistre}}
+
+    def derniere_analyse(pid: str) -> dict | None:
+        lignes = sb.select("analyses_prealables", {"portefeuille_id": f"eq.{pid}", "order": "cree_le.desc", "limit": "1"})
+        return lignes[0] if lignes else None
+
+    @app.post("/api/admin/analyse")
+    async def admin_analyse_essai(request: Request, user: str = Depends(admin_ecriture)):
+        """Analyse sans fiche client (rien n'est enregistré) : utile avant l'import du portefeuille."""
+        recus = await recus_analyse(request)
+        base, fichiers = await run_in_threadpool(lire_analyse, recus, {})
+        await run_in_threadpool(db.audit, None, user, "analyse_prealable_essai", client_ip(request))
+        return analyse_vue({"resultat": base, "fichiers": fichiers, "cree_le": now_iso(), "cree_par": user}, enregistre=False)
+
+    @app.post("/api/admin/analyse/vue")
+    def admin_analyse_recalcul(payload: dict, user: str = Depends(admin_email)):
+        """Recalcul d'une analyse d'essai avec les saisies du conseiller : {"base": {...}, "saisies": {...}}."""
+        base = payload.get("base")
+        try:
+            saisies = analyse_prealable.valider_saisies(payload.get("saisies") or {})
+            if not isinstance(base, dict) or base.get("version") != analyse_prealable.VERSION:
+                raise ValueError("base : analyse attendue")
+            return analyse_vue({"resultat": base, "saisies": saisies}, enregistre=False)
+        except (ValueError, KeyError, TypeError, AttributeError) as e:
+            raise HTTPException(422, f"Analyse illisible : {e}") from e
+
+    @app.get("/api/admin/portefeuille/{pid}/analyse")
+    def admin_analyse(pid: str, request: Request, user: str = Depends(admin_email)):
+        pf_get(pid)
+        try:
+            out = analyse_vue(derniere_analyse(pid))
+        except SupabaseError:
+            out = {"analyse": None, "avertissement": ANALYSE_NON_ENREGISTREE}
+        db.audit(None, user, f"analyse_prealable_consultation:{pid}", client_ip(request))
+        return out
+
+    @app.post("/api/admin/portefeuille/{pid}/analyse")
+    async def admin_analyse_depot(pid: str, request: Request, user: str = Depends(admin_ecriture)):
+        """Dépôt de la balance, du grand livre ou des états financiers du client (multipart, champ « fichiers »). Les montants
+        déclarés et le suivi des étapes saisis sur l'analyse précédente sont repris."""
+        c = await run_in_threadpool(pf_get, pid)
+        recus = await recus_analyse(request)
+        base, fichiers = await run_in_threadpool(lire_analyse, recus, contexte_client(c))
+
+        def enregistrer() -> dict:
+            ligne = {"portefeuille_id": pid, "exercice": str(base["exercice"]["annee"] or "")[:20] or None, "fichiers": fichiers,
+                     "resultat": base, "saisies": {}, "cree_par": user, "maj_par": user}
+            try:
+                avant = derniere_analyse(pid)
+                ligne["saisies"] = (avant or {}).get("saisies") or {}
+                out = analyse_vue(sb.insert("analyses_prealables", ligne)[0])
+            except SupabaseError:
+                # Table absente tant que la migration 20261217120000 n'est pas appliquée : l'analyse s'affiche quand même.
+                out = analyse_vue({**ligne, "cree_le": now_iso()}, enregistre=False)
+                out["avertissement"] = ANALYSE_NON_ENREGISTREE
+            db.audit(None, user, f"analyse_prealable:{pid}", client_ip(request))
+            return out
+        return await run_in_threadpool(enregistrer)
+
+    @app.patch("/api/admin/portefeuille/{pid}/analyse")
+    def admin_analyse_saisies(pid: str, payload: dict, request: Request, user: str = Depends(admin_ecriture)):
+        """Saisies du conseiller sur la dernière analyse : {declare: {tva: 1200000, ...}, suivi: {echeancier: "fait"}, fne_ca, ventes_exonerees, note}."""
+        pf_get(pid)
+        try:
+            saisies = analyse_prealable.valider_saisies(payload)
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from e
+        ligne = derniere_analyse(pid)
+        if not ligne:
+            raise HTTPException(404, "Aucune analyse pour ce client : déposez d'abord sa balance ou son grand livre.")
+        ligne = sb.update("analyses_prealables", {"id": f"eq.{ligne['id']}"},
+                          {"saisies": analyse_prealable.fusion_saisies(ligne.get("saisies") or {}, saisies), "maj_le": now_iso(), "maj_par": user})[0]
+        db.audit(None, user, f"analyse_prealable_saisies:{pid}:" + ",".join(sorted(payload))[:60], client_ip(request))
+        return analyse_vue(ligne)
 
     # ------------------------------------------------------------------ front statique en local (sur Vercel : servi par le CDN)
     if s.front_dir and not s.on_vercel:
