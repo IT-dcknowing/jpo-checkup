@@ -117,3 +117,77 @@
   .fh{border:0;width:auto;min-height:0;height:281mm;break-after:page;page-break-after:always;border-top:3mm solid #FFD700}
   .fh:last-child{break-after:auto;page-break-after:auto}
 }
+/* En-tête JPO de la page Portefeuille (mêmes logo, lockup et onglets que l'espace conseiller). */
+.pf-entete{position:sticky;top:0;z-index:20;background:rgba(255,255,255,.94);backdrop-filter:blur(14px);border-bottom:1px solid #E0E0E0;
+  display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:10px 24px}
+.pf-logo{display:flex;align-items:center;gap:14px;text-decoration:none;color:#000}
+.pf-onglets{display:flex;gap:6px;flex-wrap:wrap}
+.pf-onglets .tab{display:inline-flex;align-items:center;text-decoration:none}
+.pf-nom{color:#000;font-weight:800;text-decoration:none;border-bottom:2px solid #FFD700}
+.pf-nom:hover,.pf-nom:focus{background:#FEF9E7}
+/* Page unique du client : toutes les sections à la suite, on fait défiler. */
+.pf-numero{margin-left:10px;font:700 13px "JetBrains Mono",monospace;background:#000;color:#FFD700;border-radius:8px;padding:2px 8px;vertical-align:middle}
+.pf-ancres{display:flex;gap:8px;flex-wrap:wrap;margin:-6px 0 16px}
+.pf-zone{scroll-margin-top:84px}
+.pf-zone-t{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:14px;padding-bottom:8px;border-bottom:2px solid #FFD700}
+.pf-zone-t h2{margin:0}
+.pf-zone-t .muted{font-size:13px}
+.pf-sous-t{font-size:14px;margin:18px 0 8px}
+.pf-attente{border:1.5px dashed #000;border-radius:16px;padding:18px;background:#FFFDF2;font-size:14px;color:#525252}
+.pf-modifie{align-self:center;font-size:13px;font-weight:700;color:#92400E}
+.zone-kpi .kpi{border:0;padding:0;max-width:none}
+/* Fiche honoraires à remplir en ligne */
+.fhw-band{display:flex;align-items:center;gap:10px;background:#000;color:#fff;border-radius:12px;padding:8px 14px 8px 10px;margin-bottom:12px}
+.fhw-band b{font:800 15px Sora,sans-serif}
+.fhw-band .fh-n{font-size:12px;padding:2px 9px;border-radius:6px}
+.fhw-cols{display:grid;grid-template-columns:1fr 1fr;gap:28px}
+.fhw-grp h3{margin:14px 0 4px;padding-bottom:4px;border-bottom:2px solid #F2C200;font:800 12px Sora,sans-serif;text-transform:uppercase;letter-spacing:.03em}
+.fhw-l{display:grid;grid-template-columns:22px minmax(0,1fr) auto 140px;align-items:center;gap:8px;padding:5px 4px;border-bottom:1px solid #EDEDED;border-radius:8px}
+.fhw-l.on{background:#FEF9E7}
+.fhw-l input[type=checkbox],.fhw-app input[type=checkbox]{width:20px;height:20px;accent-color:#000;cursor:pointer}
+.fhw-lib{font-size:14px;font-weight:600;min-width:0}
+.fhw-lib .in{min-height:34px}
+.fhw-petit{display:inline-block;width:64px!important;min-height:32px!important;padding:0 8px!important;text-align:center}
+.fhw-per{display:inline-flex;border:1.5px solid #E0E0E0;border-radius:10px;overflow:hidden}
+.fhw-per button{border:0;background:#fff;font:700 12px "JetBrains Mono",monospace;width:30px;height:30px;cursor:pointer;color:#525252}
+.fhw-per button.on{background:#000;color:#FFD700}
+.fhw-per button:disabled{cursor:default}
+.fhw-mt{display:flex;align-items:center;gap:4px}
+.fhw-mt .in{min-height:36px;padding:0 10px;text-align:right;font:600 14px "JetBrains Mono",monospace;background:#FFFDF2}
+.fhw-mt i{font:700 11px "Plus Jakarta Sans",sans-serif;font-style:normal;color:#525252}
+.fhw-tots{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.fhw-tot{display:flex;align-items:center;gap:14px;background:#000;color:#fff;border-radius:16px;padding:14px 16px}
+.fhw-tot>div{flex:1;display:flex;flex-direction:column}
+.fhw-tot b{font:800 14px Sora,sans-serif;color:#FFD700}
+.fhw-tot small{font-size:12px;color:#fff;opacity:.85}
+.fhw-tot-v{background:#fff;color:#000;border-radius:12px;padding:8px 12px;font:800 20px "JetBrains Mono",monospace;white-space:nowrap}
+.fhw-tot-v i{font:700 11px "Plus Jakarta Sans",sans-serif;font-style:normal;color:#525252;margin-left:6px}
+.fhw-tot.or{background:#FFD700;color:#000}
+.fhw-tot.or b,.fhw-tot.or small{color:#000}
+.fhw-tot.or .fhw-tot-v{border:1.5px solid #000}
+.fhw-apps{border-bottom:2px solid #000;margin-bottom:14px}
+.fhw-app{display:grid;grid-template-columns:22px auto minmax(0,1fr) 160px;align-items:center;gap:12px;padding:8px 6px;border-bottom:1px solid #EDEDED}
+.fhw-app.on{background:#FEF9E7}
+.fhw-report{grid-template-columns:22px auto minmax(0,1fr) 160px;background:#FFFDF2}
+.fhw-report .fh-pt{justify-self:center}
+.fhw-report b{font:800 13px Sora,sans-serif}
+.fhw-val{text-align:right;font:700 14px "JetBrains Mono",monospace}
+.fhw-desc{font-size:13px;color:#525252;display:flex;gap:8px;align-items:center;flex-wrap:wrap;min-width:0}
+.fhw-app .pill{font-size:12px;padding:4px 12px}
+.fhw-autre{min-height:34px!important}
+@media (max-width:900px){
+  .fhw-cols,.fhw-tots{grid-template-columns:1fr}
+  .fhw-l{grid-template-columns:22px minmax(0,1fr) auto 120px}
+  .fhw-app{grid-template-columns:22px auto 1fr;}
+  .fhw-app .fhw-mt,.fhw-app .fhw-val{grid-column:2 / -1}
+  .pf-entete{padding:8px 14px}
+}
+.fh-mini.on{background:#000}
+.fh-mt em{font:700 7.4pt "JetBrains Mono",monospace;font-style:normal;margin-right:auto;align-self:center}
+.fh-portail span.rempli{color:#000;font-size:7pt;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media print{
+  .pf-client .pf-barre,.pf-client .pf-ancres{display:none!important}
+  .pf-client.imprime-kpi .pf-zone:not(.zone-kpi){display:none!important}
+  .pf-client.imprime-kpi .zone-kpi{border:0;box-shadow:none;padding:0}
+  .pf-client.imprime-kpi .zone-kpi .pf-zone-t,.pf-client.imprime-kpi .pf-top{display:none!important}
+}

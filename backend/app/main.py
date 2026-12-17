@@ -173,6 +173,11 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
     @app.exception_handler(SupabaseError)
     async def _supabase_error(_: Request, exc: SupabaseError):
         log.error("Supabase : %s", exc)
+        msg = str(exc).lower()
+        if any(t in msg for t in ("portefeuille", "offre_tarifs", "honoraires")) and \
+                any(t in msg for t in ("does not exist", "schema cache", "could not find", "n'existe pas")):
+            return JSONResponse(status_code=503, content={"detail": "La base n'a pas encore les tables du portefeuille JPO : appliquer dans "
+                                "Supabase (SQL Editor) les migrations 20261216180000 et 20261217100000, puis recharger la page."})
         return JSONResponse(status_code=502, content={"detail": "Service de données momentanément indisponible. Réessayez dans un instant."})
 
     # ------------------------------------------------------------------ utilitaires
@@ -1020,7 +1025,8 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
         return {t["code"]: t for t in sb.select("offre_tarifs", {"select": "*"})}
 
     def pf_vue(c: dict, tarifs: dict[str, dict]) -> dict:
-        return {**c, "kpi": portefeuille.fiche_kpi(c), "offre_2027": portefeuille.offre_chiffree(c, tarifs)}
+        return {**c, "kpi": portefeuille.fiche_kpi(c), "offre_2027": portefeuille.offre_chiffree(c, tarifs),
+                "honoraires_calcul": portefeuille.calcul_honoraires(c.get("honoraires"))}
 
     def pf_invalide(e: portefeuille.Invalide) -> JSONResponse:
         return JSONResponse(status_code=422, content={"detail": e.erreurs})
@@ -1029,12 +1035,13 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
     def admin_portefeuille(request: Request, user: str = Depends(admin_email)):
         """Tout le portefeuille, trié par nom : la liste de l'accueil et des conseillers."""
         lignes = sb.select("portefeuille", {"select": "id,numero,raison_sociale,telephone,email_contact,ncc,collaborateur,notes_appel,"
-                                            "comptes_apps,prestations,honoraires_mensuels,jour_prevu,venu,venu_le,venu_par,chiffres,offre,maj_le",
+                                            "comptes_apps,prestations,honoraires_mensuels,jour_prevu,venu,venu_le,venu_par,chiffres,offre,honoraires,effectif,maj_le",
                                             "order": "raison_sociale.asc"})
         db.audit(None, user, "portefeuille_liste", client_ip(request))
         for c in lignes:
             c["a_chiffres"] = bool((c.pop("chiffres", None) or {}).get("ca"))
         return {"clients": lignes, "tarifs": list(pf_tarifs().values()), "applications": portefeuille.NOMS_APPS,
+                "descriptions_apps": portefeuille.DESC_APPS, "missions": portefeuille.missions_publiques(),
                 "prestations": portefeuille.PRESTATIONS, "role": s.admin_accounts[user]["role"]}
 
     @app.get("/api/admin/portefeuille.csv")

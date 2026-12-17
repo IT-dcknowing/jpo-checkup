@@ -199,3 +199,85 @@ def test_droits_lecture_seule_et_sans_connexion(client, h, settings):
         assert r.status_code == 403
     client.cookies.clear()
     assert client.get("/api/admin/portefeuille").status_code == 401
+
+
+# ------------------------------------------------------------------ fiche honoraires remplie en ligne
+FICHE = {"missions": {"tva": {"coche": True, "montant": "50 000"}, "bilan": {"coche": True, "periode": "A", "montant": 600_000},
+                      "paie": {"coche": True}, "autre": {"coche": True, "libelle": "Recouvrement", "montant": 10_000, "periode": "M"}},
+         "apps": {"sellflow": {"coche": True, "montant": 25_000}, "rhflow": {"coche": False, "montant": 15_000}},
+         "autre_app": {"coche": True, "libelle": "Site web", "montant": 5_000},
+         "interlocuteur": "M. Kouassi, gérant", "portail": "https://portail.exemple.ci", "remarques": "Pièces en retard", "rempli_par": "Awa"}
+
+
+def test_calcul_honoraires_mensuel_annuel_et_2027():
+    h = pf.valider({"honoraires": FICHE})["honoraires"]
+    assert h["missions"]["tva"] == {"coche": True, "montant": 50_000, "periode": "M"} and "periode" not in h["missions"]["paie"]
+    calc = pf.calcul_honoraires(h)
+    assert calc["actuel_annuel"] == 12 * 60_000 + 600_000 and calc["actuel_mensuel"] == 110_000
+    assert calc["apps_mensuel"] == 30_000 and calc["h2027_mensuel"] == 140_000 and calc["h2027_annuel"] == 1_320_000 + 12 * 30_000
+    assert calc["missions_cochees"] == 4
+    vide = pf.calcul_honoraires(None)
+    assert vide["actuel_mensuel"] is None and vide["h2027_mensuel"] is None and vide["missions_cochees"] == 0
+    assert [g["code"] for g in pf.missions_publiques()] == ["compta", "etats", "juridique", "fiscal", "social", "conseil"]
+
+
+def test_fiche_honoraires_derive_prestations_honoraires_et_offre():
+    out = pf.valider({"honoraires": FICHE})
+    assert out["honoraires_mensuels"] == 110_000 and out["honoraires_2027"] == 110_000
+    assert len(out["prestations"]) == 4 and out["offre"] == {"apps": ["sellflow"]}
+    offre = pf.offre_chiffree({**out, "comptes_apps": {}}, {"sellflow": {"prix_mensuel": 40_000}})
+    assert offre["total_2027"] == 135_000 and offre["lignes"][0]["prix_mensuel"] == 25_000
+    # Une fiche vide ne touche pas aux honoraires déjà connus.
+    assert pf.valider({"honoraires": {}}) == {"honoraires": {"missions": {}, "apps": {}}}
+
+
+@pytest.mark.parametrize("fiche, attendu", [
+    ([], "honoraires : objet attendu"),
+    ({"zz": 1}, "honoraires.zz"),
+    ({"missions": []}, "honoraires.missions"),
+    ({"missions": {"inconnue": {"coche": True}}}, "mission inconnue"),
+    ({"missions": {"tva": {"coche": "oui"}}}, "coche"),
+    ({"missions": {"tva": {"periode": "T", "montant": 1}}}, "periode"),
+    ({"missions": {"tva": {"montant": -1}}}, "montant"),
+    ({"missions": {"tva": {"montant": 10 ** 12}}}, "montant"),
+    ({"missions": {"tva": {"x": 1}}}, "honoraires.missions.tva"),
+    ({"apps": {"autre": {"coche": True}}}, "application inconnue"),
+    ({"apps": []}, "honoraires.apps"),
+    ({"remarques": "x" * 1001}, "remarques"),
+])
+def test_fiche_honoraires_refuse_les_valeurs_invalides(fiche, attendu):
+    with pytest.raises(pf.Invalide) as e:
+        pf.valider({"honoraires": fiche})
+    assert attendu in " | ".join(e.value.erreurs)
+
+
+def test_fiche_honoraires_enregistree_par_client(client, h):
+    importer(client, h)
+    liste = client.get("/api/admin/portefeuille", headers=h).json()
+    assert liste["missions"][0]["missions"][0] == {"code": "tenue", "libelle": "Tenue de la comptabilité"}
+    assert set(liste["descriptions_apps"]) == set(liste["applications"])
+    pid = par_nom(client, h, "Atelier Démo")["id"]
+    r = client.patch(f"/api/admin/portefeuille/{pid}", json={"honoraires": FICHE, "effectif": 6}, headers=h)
+    assert r.status_code == 200, r.text
+    fiche = client.get(f"/api/admin/portefeuille/{pid}", headers=h).json()
+    assert fiche["honoraires"]["interlocuteur"] == "M. Kouassi, gérant" and fiche["honoraires_mensuels"] == 110_000
+    assert fiche["honoraires_calcul"]["h2027_mensuel"] == 140_000 and fiche["offre_2027"]["choisies"] == ["sellflow"]
+    ligne = par_nom(client, h, "Atelier Démo")
+    assert ligne["honoraires"]["missions"]["tva"]["montant"] == 50_000 and ligne["effectif"] == 6
+    r = client.patch(f"/api/admin/portefeuille/{pid}", json={"honoraires": {"missions": {"tva": {"coche": 1}}}}, headers=h)
+    assert r.status_code == 422
+
+
+def test_message_clair_si_la_migration_manque(client, h, monkeypatch):
+    from app.supa import SupabaseError
+
+    def absente(*a, **k):
+        raise SupabaseError(404, 'relation "public.portefeuille" does not exist')
+    monkeypatch.setattr(client.sb, "select", absente)
+    r = client.get("/api/admin/portefeuille", headers=h)
+    assert r.status_code == 503 and "20261217100000" in r.json()["detail"]
+
+    def autre(*a, **k):
+        raise SupabaseError(500, "timeout")
+    monkeypatch.setattr(client.sb, "select", autre)
+    assert client.get("/api/admin/portefeuille", headers=h).status_code == 502
