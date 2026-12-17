@@ -1,5 +1,5 @@
 /*!
- * analyse-prealable.js — Section « Analyse de la balance » de la page client (Portefeuille JPO).
+ * analyse-prealable.js — Section « Analyse préalable » (ancien « Analyse de la balance ») de la page client (Portefeuille JPO).
  * Avant la venue du client : le conseiller dépose les éléments du client (balance, grand livre, états financiers, fichiers de ventes,
  * d'achats, de charges, livre de paie, export FNE) ou saisit les montants à la main ; le serveur en sort le chiffre
  * d'affaires, les charges, chaque impôt (estimé, comptabilisé, payé, reste dû), la FNE, les risques et un plan pas à pas.

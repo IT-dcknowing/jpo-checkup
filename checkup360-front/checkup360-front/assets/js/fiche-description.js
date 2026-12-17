@@ -70,7 +70,7 @@
         h('a', { class: 'btn btn-g btn-sm', href: retour }, 'Retour au client'),
         h('span', null, f.vierge ? 'Fiche vierge, à remplir à la main pendant l’entretien. Imprimez-la en A4 avec la fiche honoraires.'
           : f.analyse ? 'Fiche construite à partir des éléments analysés. Imprimez-la en A4 avec la fiche honoraires.'
-          : 'Aucune analyse pour ce client : déposez ses fichiers ou saisissez ses montants dans sa page, section « Analyse de la balance ».'),
+          : 'Aucune analyse pour ce client : déposez ses fichiers ou saisissez ses montants dans sa page, section « Analyse préalable ».'),
         h('button', { type: 'button', class: 'btn btn-a btn-sm', onClick: function () { window.print(); } }, 'Imprimer')),
       h('div', { class: 'fd-pile' }, fiche(f)));
   };
@@ -90,7 +90,7 @@
           h('div', { class: 'fd-infos' }, infos.map(function (x) { return h('div', { key: x[0] }, h('small', null, x[0]), h('span', null, txt(x[1]) || (VIERGE ? '\u00a0' : '—'))); }))))];
     if (!a) {
       contenu.push(h('p', { class: 'fd-vide' }, 'Aucune analyse n’est encore enregistrée pour ce client. Déposez ses fichiers (balance, grand livre, '
-        + 'ventes, achats, charges…) ou saisissez ses montants dans sa page, section « Analyse de la balance », puis rouvrez cette fiche.'));
+        + 'ventes, achats, charges…) ou saisissez ses montants dans sa page, section « Analyse préalable », puis rouvrez cette fiche.'));
       return h('article', { class: 'fd' }, contenu);
     }
     contenu.push(

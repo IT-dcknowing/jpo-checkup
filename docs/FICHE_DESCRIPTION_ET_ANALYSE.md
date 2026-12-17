@@ -52,3 +52,10 @@ Données synthétiques uniquement : le dépôt est public, aucune donnée client
 
 - Les tarifs 2027 des applications (la fiche les affiche en blanc s'ils ne sont pas saisis).
 - Les taux IBIC et CNPS ne sont pas estimés (pas de taux validé) ; l'outil compare seulement ce qui est lu.
+
+## Fusion
+
+Branche partie de `main` (9e00eb2). Elle fusionne sans conflit dans `main`.
+Avec `parcours-jpo-section-dediee`, un seul conflit, dans `assets/js/fiche-description.js`
+(deux messages « Aucune analyse pour ce client… ») : garder la version de cette branche-ci,
+qui dit déjà « section « Analyse préalable » ».
