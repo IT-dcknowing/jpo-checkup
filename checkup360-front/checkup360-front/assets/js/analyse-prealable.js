@@ -1,6 +1,7 @@
 /*!
  * analyse-prealable.js — Section « Analyse de la balance » de la page client (Portefeuille JPO).
- * Avant la venue du client : le conseiller dépose sa balance, son grand livre ou ses états financiers ; le serveur en sort le chiffre
+ * Avant la venue du client : le conseiller dépose les éléments du client (balance, grand livre, états financiers, fichiers de ventes,
+ * d'achats, de charges, livre de paie, export FNE) ou saisit les montants à la main ; le serveur en sort le chiffre
  * d'affaires, les charges, chaque impôt (estimé, comptabilisé, payé, reste dû), la FNE, les risques et un plan pas à pas.
  * Le conseiller saisit ce qui a été déclaré (portail e-impôts, e-CNPS) et le montant facturé en FNE ; les écarts se recalculent.
  * Les fichiers ne sont pas conservés : seul le résultat de l'analyse est enregistré.
@@ -14,7 +15,18 @@
   var NIVEAU = { eleve: 'Élevé', moyen: 'Moyen', faible: 'Faible' };
   var STATUT_DECL = { conforme: 'Conforme', sous_declare: 'Sous-déclaré', sur_declare: 'Déclaré plus que comptabilisé', a_verifier: 'À vérifier' };
   var STATUT_ETAPE = [['a_faire', 'À faire'], ['a_verifier', 'À vérifier'], ['fait', 'Fait'], ['sans_objet', 'Sans objet']];
-  var NIVEAU_LECTURE = { balance: 'Balance', grand_livre: 'Grand livre', etats_financiers: 'États financiers' };
+  var NIVEAU_LECTURE = { balance: 'Balance', grand_livre: 'Grand livre', etats_financiers: 'États financiers',
+    pieces: 'Pièces (ventes, achats, charges, paie)', saisie: 'Montants saisis à la main' };
+  var COL_COMPTA = { pieces: 'Lu dans les pièces', saisie: 'Saisi' };
+  // Saisie à la main (sans fichier) : mêmes champs que valider_montants côté serveur.
+  var CHAMPS = [
+    ['Activité de l’année', [['ca', 'Chiffre d’affaires hors taxes'], ['achats', 'Achats de marchandises et matières'],
+      ['autres_achats', 'Autres achats (eau, électricité, fournitures)'], ['transports', 'Transports'], ['services', 'Services extérieurs (loyer, honoraires…)'],
+      ['impots_taxes', 'Impôts et taxes (patente, foncier…)'], ['autres_charges', 'Autres charges'], ['salaires', 'Salaires bruts'],
+      ['charges_sociales', 'Charges sociales patronales'], ['financier', 'Frais financiers'], ['dotations', 'Dotations aux amortissements']]],
+    ['À la clôture', [['tresorerie', 'Trésorerie (banques et caisse)'], ['creances_clients', 'Créances clients'], ['dettes_fournisseurs', 'Dettes fournisseurs']]],
+    ['TVA', [['tva_collectee', 'TVA collectée sur les ventes'], ['tva_deductible', 'TVA déductible sur achats et charges']]]];
+  var IMPOTS = [['tva', 'TVA nette'], ['its', 'ITS et retenues sur salaires'], ['cnps', 'CNPS'], ['benefices', 'Impôt sur le résultat (BIC, IS, IMF)']];
   var FNE = { conforme: 'Conforme', ecart: 'Écart', a_verifier: 'À vérifier' };
 
   function fmt(n) { return n === null || n === undefined ? '—' : Math.round(Number(n)).toLocaleString('fr-FR') + ' F'; }
@@ -38,7 +50,8 @@
   Analyse.prototype.constructor = Analyse;
 
   Analyse.prototype.vide = function () {
-    return { charge: true, occupe: false, a: null, err: '', msg: '', avert: '', declare: {}, fne: '', modifie: false, pour: null, exercices: [] };
+    return { charge: true, occupe: false, a: null, err: '', msg: '', avert: '', declare: {}, fne: '', modifie: false, pour: null, exercices: [],
+      saisie: null };
   };
   Analyse.prototype.componentDidMount = function () { this.charger(); };
   Analyse.prototype.componentDidUpdate = function () { if (this.props.client && this.state.pour !== this.props.client.id) this.charger(); };
@@ -46,7 +59,7 @@
   Analyse.prototype.recu = function (r, msg) {
     var a = r.analyse, declare = {};
     if (a) (a.fiscal || []).forEach(function (x) { declare[x.code] = brut(x.declare); });
-    this.setState({ a: a, exercices: r.exercices || this.state.exercices || [], charge: false, occupe: false, err: '', msg: msg || '', avert: r.avertissement || '', declare: declare,
+    this.setState({ a: a, exercices: r.exercices || this.state.exercices || [], charge: false, occupe: false, err: '', msg: msg || '', avert: r.avertissement || '', declare: declare, saisie: null,
       fne: a && a.saisies && a.saisies.fne_ca !== undefined && a.saisies.fne_ca !== null ? brut(a.saisies.fne_ca) : '', modifie: false });
   };
   Analyse.prototype.echec = function (e) { this.setState({ charge: false, occupe: false, err: (e && e.message) || String(e) }); };
@@ -68,6 +81,46 @@
       self.recu(r, 'Analyse faite à partir de ' + fichiers.length + ' fichier' + (fichiers.length > 1 ? 's' : '') + '.');
     }).catch(function (e) { self.echec(e); });
     ev.target.value = '';
+  };
+
+  Analyse.prototype.ouvrirSaisie = function () {
+    var a = this.state.a, m = (a && a.niveau === 'saisie' && a.montants) || {}, f = { exercice: a && a.niveau === 'saisie' ? this.exercice() : String(new Date().getFullYear() - 1) };
+    Object.keys(m).forEach(function (k) { f[k] = brut(m[k]); });
+    this.setState({ saisie: f, err: '', msg: '' });
+  };
+  Analyse.prototype.envoyerSaisie = function () {
+    var self = this, f = this.state.saisie, corps = {};
+    Object.keys(f).forEach(function (k) { var v = k === 'exercice' ? String(f[k] || '').trim() : nombre(f[k]); if (v !== null && v !== '') corps[k] = v; });
+    this.setState({ occupe: true, err: '', msg: '' });
+    A.analyseMontants(this.props.client.id, corps).then(function (r) { self.recu(r, 'Analyse faite à partir des montants saisis.'); })
+      .catch(function (e) { self.echec(e); });
+  };
+  Analyse.prototype.formSaisie = function () {
+    var self = this, f = this.state.saisie;
+    function champ(c) {
+      return h('label', { key: c[0], class: 'ap-champ' }, h('span', null, c[1]),
+        h('input', { class: 'in ap-in', inputmode: 'numeric', value: f[c[0]] || '', disabled: self.state.occupe,
+          onInput: function (e) { var g = Object.assign({}, self.state.saisie); g[c[0]] = e.target.value; self.setState({ saisie: g }); } }));
+    }
+    return h('div', { class: 'ap-bloc ap-saisie no-print' },
+      h('h3', null, 'Saisir les montants à la main'),
+      h('p', { class: 'muted' }, 'Sans balance ni fichier : saisissez ce que vous connaissez, en francs CFA. Les cases vides restent inconnues. '
+        + 'Une nouvelle saisie remplace l’analyse de cet exercice ; le déclaré et le suivi des étapes sont gardés.'),
+      h('div', { class: 'ap-grille' }, champ(['exercice', 'Exercice (année)'])),
+      CHAMPS.map(function (g) { return h('div', { key: g[0] }, h('h4', null, g[0]), h('div', { class: 'ap-grille' }, g[1].map(champ))); }),
+      h('h4', null, 'Impôts et cotisations de l’année'),
+      h('div', { class: 'ap-defile' }, h('table', { class: 'ap-table' },
+        h('thead', null, h('tr', null, ['Impôt', 'Montant de l’année', 'Payé', 'Reste dû'].map(function (t) { return h('th', { key: t }, t); }))),
+        h('tbody', null, IMPOTS.map(function (i) {
+          return h('tr', { key: i[0] }, h('td', null, i[1]), ['du', 'paye', 'reste'].map(function (x) {
+            var k = i[0] + '_' + x;
+            return h('td', { key: k }, h('input', { class: 'in ap-in', inputmode: 'numeric', 'aria-label': i[1] + ' : ' + x, value: f[k] || '', disabled: self.state.occupe,
+              onInput: function (e) { var g = Object.assign({}, self.state.saisie); g[k] = e.target.value; self.setState({ saisie: g }); } }));
+          }));
+        })))),
+      h('div', { class: 'ap-depot' },
+        h('button', { type: 'button', class: 'btn btn-p btn-sm', disabled: self.state.occupe, onClick: function () { self.envoyerSaisie(); } }, 'Analyser ces montants'),
+        h('button', { type: 'button', class: 'btn btn-g btn-sm', disabled: self.state.occupe, onClick: function () { self.setState({ saisie: null }); } }, 'Annuler')));
   };
 
   Analyse.prototype.enregistrer = function (corps, msg) {
@@ -92,19 +145,22 @@
     var self = this, s = this.state, a = s.a, ro = this.props.lecture;
     var depot = ro ? null : h('div', { class: 'ap-depot no-print' },
       h('label', { class: 'btn btn-a btn-sm' + (s.occupe ? ' is-disabled' : '') },
-        a ? 'Analyser de nouveaux fichiers' : 'Déposer la balance ou le grand livre',
+        a ? 'Analyser de nouveaux fichiers' : 'Déposer les fichiers du client',
         h('input', { type: 'file', multiple: true, accept: '.csv,.xlsx,.pdf', hidden: true, disabled: s.occupe, onChange: function (e) { self.deposer(e); } })),
-      h('span', { class: 'muted' }, 'Excel ou CSV de préférence (balance à 6 colonnes, grand livre), ou états financiers en PDF. '
-        + 'Ajoutez l’export des factures FNE si vous l’avez. Les fichiers ne sont pas conservés.'));
+      s.saisie ? null : h('button', { type: 'button', class: 'btn btn-g btn-sm', disabled: s.occupe, onClick: function () { self.ouvrirSaisie(); } },
+        a && a.niveau === 'saisie' ? 'Modifier les montants saisis' : 'Saisir les montants à la main'),
+      h('span', { class: 'muted' }, 'Balance, grand livre, états financiers, ou fichiers de ventes, d’achats, de charges et livre de paie '
+        + '(le nom du fichier dit ce qu’il contient). Excel ou CSV de préférence. Ajoutez l’export des factures FNE si vous l’avez. '
+        + 'Les fichiers ne sont pas conservés.'));
     var tete = [s.err ? h('div', { class: 'pf-erreur', role: 'alert' }, s.err) : null,
       s.avert ? h('div', { class: 'pf-info' }, s.avert) : null,
       s.msg ? h('div', { class: 'pf-info', role: 'status' }, s.msg) : null, depot,
-      s.occupe ? h('p', { class: 'muted' }, 'Analyse en cours…') : null];
+      s.occupe ? h('p', { class: 'muted' }, 'Analyse en cours…') : null, s.saisie && !ro ? this.formSaisie() : null];
     if (s.charge) return h('div', { class: 'ap' }, h('p', { class: 'muted' }, 'Chargement de l’analyse…'));
     if (!a) {
       return h('div', { class: 'ap' }, tete, h('div', { class: 'pf-attente' }, 'Aucune analyse pour ce client. '
-        + (ro ? 'Un conseiller peut déposer sa balance ou son grand livre.' : 'Déposez sa balance ou son grand livre pour obtenir le chiffre d’affaires, '
-        + 'les charges, les impôts payés et dus, la FNE, les risques et le plan pas à pas.')));
+        + (ro ? 'Un conseiller peut déposer ses fichiers ou saisir ses montants.' : 'Déposez ses fichiers (balance, grand livre, ventes, achats, charges…) '
+        + 'ou saisissez ses montants pour obtenir le chiffre d’affaires, les charges, les impôts payés et dus, la FNE, les risques et le plan pas à pas.')));
     }
     return h('div', { class: 'ap' }, tete, this.entete(a), this.kpi(a), this.risques(a), this.impots(a, ro), this.fne(a, ro), this.mois(a),
       this.plan(a, ro), this.chiffres(a, ro));
@@ -159,7 +215,7 @@
       h('p', { class: 'muted' }, regime + 'L’estimation est un calcul à partir du chiffre d’affaires et des salaires ; comptabilisé, payé et reste dû '
         + 'sont lus dans les comptes. Saisissez le déclaré relevé sur e-impôts et e-CNPS.'),
       h('div', { class: 'ap-defile' }, h('table', { class: 'ap-table' },
-        h('thead', null, h('tr', null, ['Impôt', 'Estimation', 'Comptabilisé', 'Payé', 'Reste dû', 'Déclaré', 'Écart', 'Statut']
+        h('thead', null, h('tr', null, ['Impôt', 'Estimation', COL_COMPTA[a.niveau] || 'Comptabilisé', 'Payé', 'Reste dû', 'Déclaré', 'Écart', 'Statut']
           .map(function (t) { return h('th', { key: t }, t); }))),
         h('tbody', null, f.map(function (x) {
           return h('tr', { key: x.code },

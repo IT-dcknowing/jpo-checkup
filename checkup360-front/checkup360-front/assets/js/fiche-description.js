@@ -2,7 +2,9 @@
  * fiche-description.js — Fiche de description du check-up (fiche-description.html?client=<id>).
  * Accompagne la fiche honoraires : ce que le check-up a vu dans les comptes du client, année par année (chiffre d'affaires,
  * charges, impôts déclarés, payés et dus, FNE, points d'attention), ce qu'il doit faire, et les applications qui l'aident.
- * Construite à partir des analyses de la balance déposées dans la page du client. Impression A4 depuis le navigateur.
+ * Construite à partir des éléments analysés dans la page du client : balance, grand livre, états financiers, fichiers de ventes,
+ * d'achats, de charges, livre de paie, ou montants saisis à la main. Impression A4 depuis le navigateur.
+ * fiche-description.html?vierge=1 : la même fiche, vierge, à remplir à la main pendant l'entretien.
  * Rendu Preact sans gabarit (fichier séparé : la CSP interdit les scripts en ligne).
  */
 (function () {
@@ -12,11 +14,16 @@
 
   var STATUT_DECL = { conforme: 'Conforme', sous_declare: 'Sous-déclaré', sur_declare: 'Déclaré > comptabilisé', a_verifier: 'À vérifier' };
   var STATUT_ETAPE = { a_faire: 'À faire', a_verifier: 'À vérifier', fait: 'Fait', sans_objet: 'Sans objet' };
-  var NIVEAU_LECTURE = { balance: 'balance', grand_livre: 'grand livre', etats_financiers: 'états financiers' };
+  var NIVEAU_LECTURE = { balance: 'balance', grand_livre: 'grand livre', etats_financiers: 'états financiers', pieces: 'pièces', saisie: 'saisie' };
+  var SOURCE = { balance: 'lu dans la balance', grand_livre: 'lu dans le grand livre', etats_financiers: 'lu dans les états financiers',
+    pieces: 'lu dans les fichiers de ventes, d’achats et de charges', saisie: 'montants saisis par le conseiller' };
+  var COL_COMPTA = { pieces: 'Lu', saisie: 'Saisi' };
+  var VIERGE = false;  // fiche vierge : les montants inconnus restent en blanc, à écrire à la main
   var FNE = { conforme: 'Conforme', ecart: 'Écart', a_verifier: 'À vérifier' };
 
   function txt(v) { return v === null || v === undefined ? '' : String(v); }
-  function fmt(n) { return n === null || n === undefined ? '—' : Math.round(Number(n)).toLocaleString('fr-FR') + ' F'; }
+  function fmt(n) { return n === null || n === undefined ? (VIERGE ? '' : '—') : Math.round(Number(n)).toLocaleString('fr-FR') + ' F'; }
+  function lignesVides(n) { var out = []; for (var i = 0; i < n; i++) out.push(h('div', { key: i })); return h('div', { class: 'fd-lignes' }, out); }
   function pct(n) { return n === null || n === undefined ? '' : (n > 0 ? '+' : '') + String(n).replace('.', ',') + ' %'; }
   function dateTxt(iso) {
     if (!iso) return '';
@@ -34,6 +41,11 @@
 
   Fiche.prototype.componentDidMount = function () {
     var self = this, id = param('client');
+    if (param('vierge') && A && A.ficheVierge) {
+      VIERGE = true;
+      return A.ficheVierge().then(function (f) { document.title = 'Fiche de description vierge — DC-KNOWING'; self.setState({ etat: 'ok', f: f }); })
+        .catch(function (e) { self.setState({ etat: e && e.status === 401 ? 'connexion' : 'erreur', err: (e && e.message) || String(e) }); });
+    }
     if (!id) return this.setState({ etat: 'erreur', err: 'Aucun client indiqué : ouvrez cette fiche depuis la page du client.' });
     if (!A || !A.ficheDescription) return this.setState({ etat: 'erreur', err: 'Fiche indisponible : api.js n’est pas à jour.' });
     A.ficheDescription(id).then(function (f) {
@@ -56,8 +68,9 @@
     return h('div', null,
       h('div', { class: 'fd-barre no-print' },
         h('a', { class: 'btn btn-g btn-sm', href: retour }, 'Retour au client'),
-        h('span', null, f.analyse ? 'Fiche construite à partir de l’analyse de la balance. Imprimez-la en A4 avec la fiche honoraires.'
-          : 'Aucune analyse pour ce client : déposez sa balance ou son grand livre dans sa page, section « Analyse de la balance ».'),
+        h('span', null, f.vierge ? 'Fiche vierge, à remplir à la main pendant l’entretien. Imprimez-la en A4 avec la fiche honoraires.'
+          : f.analyse ? 'Fiche construite à partir des éléments analysés. Imprimez-la en A4 avec la fiche honoraires.'
+          : 'Aucune analyse pour ce client : déposez ses fichiers ou saisissez ses montants dans sa page, section « Analyse de la balance ».'),
         h('button', { type: 'button', class: 'btn btn-a btn-sm', onClick: function () { window.print(); } }, 'Imprimer')),
       h('div', { class: 'fd-pile' }, fiche(f)));
   };
@@ -70,24 +83,26 @@
       h('header', { class: 'fd-tete' },
         h('img', { src: 'assets/img/logo-dc-knowing.png', alt: 'DC Knowing' }),
         h('div', null, h('p', { class: 'fd-micro' }, 'Journées Portes Ouvertes · 16 - 18 décembre 2026'), h('h1', null, 'Fiche de description du check\u2011up'),
-          h('p', { class: 'fd-sous' }, 'Ce que le check-up a vu dans vos comptes · accompagne la fiche honoraires'))),
+          h('p', { class: 'fd-sous' }, 'Ce que le check-up a vu dans vos comptes et vos pièces · accompagne la fiche honoraires'))),
       h('section', { class: 'fd-client' },
-        h('div', { class: 'fd-num' }, h('small', null, 'N°'), h('b', null, txt(c.numero) || '—')),
+        h('div', { class: 'fd-num' }, h('small', null, 'N°'), h('b', null, txt(c.numero) || (VIERGE ? '\u00a0' : '—'))),
         h('div', { class: 'fd-id' }, h('small', null, 'Entreprise'), h('b', null, c.raison_sociale || '\u00a0'),
-          h('div', { class: 'fd-infos' }, infos.map(function (x) { return h('div', { key: x[0] }, h('small', null, x[0]), h('span', null, txt(x[1]) || '—')); }))))];
+          h('div', { class: 'fd-infos' }, infos.map(function (x) { return h('div', { key: x[0] }, h('small', null, x[0]), h('span', null, txt(x[1]) || (VIERGE ? '\u00a0' : '—'))); }))))];
     if (!a) {
-      contenu.push(h('p', { class: 'fd-vide' }, 'Aucune analyse n’est encore enregistrée pour ce client. Déposez sa balance ou son grand livre dans sa page, '
-        + 'section « Analyse de la balance », puis rouvrez cette fiche.'));
+      contenu.push(h('p', { class: 'fd-vide' }, 'Aucune analyse n’est encore enregistrée pour ce client. Déposez ses fichiers (balance, grand livre, '
+        + 'ventes, achats, charges…) ou saisissez ses montants dans sa page, section « Analyse de la balance », puis rouvrez cette fiche.'));
       return h('article', { class: 'fd' }, contenu);
     }
     contenu.push(
-      bande('01', 'Situation générale', 'Exercice ' + (ex || 'non lu') + ' · lu dans la ' + (NIVEAU_LECTURE[a.niveau] || a.niveau)),
+      bande('01', 'Situation générale', VIERGE ? 'Exercice ………… · balance, grand livre, pièces ou montants relevés'
+        : 'Exercice ' + (ex || 'non lu') + ' · ' + (SOURCE[a.niveau] || a.niveau)),
       situation(f, a),
-      bande('02', 'Année par année', f.annees.length > 1 ? f.annees.length + ' exercices analysés' : 'Un exercice analysé : déposez les balances des années précédentes pour comparer'),
+      bande('02', 'Année par année', VIERGE ? 'Une ligne par exercice' : f.annees.length > 1 ? f.annees.length + ' exercices analysés'
+        : 'Un exercice analysé : analysez aussi les années précédentes pour comparer'),
       annees(f.annees),
-      bande('03', 'Chiffre d’affaires et charges', 'Exercice ' + (ex || 'non lu') + ' · en % du chiffre d’affaires'),
+      bande('03', 'Chiffre d’affaires et charges', (VIERGE ? 'Exercice …………' : 'Exercice ' + (ex || 'non lu')) + ' · en % du chiffre d’affaires'),
       chiffres(a),
-      bande('04', 'Impôts et cotisations', 'Estimé · comptabilisé · payé · reste dû · déclaré'),
+      bande('04', 'Impôts et cotisations', 'Estimé · ' + (COL_COMPTA[a.niveau] || 'comptabilisé').toLowerCase() + ' · payé · reste dû · déclaré'),
       impots(a),
       fneBloc(a),
       bande('06', 'Points d’attention', 'Classés du plus urgent au moins urgent'),
@@ -96,14 +111,14 @@
       plan(a),
       bande('08', 'Les applications qui vous aident', 'Suite Flow DC Knowing · tarifs mensuels HT'),
       applications(f.applications),
-      f.ca_reference ? h('div', { class: 'fd-base' }, h('b', null, 'Chiffre d’affaires retenu pour l’honoraire 2027 (exercice ' + f.ca_reference.exercice + ')'),
-        h('em', null, fmt(f.ca_reference.montant))) : null,
+      f.ca_reference ? h('div', { class: 'fd-base' }, h('b', null, 'Chiffre d’affaires retenu pour l’honoraire 2027 (exercice '
+        + (f.ca_reference.exercice || '…………') + ')'), h('em', { class: VIERGE ? 'fd-blanc' : '' }, fmt(f.ca_reference.montant) || '\u00a0')) : null,
       codesQr(),
       h('div', { class: 'fd-signes' }, h('div', null, h('small', null, 'Le conseiller DC Knowing')), h('div', null, h('small', null, 'Le client'))),
       h('footer', { class: 'fd-pied' },
         h('span', null, 'Estimations : TVA 18 %, contributions employeur 2,8 % des salaires, impôt minimum. Montants calculés, à confirmer par le cabinet. '
           + 'Le déclaré est celui relevé sur e-impôts et e-CNPS.'),
-        h('span', null, 'Établie le ' + dateTxt(f.genere_le) + (a.fichiers && a.fichiers.length ? ' · source : ' + a.fichiers.map(function (x) { return x.nom; }).join(', ') : ''))));
+        h('span', null, 'Établie le ' + (VIERGE ? '…… / …… / ………' : dateTxt(f.genere_le)) + (a.fichiers && a.fichiers.length ? ' · source : ' + a.fichiers.map(function (x) { return x.nom; }).join(', ') : ''))));
     return h('article', { class: 'fd' }, contenu);
   }
 
@@ -122,31 +137,33 @@
     var k = a.kpi || {}, v = a.valeurs || {};
     var tuiles = [['Chiffre d’affaires', fmt(k.ca), 'or'], ['Charges', fmt(k.charges)], ['Résultat', fmt(k.resultat), k.resultat < 0 ? 'noir' : ''],
       ['Trésorerie', fmt(v.tresorerie)], ['Reste dû à l’État et à la CNPS', fmt(k.reste_du_etat), k.reste_du_etat ? 'noir' : ''],
-      ['Non déclaré', k.non_declare ? fmt(k.non_declare) : '—', k.non_declare ? 'noir' : '']];
+      ['Non déclaré', k.non_declare ? fmt(k.non_declare) : VIERGE ? '' : '—', k.non_declare ? 'noir' : '']];
     var eq = a.equilibre, notes = [];
     if (eq && !eq.ok) notes.push('Balance déséquilibrée de ' + fmt(Math.abs(eq.ecart)) + ' : chiffres à confirmer.');
     if (a.mouvements === false && a.niveau !== 'etats_financiers') notes.push('Balance en soldes seuls : les paiements de l’année ne sont pas visibles.');
     return h('div', { class: 'fd-sit' },
-      h('ul', null, (f.situation || []).concat(notes).map(function (p, i) { return h('li', { key: i }, p); })),
+      VIERGE ? lignesVides(6) : h('ul', null, (f.situation || []).concat(notes).map(function (p, i) { return h('li', { key: i }, p); })),
       h('div', { class: 'fd-tuiles' }, tuiles.map(function (t) { return h('div', { key: t[0], class: 'fd-tuile ' + (t[2] || '') }, h('small', null, t[0]), h('b', null, t[1])); })));
   }
 
   function annees(liste) {
     var cols = [['Exercice'], ['Chiffre d’affaires', 1], ['Évolution', 1], ['Charges', 1], ['Résultat', 1], ['Trésorerie', 1], ['Impôts payés', 1], ['Reste dû', 1], ['Non déclaré', 1]];
     return h('table', { class: 'fd-annees' }, h('thead', null, h('tr', null, cols.map(function (c) { return h('th', { key: c[0], class: c[1] ? 'n' : '' }, c[0]); }))),
-      h('tbody', null, liste.map(function (x) {
-        return h('tr', { key: String(x.exercice) },
-          h('td', null, h('b', null, txt(x.exercice) || '—'), h('span', { class: 'fd-note' }, NIVEAU_LECTURE[x.niveau] || '')),
+      h('tbody', null, liste.map(function (x, i) {
+        return h('tr', { key: String(x.exercice) + i, class: VIERGE ? 'fd-vierge' : '' },
+          h('td', null, h('b', null, txt(x.exercice) || (VIERGE ? '\u00a0' : '—')), h('span', { class: 'fd-note' }, NIVEAU_LECTURE[x.niveau] || '')),
           h('td', { class: 'n' }, fmt(x.ca)), h('td', { class: 'n' }, pct(x.evolution_ca_pct)), h('td', { class: 'n' }, fmt(x.charges)),
           h('td', { class: 'n' + (x.resultat < 0 ? ' fd-ko' : '') }, fmt(x.resultat)), h('td', { class: 'n' }, fmt(x.tresorerie)),
           h('td', { class: 'n' }, fmt(x.impots_payes)), h('td', { class: 'n' + (x.reste_du ? ' fd-ko' : '') }, fmt(x.reste_du)),
-          h('td', { class: 'n' + (x.non_declare ? ' fd-ko' : '') }, x.non_declare ? fmt(x.non_declare) : '—'));
+          h('td', { class: 'n' + (x.non_declare ? ' fd-ko' : '') }, x.non_declare ? fmt(x.non_declare) : VIERGE ? '' : '—'));
       })));
   }
 
   function chiffres(a) {
     var ca = (a.kpi || {}).ca;
-    return h('table', null, h('thead', null, h('tr', null, h('th', null, 'Poste'), h('th', null, 'Comptes'), h('th', { class: 'n' }, 'Montant'), h('th', { class: 'n' }, '% du CA'))),
+    var origine = a.niveau === 'pieces' || a.niveau === 'saisie' || VIERGE;
+    return h('table', { class: VIERGE ? 'fd-vierge' : '' }, h('thead', null, h('tr', null, h('th', null, 'Poste'), h('th', null, origine ? 'Origine' : 'Comptes'),
+      h('th', { class: 'n' }, 'Montant'), h('th', { class: 'n' }, '% du CA'))),
       h('tbody', null, (a.chiffres || []).map(function (c) {
         var part = ca && c.montant !== null && ['ca', 'tresorerie', 'creances_clients', 'dettes_fournisseurs', 'dettes_fiscales', 'capitaux_propres', 'dettes_fiscales_sociales'].indexOf(c.code) < 0
           ? String(Math.round(1000 * c.montant / ca) / 10).replace('.', ',') + ' %' : '';
@@ -158,22 +175,22 @@
   function impots(a) {
     var f = a.fiscal || [];
     if (!f.length) return h('p', { class: 'fd-vide' }, 'Le détail des impôts demande la balance ou le grand livre (les états financiers seuls ne le donnent pas).');
-    return h('table', null,
-      h('thead', null, h('tr', null, ['Impôt', 'Estimé', 'Comptabilisé', 'Payé', 'Reste dû', 'Déclaré', 'Statut'].map(function (t, i) {
+    return h('table', { class: VIERGE ? 'fd-vierge' : '' },
+      h('thead', null, h('tr', null, ['Impôt', 'Estimé', COL_COMPTA[a.niveau] || 'Comptabilisé', 'Payé', 'Reste dû', 'Déclaré', 'Statut'].map(function (t, i) {
         return h('th', { key: t, class: i && i < 6 ? 'n' : '' }, t);
       }))),
       h('tbody', null, f.map(function (x) {
         return h('tr', { key: x.code },
-          h('td', null, h('b', null, x.impot)), h('td', { class: 'n' }, x.theorique === null ? '—' : fmt(x.theorique)), h('td', { class: 'n' }, fmt(x.comptabilise)),
+          h('td', null, h('b', null, x.impot)), h('td', { class: 'n' }, x.theorique === null && !VIERGE ? '—' : fmt(x.theorique)), h('td', { class: 'n' }, fmt(x.comptabilise)),
           h('td', { class: 'n' }, fmt(x.paye)), h('td', { class: 'n' + (x.reste_du ? ' fd-ko' : '') }, fmt(x.reste_du)), h('td', { class: 'n' }, fmt(x.declare)),
-          h('td', null, h('span', { class: 'fd-statut s-' + x.statut }, STATUT_DECL[x.statut] || x.statut)));
+          h('td', null, x.statut ? h('span', { class: 'fd-statut s-' + x.statut }, STATUT_DECL[x.statut] || x.statut) : null));
       })));
   }
 
   function fneBloc(a) {
     var f = a.fne || {};
-    if (!f.ca_ht) return null;
-    var couverture = f.couverture_pct === undefined ? 'à vérifier' : String(f.couverture_pct).replace('.', ',') + ' % (' + (FNE[f.statut] || f.statut) + ')';
+    if (!f.ca_ht && !VIERGE) return null;
+    var couverture = VIERGE ? '' : f.couverture_pct === undefined ? 'à vérifier' : String(f.couverture_pct).replace('.', ',') + ' % (' + (FNE[f.statut] || f.statut) + ')';
     return [bande('05', 'Facture normalisée électronique (FNE)', 'Ventes et achats couverts par une FNE'),
       h('div', { class: 'fd-tuiles', style: 'grid-template-columns:repeat(4,1fr)' },
         h('div', { class: 'fd-tuile' }, h('small', null, 'CA hors taxes'), h('b', null, fmt(f.ca_ht))),
@@ -184,7 +201,8 @@
 
   function risques(a) {
     var r = (a.risques || []).slice(0, 10);
-    if (!r.length) return h('p', { class: 'fd-vide' }, 'Aucun point d’attention repéré dans les fichiers.');
+    if (VIERGE) return lignesVides(6);
+    if (!r.length) return h('p', { class: 'fd-vide' }, 'Aucun point d’attention repéré dans les éléments analysés.');
     return h('div', { class: 'fd-risques' }, r.map(function (x) {
       return h('div', { key: x.code, class: 'fd-risque n-' + x.niveau }, h('b', null, x.titre + (x.montant ? ' · ' + fmt(x.montant) : '')), h('p', null, x.detail));
     }));
@@ -194,7 +212,7 @@
     return h('ol', { class: 'fd-plan' }, (a.plan || []).map(function (e) {
       return h('li', { key: e.code }, h('span', { class: 'fd-ordre' }, e.ordre), h('span', { class: 'fd-case' + (e.statut === 'fait' ? ' on' : '') }),
         h('div', null, h('b', null, e.titre), e.appli ? h('span', { class: 'fd-appli' }, e.appli) : null, h('p', null, e.detail)),
-        h('span', null, h('span', { class: 'fd-statut s-' + e.statut }, STATUT_ETAPE[e.statut] || e.statut)));
+        h('span', null, e.statut ? h('span', { class: 'fd-statut s-' + e.statut }, STATUT_ETAPE[e.statut] || e.statut) : null));
     }));
   }
 

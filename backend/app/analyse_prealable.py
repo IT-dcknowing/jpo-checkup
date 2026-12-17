@@ -60,6 +60,7 @@ class Lecture:
     fin: date | None = None
     journal_fne: float | None = None             # total HT d'un export de factures FNE (journal des ventes)
     annees: list[int] = field(default_factory=list)  # années lues dans les titres (« Balance au 31/12/2025 ») et les noms de fichiers
+    pieces: dict[str, dict] = field(default_factory=dict)  # fichiers de ventes, d'achats, de charges, de salaires (sans comptes)
 
 
 def _annees(textes) -> list[int]:
@@ -305,6 +306,82 @@ def _feuilles_pdf(path: Path) -> tuple[list[tuple[str, list[list]]], list[str]]:
     return tableaux, texte
 
 
+# Fichiers de pièces (journaux de ventes, d'achats, de charges, livre de paie) : des montants sans numéros de comptes.
+NATURES_PIECES = (
+    ("salaires", r"salaire|livre de paie|\bpaie\b|masse salariale|bulletin"),
+    ("achats", r"achat|fournisseur|approvisionnement"),
+    ("charges", r"charge|depense|frais|decaissement"),
+    ("ventes", r"vente|recette|client|chiffre d.?affaire|encaissement|factur"),
+)
+LIBELLES_PIECES = {"ventes": "fichier des ventes", "achats": "fichier des achats", "charges": "fichier des charges",
+                   "salaires": "livre de paie"}
+# Catégorie d'une ligne de charges (colonne « nature », « catégorie »…) -> poste du compte de résultat.
+POSTES_CHARGES = (
+    ("transports", r"transport|carburant|deplacement|voyage"), ("autres_achats", r"eau|electricit|fourniture|petit materiel|energie"),
+    ("impots_taxes", r"impot|taxe|patente|vignette|droit"), ("personnel", r"salaire|personnel|prime"),
+    ("financier", r"banque|agio|interet|frais bancaire"),
+)
+
+
+def _nature_pieces(titre: str, ent: list[str]) -> str | None:
+    """Nature d'un fichier de pièces d'après son nom ou sa feuille, s'il a des montants et pas de colonnes débit / crédit."""
+    if any(re.search(r"debit|credit", h) for h in ent):
+        return None
+    if _col(ent, r"\bht\b", r"ttc", r"montant", r"total", r"brut", r"salaire") is None:
+        return None
+    t = _norm(titre)
+    return next((nat for nat, motif in NATURES_PIECES if re.search(motif, t)), None)
+
+
+def _lire_pieces(lec: Lecture, nom: str, nature: str, rows: list[list], ent: list[str]) -> int:
+    corps = [r for r in rows if not _est_total(r) and any(isinstance(c, (int, float)) or _num(c) is not None for c in r)]
+    if not corps:
+        return 0
+    p = lec.pieces.setdefault(nature, {"ht": 0.0, "tva": None, "lignes": 0, "fichiers": [], "postes": {}})
+    if nature == "salaires":
+        jb = _col(ent, r"brut", r"salaire", r"montant", sauf=(r"net",))
+        if jb is None:
+            return 0
+        p["ht"] += sum(_val(r, jb) for r in corps)
+        for cle, motif in (("its", r"\bits\b|impot|retenue"), ("cnps", r"cnps|cotisation|social")):
+            j = _col(ent, motif)
+            if j is not None:
+                p[cle] = (p.get(cle) or 0) + sum(_val(r, j) for r in corps)
+    else:
+        jh = _col(ent, r"\bht\b", r"hors tax", sauf=(r"tva", r"ttc"))
+        jt = _col(ent, r"\btva\b", sauf=(r"ttc", r"taux", r"\bht\b", r"hors"))
+        jttc = _col(ent, r"\bttc\b")
+        jm = _col(ent, r"montant", r"total", sauf=(r"tva",)) if jh is None and jttc is None else None
+        for r in corps:
+            tva = _val(r, jt) if jt is not None else None
+            if jh is not None:
+                ht = _val(r, jh)
+            elif jttc is not None:
+                ht = _val(r, jttc) - tva if tva is not None else _val(r, jttc) / 1.18
+            else:
+                ht = _val(r, jm)
+            p["ht"] += ht
+            if tva is not None:
+                p["tva"] = (p["tva"] or 0) + tva
+            if nature == "charges":
+                jn = _col(ent, r"nature", r"categorie", r"rubrique", r"libelle", r"designation", r"objet")
+                txt = _norm(str(r[jn])) if jn is not None and jn < len(r) and r[jn] is not None else ""
+                poste = next((po for po, motif in POSTES_CHARGES if re.search(motif, txt)), "services")
+                p["postes"][poste] = p["postes"].get(poste, 0.0) + ht
+        if jh is None and jttc is not None and jt is None:
+            lec.avertissements.append(f"{nom} : montants hors taxes déduits du TTC (TVA à 18 % supposée)")
+    p["lignes"] += len(corps)
+    p["fichiers"].append(nom)
+    jd = _col(ent, r"^date")
+    for r in corps:
+        d = _date(r[jd]) if jd is not None and jd < len(r) else None
+        if d:
+            lec.debut = min(lec.debut or d, d)
+            lec.fin = max(lec.fin or d, d)
+    lec.sources.append({"fichier": nom, "type": "pieces_" + nature, "lignes": len(corps)})
+    return 1
+
+
 def lire(fichiers: list[tuple[str, Path]]) -> Lecture:
     """fichiers : [(nom d'origine, chemin local)] en CSV, XLSX ou PDF."""
     lec = Lecture()
@@ -337,6 +414,10 @@ def lire(fichiers: list[tuple[str, Path]]) -> Lecture:
                     lec.sources.append({"fichier": etiquette, "type": "export_fne", "lignes": len(corps)})
                     lu += 1
                 continue
+            nature = _nature_pieces(nom + " " + feuille, ent)
+            if nature and _col(ent, r"compte") is None:
+                lu += _lire_pieces(lec, etiquette, nature, corps, ent)
+                continue
             date_col = _col(ent, r"^date")
             jc = _col_compte_lignes(ent, corps)
             comptes_uniques = len({str(r[jc]) for r in corps if jc is not None and jc < len(r)})
@@ -348,10 +429,12 @@ def lire(fichiers: list[tuple[str, Path]]) -> Lecture:
             lu += _lire_etats(lec, nom, texte)
             lec.annees += _annees(texte[:15])
         if not lu:
-            lec.avertissements.append(f"{nom} : ni balance, ni grand livre, ni états financiers reconnus")
-    if not lec.comptes and not lec.etats:
-        raise AnalyseImpossible("Aucun compte ni état financier reconnu. Déposez la balance générale ou le grand livre "
-                                "(Excel ou CSV de préférence), ou les états financiers SYSCOHADA.")
+            lec.avertissements.append(f"{nom} : ni balance, ni grand livre, ni états financiers, ni fichier de ventes, d'achats ou de charges reconnus "
+                                    "(le nom du fichier doit dire ce qu'il contient : ventes, achats, charges, salaires)")
+    if not lec.comptes and not lec.etats and not lec.pieces:
+        raise AnalyseImpossible("Aucun élément reconnu. Déposez la balance, le grand livre, les états financiers SYSCOHADA, "
+                                "ou les fichiers de ventes, d'achats, de charges ou de salaires (Excel ou CSV de préférence), "
+                                "ou saisissez les montants à la main.")
     return lec
 
 
@@ -542,10 +625,217 @@ def _anomalies(s: Soldes) -> list[dict]:
     return out
 
 
+# --------------------------------------------------------------------------------------------- pièces et saisie à la main
+# Sans balance ni grand livre, les montants lus dans les pièces (ventes, achats, charges, paie) ou saisis par le conseiller sont posés
+# sur des comptes SYSCOHADA de travail : les mêmes calculs (chiffres, impôts, risques, plan) s'appliquent, et chaque montant garde
+# son origine (« fichier des ventes », « saisi »). L'équilibre débit / crédit n'a pas de sens ici et n'est pas contrôlé.
+CHAMPS_MONTANTS = {  # champ -> (libellé, compte de travail, sens : "d" charge ou actif, "c" produit ou dette)
+    "ca": ("Chiffre d'affaires hors taxes", "701", "c"),
+    "achats": ("Achats de marchandises et matières", "601", "d"),
+    "autres_achats": ("Autres achats (eau, électricité, fournitures)", "605", "d"),
+    "transports": ("Transports", "611", "d"),
+    "services": ("Services extérieurs (loyer, honoraires, entretien…)", "622", "d"),
+    "impots_taxes": ("Impôts et taxes (patente, foncier…)", "641", "d"),
+    "autres_charges": ("Autres charges", "658", "d"),
+    "salaires": ("Salaires bruts", "661", "d"),
+    "charges_sociales": ("Charges sociales patronales", "664", "d"),
+    "financier": ("Frais financiers", "671", "d"),
+    "dotations": ("Dotations aux amortissements", "681", "d"),
+    "tresorerie": ("Trésorerie à la clôture (banques et caisse)", "521", "d"),
+    "creances_clients": ("Créances clients à la clôture", "411", "d"),
+    "dettes_fournisseurs": ("Dettes fournisseurs à la clôture", "401", "c"),
+    "tva_collectee": ("TVA collectée sur les ventes", None, None),
+    "tva_deductible": ("TVA déductible sur les achats et charges", None, None),
+}
+# Impôt -> (libellé, compte de la dette, compte de la charge éventuelle). Pour chacun : {code}_du (montant de l'année), _paye, _reste.
+IMPOTS_MONTANTS = {"tva": ("TVA nette de l'année", "4441", None), "its": ("ITS et retenues sur salaires", "4471", None),
+                   "cnps": ("Cotisations CNPS", "4311", None), "benefices": ("Impôt sur le résultat (BIC, IS, IMF)", "4411", "891")}
+CHAMPS_IMPOTS = tuple(f"{c}_{x}" for c in IMPOTS_MONTANTS for x in ("du", "paye", "reste"))
+SAISIE = "saisi à la main"
+
+
+def valider_montants(body) -> dict:
+    """{exercice: "2025", ca: 100000000, achats: ..., tva_du: ..., tva_paye: ..., tva_reste: ...} -> montants en F (entiers)."""
+    if not isinstance(body, dict):
+        raise ValueError("objet attendu")
+    err, out = [], {}
+    an = str(body.get("exercice") or "").strip()
+    if not re.fullmatch(r"20[0-9]{2}", an) or int(an) > date.today().year:
+        err.append("exercice : année attendue (ex. 2025)")
+    out["exercice"] = an
+    for champ in (*CHAMPS_MONTANTS, *CHAMPS_IMPOTS):
+        v = body.get(champ)
+        if v in (None, ""):
+            continue
+        try:
+            n = int(round(float(str(v).replace(" ", "").replace("\u202f", "").replace("\xa0", "").replace(",", "."))))
+        except ValueError:
+            err.append(f"{champ} : nombre attendu")
+            continue
+        borne = -MAX_MONTANT if champ == "tresorerie" else 0
+        if not borne <= n <= MAX_MONTANT:
+            err.append(f"{champ} : montant hors limites")
+            continue
+        out[champ] = n
+    inconnus = set(body) - {"exercice", *CHAMPS_MONTANTS, *CHAMPS_IMPOTS}
+    if inconnus:
+        err.append("champs inconnus : " + ", ".join(sorted(inconnus))[:120])
+    if len(out) < 2:
+        err.append("saisissez au moins un montant, par exemple le chiffre d'affaires")
+    if err:
+        raise ValueError(" ; ".join(err))
+    return out
+
+
+def _montants_de_pieces(pieces: dict) -> tuple[dict, dict]:
+    """Montants et origine de chaque montant, à partir des fichiers de pièces lus."""
+    m, origine = {}, {}
+
+    def ajoute(champ, montant, nature):
+        if montant:
+            m[champ] = m.get(champ, 0) + montant
+            origine.setdefault(champ, LIBELLES_PIECES[nature])
+
+    if v := pieces.get("ventes"):
+        ajoute("ca", v["ht"], "ventes")
+        if v.get("tva") is not None:
+            ajoute("tva_collectee", v["tva"], "ventes")
+    if a := pieces.get("achats"):
+        ajoute("achats", a["ht"], "achats")
+    if c := pieces.get("charges"):
+        for poste, montant in c["postes"].items():
+            ajoute("salaires" if poste == "personnel" else poste, montant, "charges")
+    deductibles = [x for x in (pieces.get("achats"), pieces.get("charges")) if x and x.get("tva") is not None]
+    if deductibles:
+        m["tva_deductible"] = sum(x["tva"] for x in deductibles)
+        origine["tva_deductible"] = ", ".join(LIBELLES_PIECES[n] for n in ("achats", "charges")
+                                                 if pieces.get(n) and pieces[n].get("tva") is not None)
+    if p := pieces.get("salaires"):
+        ajoute("salaires", p["ht"], "salaires")
+        if p.get("its"):
+            ajoute("its_du", p["its"], "salaires")
+        if p.get("cnps"):
+            ajoute("cnps_du", p["cnps"], "salaires")
+    return m, origine
+
+
+def _comptes_de_montants(m: dict) -> dict[str, Compte]:
+    comptes: dict[str, Compte] = {}
+
+    def pose(compte, libelle, mvt_d=0.0, mvt_c=0.0, clo=None):
+        c = comptes.setdefault(compte, Compte(libelle))
+        c.mvt_d += mvt_d
+        c.mvt_c += mvt_c
+        c.clo += (mvt_d - mvt_c) if clo is None else clo
+
+    for champ, (libelle, compte, sens) in CHAMPS_MONTANTS.items():
+        if compte and m.get(champ) is not None:
+            n = m[champ]
+            pose(compte, libelle, mvt_d=n if sens == "d" else 0, mvt_c=n if sens == "c" else 0)
+    if m.get("tva_collectee") is not None or m.get("tva_deductible") is not None:
+        pose("4431", "TVA collectée", mvt_c=m.get("tva_collectee") or 0, clo=0)
+        pose("4451", "TVA déductible", mvt_d=m.get("tva_deductible") or 0, clo=0)
+    for code, (libelle, dette, charge) in IMPOTS_MONTANTS.items():
+        du, paye, reste = (m.get(f"{code}_{x}") for x in ("du", "paye", "reste"))
+        if du is None and paye is None and reste is None:
+            continue
+        if code == "tva" and du is not None and m.get("tva_collectee") is None:
+            pose("4431", "TVA collectée (nette saisie)", mvt_c=du, clo=0)
+        if charge and du is not None:
+            pose(charge, libelle, mvt_d=du)
+        mvt_c = du if du is not None and code != "tva" else (paye or 0) + (reste or 0)
+        pose(dette, libelle, mvt_d=paye or 0, mvt_c=mvt_c, clo=-(reste or 0))
+    return comptes
+
+
+def _base_montants(m: dict, origine: dict, ctx: dict, niveau: str, lec: Lecture | None = None, annee=None) -> dict:
+    """Base d'analyse à partir de montants (pièces ou saisie). origine : champ -> d'où vient le montant."""
+    s = Soldes(_comptes_de_montants(m))
+    chiffres, v = _chiffres_comptes(s, lec or Lecture())
+    v.pop("capital", None)
+    v["capitaux_propres"] = None
+    for champ in ("tresorerie", "creances_clients", "dettes_fournisseurs"):  # inconnus tant qu'ils ne sont pas saisis
+        if m.get(champ) is None:
+            v[champ] = None
+    restes = [m.get(f"{c}_reste") for c in ("tva", "its", "benefices")]
+    v["dettes_fiscales"] = sum(x for x in restes if x is not None) if any(x is not None for x in restes) else None
+    v["dettes_sociales"] = m.get("cnps_reste")
+    fiscal, regime = _fiscal(s, v, True, ctx)
+    defaut = SAISIE if niveau == "saisie" else "pièces"
+    o_ch = {"personnel": origine.get("salaires") or origine.get("charges_sociales"), "total_charges": "somme des charges",
+            "resultat": "chiffre d'affaires moins charges", "dettes_fiscales": "impôts restant dus", "dettes_sociales": "CNPS restant due"}
+    garde = []
+    for x in chiffres:
+        if x["code"] == "capitaux_propres":
+            continue
+        if x["code"] in v and v[x["code"]] is None and x["code"] not in ("ca", "resultat"):
+            continue  # montant non fourni : ni lu dans les pièces, ni saisi
+        x["comptes"] = o_ch.get(x["code"]) or origine.get(x["code"]) or defaut
+        garde.append(x)
+    connu_tva = any(m.get(k) is not None for k in ("tva_collectee", "tva_deductible", "tva_du"))
+    for x in fiscal:
+        code = x["code"]
+        du, paye, reste = (m.get(f"{code}_{k}") for k in ("du", "paye", "reste"))
+        if code == "tva":
+            if not connu_tva:
+                x["comptabilise"] = None
+            if m.get("tva_collectee") is None:
+                x["collectee"] = x["deductible"] = None
+            x["comptes"] = ", ".join(dict.fromkeys(origine.get(k) for k in ("tva_collectee", "tva_deductible", "tva_du") if origine.get(k))) or defaut
+        elif code in IMPOTS_MONTANTS:
+            if du is None and paye is None and reste is None:
+                x["comptabilise"] = None
+            x["comptes"] = origine.get(f"{code}_du") or defaut
+        else:
+            x["comptabilise"] = None  # le détail par impôt (patente, contributions…) n'est pas connu sans comptes
+            x["comptes"] = origine.get("impots_taxes") or defaut
+        if paye is None:
+            x["paye"] = None
+        if reste is None and code in IMPOTS_MONTANTS:
+            x["reste_du"] = None
+        if code in IMPOTS_MONTANTS and du is not None and code != "tva":
+            x["note"] = (x.get("note") or "") + " Montant de l'année : " + ("saisi." if niveau == "saisie" else "lu dans le livre de paie.")
+    ca = v.get("ca")
+    fne = {"ca_ht": _r(ca), "ca_ttc": _r(ca * budget_obligations.parametres()["tva"]["coef"]) if ca else None,
+           "charges_concernees": _r(sum(v.get(k) or 0 for k in ("achats", "autres_achats", "transports", "services"))) or None,
+           "tva_deductible": next((x.get("deductible") for x in fiscal if x["code"] == "tva"), None),
+           "journal_fne_ht": _r(lec.journal_fne) if lec else None}
+    lec = lec or Lecture()
+    annee = annee or ((lec.fin or lec.debut).year if (lec.fin or lec.debut) else max(lec.annees) if lec.annees else None)
+    av = list(lec.avertissements)
+    av.append("analyse sans balance ni grand livre : montants " + ("saisis à la main" if niveau == "saisie" else "lus dans les pièces déposées")
+              + ", à confirmer par la comptabilité")
+    return {
+        "version": VERSION, "niveau": niveau, "mouvements": True,
+        "exercice": {"debut": lec.debut.isoformat() if lec.debut else None, "fin": lec.fin.isoformat() if lec.fin else None, "annee": annee},
+        "sources": lec.sources or [{"fichier": "Montants saisis par le conseiller", "type": "saisie"}],
+        "avertissements": av[:30], "equilibre": None,
+        "chiffres": garde, "valeurs": {k: _r(x) for k, x in v.items() if isinstance(x, (int, float))},
+        "fiscal": fiscal, "regime": regime, "mois_payes": [], "fne": fne, "anomalies": [], "nb_comptes": 0,
+        "montants": m if niveau == "saisie" else None, "pieces": _resume_pieces(lec.pieces),
+    }
+
+
+def _resume_pieces(pieces: dict) -> dict | None:
+    if not pieces:
+        return None
+    return {n: {"ht": _r(p["ht"]), "tva": _r(p["tva"]) if p.get("tva") is not None else None, "lignes": p["lignes"],
+                "fichiers": p["fichiers"][:10], "libelle": LIBELLES_PIECES[n]} for n, p in pieces.items()}
+
+
+def analyser_montants(montants: dict, contexte: dict | None = None) -> dict:
+    """Base d'analyse à partir des montants saisis à la main (valider_montants)."""
+    m = {k: x for k, x in montants.items() if k != "exercice"}
+    return _base_montants(m, {k: SAISIE for k in m}, contexte or {}, "saisie", annee=int(montants["exercice"]))
+
+
 def analyser(fichiers: list[tuple[str, Path]], contexte: dict | None = None) -> dict:
     """Base figée de l'analyse (enregistrée telle quelle). contexte : {regime, effectif} de la fiche portefeuille."""
     ctx = contexte or {}
     lec = lire(fichiers)
+    if not lec.comptes and not lec.etats:
+        m, origine = _montants_de_pieces(lec.pieces)
+        return _base_montants(m, origine, ctx, "pieces", lec)
     s = Soldes(lec.comptes)
     if lec.comptes:
         chiffres, v = _chiffres_comptes(s, lec)
@@ -575,7 +865,7 @@ def analyser(fichiers: list[tuple[str, Path]], contexte: dict | None = None) -> 
         "sources": lec.sources, "avertissements": lec.avertissements[:30], "equilibre": equilibre,
         "chiffres": chiffres, "valeurs": {k: _r(x) for k, x in v.items() if isinstance(x, (int, float))},
         "fiscal": fiscal, "regime": regime, "mois_payes": _mois_payes(lec), "fne": fne, "anomalies": anomalies,
-        "nb_comptes": len(lec.comptes),
+        "nb_comptes": len(lec.comptes), "pieces": _resume_pieces(lec.pieces),
     }
 
 
@@ -708,13 +998,25 @@ def vue(base: dict, saisies: dict | None = None) -> dict:
             risque("faible", f"credit_{x['code']}", f"{nom} : crédit en faveur de l'entreprise",
                    f"{_f(x['credit'])} à récupérer (remboursement ou imputation sur les prochaines échéances).", x["credit"])
 
-    if (v.get("salaires") or 0) > 0 and (v.get("charges_sociales") or 0) <= 0:
-        risque("eleve", "cnps_absente", "Salaires sans cotisations CNPS", "Des salaires sont comptabilisés sans aucune charge sociale : "
-               "salariés non déclarés ou cotisations non enregistrées.", v["salaires"])
+    cnps = next((x for x in fiscal if x["code"] == "cnps"), None)
+    cnps_vue = (v.get("charges_sociales") or 0) > 0 or bool(cnps and (cnps["comptabilise"] or cnps["paye"] or cnps["reste_du"]))
+    if (v.get("salaires") or 0) > 0 and not cnps_vue:
+        if base.get("niveau") in ("pieces", "saisie"):
+            risque("moyen", "cnps_a_verifier", "Salaires sans montant CNPS", "Des salaires figurent dans les éléments analysés, mais aucune "
+                   "cotisation CNPS : à vérifier sur e-CNPS.", v["salaires"])
+        else:
+            risque("eleve", "cnps_absente", "Salaires sans cotisations CNPS", "Des salaires sont comptabilisés sans aucune charge sociale : "
+                   "salariés non déclarés ou cotisations non enregistrées.", v["salaires"])
     if (v.get("penalites") or 0) > 0:
         risque("eleve", "penalites", "Pénalités fiscales déjà payées",
                f"{_f(v['penalites'])} de pénalités et amendes comptabilisées (647) : l'administration a déjà sanctionné des retards.", v["penalites"])
 
+    pv = ((base.get("pieces") or {}).get("ventes") or {}).get("ht")
+    if pv is not None and ca and base.get("niveau") not in ("pieces", "saisie") and abs(ca - pv) > max(TOLERANCE_ABS, TOLERANCE_PCT * ca):
+        risque("eleve" if pv > ca else "moyen", "ventes_pieces", "Ventes du fichier différentes du chiffre d'affaires comptabilisé",
+               f"Le fichier des ventes totalise {_f(pv)} hors taxes, la comptabilité {_f(ca)} : "
+               + ("des ventes ne sont pas comptabilisées." if pv > ca else "pièces manquantes ou ventes comptabilisées sans facture."),
+               abs(ca - pv))
     for a in base.get("anomalies") or []:
         risque("eleve" if a["code"] == "caisse_crediteur" else "moyen", a["code"], a["titre"], a["detail"], a["montant"])
     eq = base.get("equilibre")
@@ -762,7 +1064,7 @@ def vue(base: dict, saisies: dict | None = None) -> dict:
     nb = {n: sum(1 for r in risques if r["niveau"] == n) for n in ordre}
     return {**base, "fiscal": fiscal, "fne": fne, "risques": risques, "plan": plan, "saisies": sa,
             "kpi": {"ca": _r(ca) if ca else None, "charges": v.get("total_charges"), "resultat": v.get("resultat"),
-                    "reste_du_etat": _r(reste_total), "non_declare": _r(sum(x["non_declare"] or 0 for x in fiscal)),
+                    "reste_du_etat": _r(reste_total) if any(x["reste_du"] is not None for x in fiscal) else None, "non_declare": _r(sum(x["non_declare"] or 0 for x in fiscal)),
                     "risques_eleves": nb["eleve"], "risques_moyens": nb["moyen"],
                     "declarations_a_verifier": sum(1 for x in fiscal if x["statut"] == "a_verifier")},
             "chiffres_fiche": chiffres_fiche(base, fne_ca)}
@@ -836,7 +1138,7 @@ def chiffres_fiche(base: dict, fne_ca=None) -> dict:
 
 
 # --------------------------------------------------------------------------------------------- fiche de description du check-up
-def _situation(k: dict, v: dict, fiscal: list[dict]) -> list[str]:
+def _situation(k: dict, v: dict, fiscal: list[dict], niveau: str | None = None) -> list[str]:
     """Phrases de la situation générale, tirées des chiffres (aucun jugement au-delà de ce que montrent les comptes)."""
     out = []
     ca, res = k.get("ca"), k.get("resultat")
@@ -848,10 +1150,11 @@ def _situation(k: dict, v: dict, fiscal: list[dict]) -> list[str]:
         out.append(f"Trésorerie à la clôture : {_f(v['tresorerie'])}.")
     if k.get("reste_du_etat"):
         out.append(f"{_f(k['reste_du_etat'])} restaient dus à l'État et à la CNPS à la clôture.")
-    elif fiscal:
-        out.append("Aucun impôt ni cotisation ne restait dû à la clôture d'après les comptes.")
+    elif k.get("reste_du_etat") == 0 and fiscal:
+        out.append("Aucun impôt ni cotisation ne restait dû à la clôture d'après " + ("les montants saisis." if niveau == "saisie" else "les comptes."))
     if k.get("non_declare"):
-        out.append(f"{_f(k['non_declare'])} comptabilisés n'apparaissent pas dans les déclarations saisies.")
+        quoi = {"pieces": "lus dans les pièces", "saisie": "dus d'après les montants saisis"}.get(niveau or "", "comptabilisés")
+        out.append(f"{_f(k['non_declare'])} {quoi} n'apparaissent pas dans les déclarations saisies.")
     a_verifier = k.get("declarations_a_verifier") or 0
     if a_verifier:
         out.append(f"{a_verifier} impôt{'s' if a_verifier > 1 else ''} à comparer avec les déclarations du portail.")
@@ -895,6 +1198,34 @@ def fiche_description(client: dict, lignes: list[dict], tarifs: dict[str, dict])
     champs = ("raison_sociale", "numero", "ncc", "secteur", "forme_juridique", "regime_fiscal", "effectif", "collaborateur", "telephone",
               "email_contact", "jour_prevu", "venu")
     return {"client": {k: client.get(k) for k in champs}, "annees": annees, "analyse": detail,
-            "situation": _situation(detail["kpi"], detail.get("valeurs") or {}, detail["fiscal"]) if detail else [],
+            "situation": _situation(detail["kpi"], detail.get("valeurs") or {}, detail["fiscal"], detail.get("niveau")) if detail else [],
             "ca_reference": {"montant": annees[0]["ca"], "exercice": annees[0]["exercice"]} if annees and annees[0]["ca"] else None,
             "applications": applications, "genere_le": datetime.now(UTC).isoformat()}
+
+
+def fiche_vierge(tarifs: dict[str, dict]) -> dict:
+    """Fiche de description vierge, à remplir à la main pendant l'entretien (même mise en page que la fiche d'un client)."""
+    postes = [("ca", "Chiffre d'affaires"), ("achats", "Achats de marchandises et matières"), ("autres_achats", "Autres achats (eau, électricité, fournitures)"),
+              ("transports", "Transports"), ("services", "Services extérieurs (loyer, honoraires, entretien…)"), ("impots_taxes", "Impôts et taxes"),
+              ("personnel", "Charges de personnel"), ("autres_charges", "Autres charges et frais financiers"), ("total_charges", "Total des charges"),
+              ("resultat", "Résultat de l'exercice"), ("tresorerie", "Trésorerie à la clôture"), ("creances_clients", "Créances clients"),
+              ("dettes_fournisseurs", "Dettes fournisseurs")]
+    impots = [("tva", "TVA nette (collectée moins déductible)"), ("its", "ITS et retenues sur salaires"),
+              ("contributions", "Contributions employeur"), ("cnps", "CNPS"), ("benefices", "Impôt sur le résultat (BIC, IS, IMF)"),
+              ("patente", "Patente"), ("foncier", "Impôt foncier")]
+    vide = {"theorique": None, "comptabilise": None, "paye": None, "reste_du": None, "declare": None, "statut": None}
+    plan = [("portail", "Relever ce qui a été déclaré et payé", "Montants déclarés et payés de chaque impôt, sur e-impôts et e-CNPS.", "ComptaFlow"),
+            ("declarations", "Déposer les déclarations manquantes ou rectificatives", "Déposer à temps, même sans pouvoir payer tout de suite.", "ComptaFlow"),
+            ("retenues", "Payer d'abord la TVA encaissée et les retenues sur salaires", "Sommes encaissées pour le compte de l'État et de la CNPS.", "RH Flow"),
+            ("echeancier", "Demander un échéancier de paiement", "Au centre des impôts et à la CNPS, avec un plan de trésorerie.", "TaskFlow"),
+            ("fne", "Mettre toutes les ventes et les achats en FNE", "Chaque vente facturée par la FNE, une FNE exigée de chaque fournisseur.", "SellFlow"),
+            ("dsf", "Vérifier la DSF et le dépôt au greffe", "États financiers déposés à la DGI et au greffe, DISA déposée à la CNPS.", "LegalFlow"),
+            ("suivi", "Suivre les échéances chaque mois", "Calendrier des déclarations et des paiements partagé avec le cabinet.", "TaskFlow")]
+    analyse = {"exercice": {"annee": None}, "niveau": None, "kpi": {}, "valeurs": {}, "fichiers": [], "risques": [],
+               "chiffres": [{"code": c, "libelle": lib, "comptes": "", "montant": None} for c, lib in postes],
+               "fiscal": [{"code": c, "impot": lib, **vide} for c, lib in impots], "fne": {"ca_ht": None},
+               "plan": [{"code": c, "ordre": i, "titre": t, "detail": d, "appli": ap, "statut": None} for i, (c, t, d, ap) in enumerate(plan, 1)]}
+    applications = [{"code": c, "nom": portefeuille.NOMS_APPS[c], "description": portefeuille.DESC_APPS.get(c, ""),
+                     "prix_mensuel": (tarifs.get(c) or {}).get("prix_mensuel"), "utile_pour": []} for c in portefeuille.APPS]
+    return {"vierge": True, "client": {}, "annees": [{"exercice": None} for _ in range(3)], "analyse": analyse, "situation": [],
+            "ca_reference": {"montant": None, "exercice": None}, "applications": applications, "genere_le": None}

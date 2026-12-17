@@ -1472,7 +1472,8 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
 
     def lire_analyse(recus: list[tuple[str, bytes]], contexte: dict) -> tuple[dict, list[dict]]:
         if not recus:
-            raise HTTPException(422, "Ajoutez la balance, le grand livre ou les états financiers du client.")
+            raise HTTPException(422, "Ajoutez la balance, le grand livre, les états financiers ou les fichiers de ventes, d'achats "
+                                     "ou de charges du client.")
         if len(recus) > s.max_files:
             raise HTTPException(422, f"{s.max_files} fichiers au plus.")
         if sum(len(d) for _, d in recus) > s.max_total_bytes:
@@ -1592,6 +1593,30 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
             return out
         return await run_in_threadpool(enregistrer)
 
+    @app.post("/api/admin/portefeuille/{pid}/analyse/montants")
+    def admin_analyse_montants(pid: str, payload: dict, request: Request, user: str = Depends(admin_ecriture)):
+        """Analyse sans fichier : montants saisis par le conseiller pour un exercice
+        ({exercice: "2025", ca, achats, services, salaires, tresorerie, tva_du, tva_paye, tva_reste, ...}).
+        Remplace l'analyse de cet exercice ; les montants déclarés et le suivi des étapes déjà saisis sont repris."""
+        c = pf_get(pid)
+        try:
+            montants = analyse_prealable.valider_montants(payload)
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from e
+        base = analyse_prealable.analyser_montants(montants, contexte_client(c))
+        ligne = {"portefeuille_id": pid, "exercice": montants["exercice"], "fichiers": [], "resultat": base, "saisies": {},
+                 "cree_par": user, "maj_par": user}
+        try:
+            avant = derniere_analyse(pid, montants["exercice"])
+            ligne["saisies"] = (avant or {}).get("saisies") or {}
+            sb.insert("analyses_prealables", ligne)
+            out = analyse_avec_exercices(pid, montants["exercice"])
+        except SupabaseError:
+            out = analyse_vue({**ligne, "cree_le": now_iso()}, enregistre=False)
+            out["avertissement"] = ANALYSE_NON_ENREGISTREE
+        db.audit(None, user, f"analyse_prealable_montants:{pid}", client_ip(request))
+        return out
+
     @app.patch("/api/admin/portefeuille/{pid}/analyse")
     def admin_analyse_saisies(pid: str, payload: dict, request: Request, exercice: str | None = None, user: str = Depends(admin_ecriture)):
         """Saisies du conseiller sur la dernière analyse : {declare: {tva: 1200000, ...}, suivi: {echeancier: "fait"}, fne_ca, ventes_exonerees, note}."""
@@ -1608,10 +1633,15 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
         db.audit(None, user, f"analyse_prealable_saisies:{pid}:" + ",".join(sorted(payload))[:60], client_ip(request))
         return analyse_avec_exercices(pid, ligne.get("exercice") or "")
 
+    @app.get("/api/admin/fiche-description/vierge")
+    def admin_fiche_description_vierge(user: str = Depends(admin_email)):
+        """Fiche de description vierge, à remplir à la main (mêmes rubriques que celle d'un client, tarifs des applications compris)."""
+        return analyse_prealable.fiche_vierge(pf_tarifs())
+
     @app.get("/api/admin/portefeuille/{pid}/fiche-description")
     def admin_fiche_description(pid: str, request: Request, user: str = Depends(admin_email)):
         """Fiche de description du check-up (à imprimer, jointe à la fiche honoraires) : situation du client année par année,
-        impôts, risques, plan et applications utiles, à partir des analyses de sa balance. ca_reference : chiffre d'affaires du
+        impôts, risques, plan et applications utiles, à partir de ses analyses (balance, grand livre, pièces ou montants saisis). ca_reference : chiffre d'affaires du
         dernier exercice analysé, base de l'honoraire 2027."""
         c = pf_get(pid)
         try:

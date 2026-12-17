@@ -89,3 +89,7 @@ body{background:#F5F5F0;margin:0}
 .fd-qr img{width:19mm;height:19mm;flex:none}
 .fd-qr b{display:block;font:800 8.4pt Sora,sans-serif}
 .fd-qr small{display:block;text-transform:none;letter-spacing:0;font-weight:500;font-size:6.6pt;color:#525252;margin-top:.6mm}
+.fd-lignes{display:flex;flex-direction:column;gap:0}
+.fd-lignes>div{height:7mm;border-bottom:.6px dotted #9A9A9A}
+.fd table.fd-vierge td{height:6.4mm}
+.fd-base em.fd-blanc{min-width:46mm;display:inline-block}

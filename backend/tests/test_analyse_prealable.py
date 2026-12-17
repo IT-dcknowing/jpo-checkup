@@ -239,7 +239,7 @@ def test_api_refus_fichiers(client, h, pid):
     assert deposer(client, h, url, [("faux.pdf", b"pas un pdf", "application/pdf")]).status_code == 422
     assert deposer(client, h, url, [("vide.csv", b"", "text/csv")]).status_code == 422
     r = deposer(client, h, url, [("notes.csv", b"Nom;Ville\nA;Abidjan\n", "text/csv")])
-    assert r.status_code == 422 and "Aucun compte" in r.json()["detail"]
+    assert r.status_code == 422 and "Aucun élément reconnu" in r.json()["detail"]
     trop = [(f"b{i}.csv", b"x", "text/csv") for i in range(client.settings.max_files + 1)]
     assert deposer(client, h, url, trop).status_code == 422
 
@@ -307,3 +307,107 @@ def test_situation_deficit_sans_dette():
     phrases = ap._situation({"ca": 1000, "resultat": -50, "reste_du_etat": 0, "non_declare": 0, "declarations_a_verifier": 1,
                              "risques_eleves": 0}, {"tresorerie": 10}, [{"code": "tva"}])
     assert phrases[0].startswith("Activité déficitaire") and any("Aucun impôt" in p for p in phrases) and any("1 impôt à comparer" in p for p in phrases)
+
+
+# ------------------------------------------------------------------ pièces (ventes, achats, charges, paie) et montants saisis
+VENTES = "Date;N° facture;Client;Montant HT;TVA;TTC\n15/01/2025;F001;Client A;40000000;7200000;47200000\n" \
+         "15/06/2025;F002;Client B;60000000;10800000;70800000\n;;Total;100000000;18000000;118000000\n"
+ACHATS = "Date;Fournisseur;HT;TVA\n10/02/2025;Fournisseur X;30000000;5400000\n"
+CHARGES = "Date;Nature;Montant HT;TVA\n01/03/2025;Loyer;6000000;0\n01/04/2025;Electricité;1200000;216000\n01/05/2025;Carburant;800000;0\n"
+PAIE = "Mois;Salarié;Salaire brut;ITS;CNPS\nJanvier;Salarié 1;12000000;900000;1500000\n"
+
+
+def ecrire(tmp_path, nom, texte):
+    p = tmp_path / nom
+    p.write_text(texte, encoding="utf-8")
+    return (nom, p)
+
+
+def test_pieces_sans_balance(tmp_path):
+    b = ap.analyser([ecrire(tmp_path, "ventes 2025.csv", VENTES), ecrire(tmp_path, "achats 2025.csv", ACHATS),
+                     ecrire(tmp_path, "charges 2025.csv", CHARGES), ecrire(tmp_path, "livre de paie 2025.csv", PAIE)])
+    assert b["niveau"] == "pieces" and b["exercice"]["annee"] == 2025 and b["equilibre"] is None
+    assert {s["type"] for s in b["sources"]} == {"pieces_ventes", "pieces_achats", "pieces_charges", "pieces_salaires"}
+    ch = {x["code"]: x for x in b["chiffres"]}
+    assert ch["ca"]["montant"] == 100 * M and ch["ca"]["comptes"] == "fichier des ventes"  # la ligne Total n'est pas comptée
+    assert ch["services"]["montant"] == 6 * M and ch["transports"]["montant"] == 800_000 and ch["autres_achats"]["montant"] == 1_200_000
+    assert ch["personnel"]["montant"] == 12 * M and ch["total_charges"]["montant"] == 50 * M and ch["resultat"]["montant"] == 50 * M
+    assert "tresorerie" not in ch and "capitaux_propres" not in ch  # inconnus : ni lus, ni saisis
+    fi = {x["code"]: x for x in b["fiscal"]}
+    assert fi["tva"]["comptabilise"] == 18 * M - 5_616_000 and fi["tva"]["paye"] is None and fi["tva"]["reste_du"] is None
+    assert fi["its"]["comptabilise"] == 900_000 and fi["cnps"]["comptabilise"] == 1_500_000 and fi["contributions"]["comptabilise"] is None
+    v = ap.vue(b, {"declare": {"tva": 10 * M}})
+    assert v["kpi"]["reste_du_etat"] is None and v["kpi"]["non_declare"] == 2_384_000
+    codes = {r["code"] for r in v["risques"]}
+    assert "non_declare_tva" in codes and "cnps_absente" not in codes and "cnps_a_verifier" not in codes
+    assert ap._situation(v["kpi"], v["valeurs"], v["fiscal"], "pieces")[1].endswith("lus dans les pièces n'apparaissent pas dans les déclarations saisies.")
+
+
+def test_pieces_ttc_seul_et_salaires_sans_cnps(tmp_path):
+    b = ap.analyser([ecrire(tmp_path, "Recettes.csv", "Date;Client;Montant TTC\n02/03/2024;A;11800000\n"),
+                     ecrire(tmp_path, "salaires.csv", "Mois;Salarié;Brut\nMars;A;2000000\n")])
+    assert b["valeurs"]["ca"] == 10 * M and any("TTC" in a for a in b["avertissements"])
+    assert "cnps_a_verifier" in {r["code"] for r in ap.vue(b)["risques"]}
+
+
+def test_pieces_avec_balance_comparees(tmp_path):
+    b = ap.analyser([ecrire(tmp_path, "balance.csv", balance_csv()), ecrire(tmp_path, "ventes 2025.csv", VENTES.replace("60000000", "70000000"))])
+    assert b["niveau"] == "balance" and b["pieces"]["ventes"]["ht"] == 110 * M
+    r = {x["code"]: x for x in ap.vue(b)["risques"]}
+    assert r["ventes_pieces"]["niveau"] == "eleve" and r["ventes_pieces"]["montant"] == 10 * M
+
+
+def test_fichier_non_reconnu(tmp_path):
+    with pytest.raises(ap.AnalyseImpossible, match="saisissez les montants"):
+        ap.analyser([ecrire(tmp_path, "divers.csv", "Nom;Prénom\nA;B\n")])
+
+
+def test_montants_saisis():
+    m = ap.valider_montants({"exercice": "2024", "ca": "80 000 000", "achats": 30 * M, "salaires": "10000000", "charges_sociales": 1_600_000,
+                             "tresorerie": "-500000", "tva_du": 5 * M, "tva_paye": 3 * M, "tva_reste": 2 * M, "its_paye": 700_000,
+                             "benefices_du": 800_000, "cnps_reste": 400_000})
+    b = ap.analyser_montants(m)
+    assert b["niveau"] == "saisie" and b["exercice"]["annee"] == 2024 and b["montants"]["ca"] == 80 * M
+    fi = {x["code"]: x for x in b["fiscal"]}
+    assert (fi["tva"]["comptabilise"], fi["tva"]["paye"], fi["tva"]["reste_du"]) == (5 * M, 3 * M, 2 * M)
+    assert fi["its"]["paye"] == 700_000 and fi["its"]["reste_du"] is None and fi["cnps"]["reste_du"] == 400_000
+    assert fi["benefices"]["comptabilise"] == 800_000 and fi["tva"]["comptes"] == ap.SAISIE
+    v = ap.vue(b)
+    assert v["kpi"]["reste_du_etat"] == 2_400_000 and v["valeurs"]["tresorerie"] == -500_000
+    assert v["valeurs"]["dettes_fiscales"] == 2 * M and v["valeurs"]["resultat"] == 80 * M - 30 * M - 11_600_000 - 800_000
+    assert {"reste_tva", "tresorerie"} <= {r["code"] for r in v["risques"]}
+
+
+@pytest.mark.parametrize("body,erreur", [
+    ({"ca": 1}, "exercice"), ({"exercice": "1999", "ca": 1}, "exercice"), ({"exercice": "2024"}, "au moins un montant"),
+    ({"exercice": "2024", "ca": "abc"}, "nombre attendu"), ({"exercice": "2024", "ca": -5}, "hors limites"),
+    ({"exercice": "2024", "ca": 1, "pirate": 2}, "champs inconnus"), ([], "objet attendu")])
+def test_montants_invalides(body, erreur):
+    with pytest.raises(ValueError, match=erreur):
+        ap.valider_montants(body)
+
+
+def test_fiche_vierge():
+    f = ap.fiche_vierge({"sellflow": {"prix_mensuel": 25_000}})
+    assert f["vierge"] and len(f["annees"]) == 3 and f["analyse"]["chiffres"][0]["montant"] is None
+    assert {x["code"] for x in f["applications"]} == {"comptaflow", "sellflow", "rhflow", "legalflow", "taskflow"}
+    assert next(x for x in f["applications"] if x["code"] == "sellflow")["prix_mensuel"] == 25_000
+
+
+def test_api_montants_et_fiche_vierge(client, h, pid):
+    url = f"/api/admin/portefeuille/{pid}/analyse"
+    assert client.post(url + "/montants", json={"exercice": "2024"}, headers=h).status_code == 422
+    r = client.post(url + "/montants", json={"exercice": "2024", "ca": 50 * M, "achats": 20 * M}, headers=h)
+    assert r.status_code == 200, r.text
+    a = r.json()["analyse"]
+    assert a["niveau"] == "saisie" and a["kpi"]["ca"] == 50 * M and a["montants"]["achats"] == 20 * M
+    assert client.patch(url + "?exercice=2024", json={"declare": {"tva": 1 * M}}, headers=h).status_code == 200
+    r = client.post(url + "/montants", json={"exercice": "2024", "ca": 60 * M}, headers=h)
+    assert r.json()["analyse"]["kpi"]["ca"] == 60 * M and r.json()["analyse"]["saisies"]["declare"] == {"tva": 1 * M}  # déclaré gardé
+    r = deposer(client, h, url, [("ventes 2025.csv", VENTES.encode(), "text/csv")])
+    assert r.status_code == 200 and r.json()["analyse"]["niveau"] == "pieces"
+    assert [x["exercice"] for x in r.json()["exercices"]] == ["2025", "2024"]
+    f = client.get(f"/api/admin/portefeuille/{pid}/fiche-description", headers=h).json()
+    assert [x["niveau"] for x in f["annees"]] == ["pieces", "saisie"] and f["ca_reference"] == {"montant": 100 * M, "exercice": 2025}
+    v = client.get("/api/admin/fiche-description/vierge", headers=h)
+    assert v.status_code == 200 and v.json()["vierge"] is True

@@ -46,3 +46,7 @@
 @media (max-width:640px){.ap-plan li>div{width:100%}.ap-plan select{float:none;margin-top:6px}}
 .ap-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between;margin-bottom:8px}
 .ap-exercices{display:flex;gap:6px;flex-wrap:wrap}
+.ap-saisie h4{margin:12px 0 6px;font-size:13px}
+.ap-grille{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px 12px}
+.ap-champ{display:flex;flex-direction:column;gap:4px;font-size:12px;color:#404040}
+.ap-champ .ap-in{min-width:0;width:100%}

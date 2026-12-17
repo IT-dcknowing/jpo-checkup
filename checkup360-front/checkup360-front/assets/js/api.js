@@ -602,10 +602,14 @@
         return req('GET', '/admin/portefeuille/' + encodeURIComponent(id) + '/analyse' + (exercice !== undefined && exercice !== null ? '?exercice=' + encodeURIComponent(exercice) : ''), null, { admin: true });
       },
       ficheDescription: function (id) { return req('GET', '/admin/portefeuille/' + encodeURIComponent(id) + '/fiche-description', null, { admin: true }); },
+      ficheVierge: function () { return req('GET', '/admin/fiche-description/vierge', null, { admin: true }); },
       deposerAnalyse: function (id, fichiers) {
         var fd = new FormData();
         Array.prototype.forEach.call(fichiers, function (f) { fd.append('fichiers', f, f.name); });
         return req('POST', '/admin/portefeuille/' + encodeURIComponent(id) + '/analyse', fd, { admin: true });
+      },
+      analyseMontants: function (id, body) {
+        return req('POST', '/admin/portefeuille/' + encodeURIComponent(id) + '/analyse/montants', body, { admin: true });
       },
       saisiesAnalyse: function (id, body, exercice) {
         return req('PATCH', '/admin/portefeuille/' + encodeURIComponent(id) + '/analyse' + (exercice !== undefined && exercice !== null ? '?exercice=' + encodeURIComponent(exercice) : ''), body, { admin: true });
