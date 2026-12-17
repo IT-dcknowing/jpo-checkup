@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Invitation au Check-up 360 — DC-KNOWING</title>
+<meta name="description" content="Fiche d'invitation au Check-up 360 du cabinet DC-KNOWING, à remplir et à imprimer.">
+<link rel="icon" href="assets/img/logo-dc-knowing.png">
+<link href="assets/css/fonts.css" rel="stylesheet">
+<link rel="stylesheet" href="assets/css/invitation.css">
+</head>
+<body>
+<div class="inv-barre" role="toolbar" aria-label="Actions">
+  <p>Remplissez le nom de l'entreprise invitée (et les prix si vous les connaissez), puis imprimez. Rien n'est enregistré.</p>
+  <button type="button" id="inv-imprimer" class="inv-btn">Imprimer la fiche</button>
+  <button type="button" id="inv-vider" class="inv-btn inv-btn-g">Vider les champs</button>
+</div>
+
+<main class="inv-page" id="fiche">
+  <header class="inv-tete">
+    <img src="assets/img/logo-dc-knowing.png" alt="DC-KNOWING — The bespoke partner" class="inv-logo">
+    <div class="inv-titres">
+      <p class="inv-sur">Journées portes ouvertes · Check-up 360</p>
+      <h1>Invitation au Check-up</h1>
+      <p class="inv-sous">Le diagnostic complet de votre entreprise, avec un conseiller DC Knowing</p>
+    </div>
+  </header>
+
+  <section class="inv-prospect" aria-label="Entreprise invitée">
+    <div class="inv-num"><span>Invitation<br>N°</span><input id="f-numero" aria-label="Numéro d'invitation" inputmode="numeric" maxlength="6"></div>
+    <div class="inv-infos">
+      <label class="inv-lab" for="f-entreprise">Entreprise invitée</label>
+      <input id="f-entreprise" class="inv-nom" autocomplete="off" maxlength="80">
+      <div class="inv-ligne">
+        <label>Dirigeant ou interlocuteur<input id="f-interlocuteur" maxlength="60"></label>
+        <label>Téléphone<input id="f-telephone" maxlength="30"></label>
+        <label>E-mail<input id="f-email" maxlength="80"></label>
+        <label>Secteur d'activité<input id="f-secteur" maxlength="50"></label>
+      </div>
+    </div>
+  </section>
+
+  <p class="inv-mot">Le cabinet DC Knowing a le plaisir de vous inviter à son Check-up 360 : en une rencontre, nous faisons avec vous le point complet sur la situation de votre entreprise, ses chiffres, ses impôts et ses outils, et nous vous remettons un plan d'action clair pour 2027.</p>
+
+  <h2 class="inv-band"><span class="n">01</span>Ce que vous apportez<small>Rien n'est obligatoire : le conseiller complète avec vous</small></h2>
+  <ul class="inv-apport">
+    <li><b>Votre chiffre d'affaires</b><span>des deux ou trois dernières années, même approximatif</span></li>
+    <li><b>Votre balance ou grand livre</b><span>ou vos états financiers (bilan, compte de résultat) en PDF, Excel ou CSV</span></li>
+    <li><b>Vos factures normalisées</b><span>export FNE de la plateforme des impôts, si vous en émettez</span></li>
+    <li><b>Vos déclarations</b><span>impôts et CNPS : ce qui a été déclaré et payé dans l'année</span></li>
+  </ul>
+  <p class="inv-note">Vous pouvez aussi déposer vos fichiers en ligne avant le rendez-vous : jpo-checkup.vercel.app</p>
+
+  <h2 class="inv-band"><span class="n">02</span>Ce que nous analysons avec vous<small>Sur vos chiffres réels, année par année</small></h2>
+  <div class="inv-grille">
+    <article><h3><span>01</span>Situation générale</h3><p>Forme juridique, régime fiscal, secteur, effectif : la photo de votre entreprise aujourd'hui.</p></article>
+    <article><h3><span>02</span>Chiffre d'affaires</h3><p>Année par année : ce que vous avez réalisé, ce qui est facturé en FNE et ce qui est comptabilisé.</p></article>
+    <article><h3><span>03</span>Charges et résultat</h3><p>Achats, charges, marge et résultat : où part l'argent et ce qu'il reste.</p></article>
+    <article><h3><span>04</span>Impôts et déclarations</h3><p>Impôts estimés, comptabilisés, payés et déclarés, le reste dû et ce que vous devez faire.</p></article>
+    <article><h3><span>05</span>Outils de gestion</h3><p>Facturation, comptabilité, paie, suivi : ce qui est en place et ce qui manque.</p></article>
+    <article><h3><span>06</span>Trésorerie et banque</h3><p>Trésorerie, dettes, fonds propres : ce qu'une banque regarde avant de vous financer.</p></article>
+  </div>
+
+  <h2 class="inv-band"><span class="n">03</span>Ce que vous emportez<small>Remis et expliqué par votre conseiller</small></h2>
+  <ul class="inv-emport">
+    <li>Un rapport de 6 pages : vos trois notes sur 100 (performance, conformité, bancabilité)</li>
+    <li>Votre planning 2027 des déclarations et paiements, mois par mois</li>
+    <li>Les risques relevés et un plan d'action pas à pas</li>
+    <li>Un entretien individuel avec un conseiller du cabinet</li>
+  </ul>
+
+  <h2 class="inv-band"><span class="n">04</span>Les applications de l'entreprise : la Suite Flow<small>Abonnement mensuel, application par application</small></h2>
+  <table class="inv-apps">
+    <tbody id="inv-apps"></tbody>
+  </table>
+
+  <div class="inv-bas">
+    <div class="inv-rdv"><span>Votre rendez-vous</span><b>Le ____ / ____ / ________ à ____ h ____</b></div>
+    <div class="inv-total"><div><b>Abonnement mensuel</b><span>Applications cochées, HT</span></div><output id="inv-total" aria-live="polite">F CFA / mois</output></div>
+  </div>
+
+  <footer class="inv-pied">
+    <span>Invité par : ______________________ &nbsp; Contact cabinet : ______________________</span>
+    <span>DC Knowing · Montants HT en F CFA</span>
+  </footer>
+</main>
+<script src="assets/js/invitation.js"></script>
+</body>
+</html>
