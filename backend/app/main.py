@@ -1514,9 +1514,27 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
                             "fichiers": ligne.get("fichiers") or [], "cree_le": ligne.get("cree_le"), "cree_par": ligne.get("cree_par"),
                             "maj_le": ligne.get("maj_le"), "enregistre": enregistre}}
 
-    def derniere_analyse(pid: str) -> dict | None:
-        lignes = sb.select("analyses_prealables", {"portefeuille_id": f"eq.{pid}", "order": "cree_le.desc", "limit": "1"})
+    def analyses_client(pid: str) -> list[dict]:
+        """Dernière analyse de chaque exercice du client, la plus récente d'abord."""
+        lignes = sb.select("analyses_prealables", {"portefeuille_id": f"eq.{pid}", "order": "cree_le.desc", "limit": "60"})
+        vus, out = set(), []
+        for x in lignes:
+            if (x.get("exercice") or "") not in vus:
+                vus.add(x.get("exercice") or "")
+                out.append(x)
+        return out
+
+    def derniere_analyse(pid: str, exercice: str | None = None, lignes: list[dict] | None = None) -> dict | None:
+        lignes = analyses_client(pid) if lignes is None else lignes
+        if exercice is not None:
+            return next((x for x in lignes if (x.get("exercice") or "") == exercice), None)
         return lignes[0] if lignes else None
+
+    def analyse_avec_exercices(pid: str, exercice: str | None) -> dict:
+        lignes = analyses_client(pid)
+        out = analyse_vue(derniere_analyse(pid, exercice, lignes))
+        out["exercices"] = [{"exercice": x.get("exercice"), "cree_le": x.get("cree_le")} for x in lignes]
+        return out
 
     @app.post("/api/admin/analyse")
     async def admin_analyse_essai(request: Request, user: str = Depends(admin_ecriture)):
@@ -1539,10 +1557,11 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
             raise HTTPException(422, f"Analyse illisible : {e}") from e
 
     @app.get("/api/admin/portefeuille/{pid}/analyse")
-    def admin_analyse(pid: str, request: Request, user: str = Depends(admin_email)):
+    def admin_analyse(pid: str, request: Request, exercice: str | None = None, user: str = Depends(admin_email)):
+        """Dernière analyse du client, ou celle d'un exercice (?exercice=2024), avec la liste des exercices analysés."""
         pf_get(pid)
         try:
-            out = analyse_vue(derniere_analyse(pid))
+            out = analyse_avec_exercices(pid, exercice)
         except SupabaseError:
             out = {"analyse": None, "avertissement": ANALYSE_NON_ENREGISTREE}
         db.audit(None, user, f"analyse_prealable_consultation:{pid}", client_ip(request))
@@ -1560,9 +1579,10 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
             ligne = {"portefeuille_id": pid, "exercice": str(base["exercice"]["annee"] or "")[:20] or None, "fichiers": fichiers,
                      "resultat": base, "saisies": {}, "cree_par": user, "maj_par": user}
             try:
-                avant = derniere_analyse(pid)
+                avant = derniere_analyse(pid, ligne["exercice"] or "")  # déclaré et suivi repris du même exercice seulement
                 ligne["saisies"] = (avant or {}).get("saisies") or {}
-                out = analyse_vue(sb.insert("analyses_prealables", ligne)[0])
+                sb.insert("analyses_prealables", ligne)
+                out = analyse_avec_exercices(pid, ligne["exercice"] or "")
             except SupabaseError:
                 # Table absente tant que la migration 20261217120000 n'est pas appliquée : l'analyse s'affiche quand même.
                 out = analyse_vue({**ligne, "cree_le": now_iso()}, enregistre=False)
@@ -1572,20 +1592,33 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
         return await run_in_threadpool(enregistrer)
 
     @app.patch("/api/admin/portefeuille/{pid}/analyse")
-    def admin_analyse_saisies(pid: str, payload: dict, request: Request, user: str = Depends(admin_ecriture)):
+    def admin_analyse_saisies(pid: str, payload: dict, request: Request, exercice: str | None = None, user: str = Depends(admin_ecriture)):
         """Saisies du conseiller sur la dernière analyse : {declare: {tva: 1200000, ...}, suivi: {echeancier: "fait"}, fne_ca, ventes_exonerees, note}."""
         pf_get(pid)
         try:
             saisies = analyse_prealable.valider_saisies(payload)
         except ValueError as e:
             raise HTTPException(422, str(e)) from e
-        ligne = derniere_analyse(pid)
+        ligne = derniere_analyse(pid, exercice)
         if not ligne:
             raise HTTPException(404, "Aucune analyse pour ce client : déposez d'abord sa balance ou son grand livre.")
-        ligne = sb.update("analyses_prealables", {"id": f"eq.{ligne['id']}"},
-                          {"saisies": analyse_prealable.fusion_saisies(ligne.get("saisies") or {}, saisies), "maj_le": now_iso(), "maj_par": user})[0]
+        sb.update("analyses_prealables", {"id": f"eq.{ligne['id']}"},
+                  {"saisies": analyse_prealable.fusion_saisies(ligne.get("saisies") or {}, saisies), "maj_le": now_iso(), "maj_par": user})
         db.audit(None, user, f"analyse_prealable_saisies:{pid}:" + ",".join(sorted(payload))[:60], client_ip(request))
-        return analyse_vue(ligne)
+        return analyse_avec_exercices(pid, ligne.get("exercice") or "")
+
+    @app.get("/api/admin/portefeuille/{pid}/fiche-description")
+    def admin_fiche_description(pid: str, request: Request, user: str = Depends(admin_email)):
+        """Fiche de description du check-up (à imprimer, jointe à la fiche honoraires) : situation du client année par année,
+        impôts, risques, plan et applications utiles, à partir des analyses de sa balance. ca_reference : chiffre d'affaires du
+        dernier exercice analysé, base de l'honoraire 2027."""
+        c = pf_get(pid)
+        try:
+            lignes = analyses_client(pid)
+        except SupabaseError:
+            lignes = []
+        db.audit(None, user, f"fiche_description:{pid}", client_ip(request))
+        return analyse_prealable.fiche_description(c, lignes, pf_tarifs())
 
     # ------------------------------------------------------------------ front statique en local (sur Vercel : servi par le CDN)
     if s.front_dir and not s.on_vercel:

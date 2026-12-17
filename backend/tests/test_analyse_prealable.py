@@ -214,7 +214,7 @@ def deposer(client, h, url, fichiers):
 
 def test_api_depot_lecture_saisies(client, h, pid):
     url = f"/api/admin/portefeuille/{pid}/analyse"
-    assert client.get(url, headers=h).json() == {"analyse": None}
+    assert client.get(url, headers=h).json() == {"analyse": None, "exercices": []}
     assert client.patch(url, json={"fne_ca": 1}, headers=h).status_code == 404
     r = deposer(client, h, url, [("balance.csv", balance_csv().encode(), "text/csv")])
     assert r.status_code == 200, r.text
@@ -274,3 +274,36 @@ def test_api_essai_sans_client_puis_recalcul(client, h):
 def test_api_reserve_aux_conseillers(client):
     assert client.get("/api/admin/portefeuille/x/analyse").status_code in (401, 403)
     assert client.post("/api/admin/analyse", headers={"X-Checkup": "1"}).status_code in (401, 403)
+
+
+def test_api_exercices_et_fiche_description(client, h, pid):
+    url = f"/api/admin/portefeuille/{pid}/analyse"
+    r = client.get(f"/api/admin/portefeuille/{pid}/fiche-description", headers=h)
+    assert r.status_code == 200 and r.json()["annees"] == [] and r.json()["analyse"] is None and r.json()["ca_reference"] is None
+    assert deposer(client, h, url, [("balance 2025.csv", balance_csv().encode(), "text/csv")]).status_code == 200
+    assert client.patch(url, json={"declare": {"tva": 8 * M}, "suivi": {"fne": "fait"}}, headers=h).status_code == 200
+    csv_2024 = balance_csv().replace("31/12/2025", "31/12/2024").replace("701000;Ventes de marchandises;;;;100000000;;100000000",
+                                                                         "701000;Ventes de marchandises;;;;80000000;;80000000")
+    r = deposer(client, h, url, [("balance 2024.csv", csv_2024.encode(), "text/csv")])
+    a = r.json()["analyse"]
+    assert a["exercice"]["annee"] == 2024 and a["saisies"] == {}  # rien n'est repris d'un autre exercice
+    assert [x["exercice"] for x in r.json()["exercices"]] == ["2024", "2025"]
+    a25 = client.get(url + "?exercice=2025", headers=h).json()["analyse"]
+    assert a25["saisies"]["declare"] == {"tva": 8 * M}
+    assert client.patch(url + "?exercice=2025", json={"fne_ca": 99 * M}, headers=h).json()["analyse"]["fne"]["statut"] == "conforme"
+    assert client.patch(url + "?exercice=2019", json={"fne_ca": 1}, headers=h).status_code == 404
+    f = client.get(f"/api/admin/portefeuille/{pid}/fiche-description", headers=h).json()
+    assert f["client"]["raison_sociale"] == "Atelier Fictif" and [x["exercice"] for x in f["annees"]] == [2025, 2024]
+    assert f["annees"][0]["ca"] == 100 * M and f["annees"][0]["evolution_ca_pct"] == 25.0 and f["annees"][0]["impots_payes"] == 10 * M
+    assert f["ca_reference"] == {"montant": 100 * M, "exercice": 2025}
+    assert f["analyse"]["exercice"]["annee"] == 2025 and f["situation"][0].startswith("Activité bénéficiaire")
+    apps = {x["code"]: x for x in f["applications"]}
+    assert set(apps) == {"comptaflow", "sellflow", "rhflow", "legalflow", "taskflow"} and apps["rhflow"]["utile_pour"]
+    assert not any("FNE" in t for t in apps["sellflow"]["utile_pour"])  # étape FNE marquée faite
+    assert f["applications"][0]["utile_pour"] and apps["sellflow"]["description"]
+
+
+def test_situation_deficit_sans_dette():
+    phrases = ap._situation({"ca": 1000, "resultat": -50, "reste_du_etat": 0, "non_declare": 0, "declarations_a_verifier": 1,
+                             "risques_eleves": 0}, {"tresorerie": 10}, [{"code": "tva"}])
+    assert phrases[0].startswith("Activité déficitaire") and any("Aucun impôt" in p for p in phrases) and any("1 impôt à comparer" in p for p in phrases)
