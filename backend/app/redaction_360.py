@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 
-from . import analyse_ratios, budget_obligations, conformite_360, planning_obligations
+from . import analyse_ratios, budget_obligations, conformite_360, honoraires_calcules, planning_obligations
 
 MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"]
 CONTACT = "27 22 42 14 43 · 07 67 13 19 93 · portaildck.dc-knowing.com"
@@ -31,6 +31,14 @@ CAP = {  # catégorie du cap 2027 -> (libellé, comment le cabinet accompagne)
     "recruter": ("Recruter", "Votre recrutement et votre paie dans RH Flow, avec les déclarations sociales à notre date."),
     "organisation": ("Mieux vous organiser", "Un budget 2027, un tableau de bord mensuel et les applications Flow pour tenir vos comptes et vos ventes."),
 }
+SOCLE_COURRIER = {  # socle d'applications du courrier d'honoraires, repris tel que le courrier le dit (NON_PRECISE : rien n'est dit)
+    "OFFERT": "Socle applications : 10 000 F par mois, offert d'avril à juin 2027, à payer dès juillet 2027.",
+    "INCLUS": "Socle applications : inclus."}
+LIBELLE_2027 = {"MAINTIEN": "Honoraire mensuel maintenu en 2027", "PROPOSITION": "Honoraire mensuel proposé"}
+SOURCE_CA = {  # d'où vient le chiffre d'affaires de l'honoraire calculé (honoraires_calcules.calculer, clé « source »)
+    "DECLARE": "Chiffre d'affaires que vous avez indiqué.", "DOCUMENTS": "Chiffre d'affaires lu dans vos documents.",
+    "SAISIE": "Chiffre d'affaires tiré de vos chiffres saisis."}
+CASES_PAR_DEFAUT = "J'accepte la proposition | Je souhaite un échange | Je réfléchis"
 BESOIN = {"TRESORERIE": "trésorerie", "EQUIPEMENT": "équipement", "MARCHE": "marché ou commande", "AUTRE": "autre besoin"}
 MESURES_PAGE2 = ("evolution_ca", "marge_commerciale", "taux_ebe", "marge_nette", "delai_clients", "delai_fournisseurs", "tresorerie_nette", "endettement")
 GROUPES_ANNEXE = (("performance", "Performance"), ("structure", "Structure et trésorerie"), ("bancabilite", "Bancabilité"))
@@ -178,7 +186,11 @@ def contexte(d: dict, M, compact: int) -> dict:
         "masse_salariale": k["perso"], "resultat": k.get("rn"), "tva_exoneree": bool(f.get("tva_exoneree")), "etablissements": bool((f.get("activite") or {}).get("etablissements"))})
     profil = {"type_client": f.get("type_client"), "effectif": effectif, "forme_juridique": f.get("forme_juridique"), "regime": budget["regime"],
               "obligations": f.get("obligations") or {}, "activite": f.get("activite") or {}}
+    # honoraire 2027 calculé sur le chiffre d'affaires, seulement sans courrier d'honoraires confirmé (le courrier, lui, est repris tel quel)
+    honoraire = None if d.get("charte") else honoraires_calcules.calculer(
+        f.get("ca_exact"), k["ca"], f.get("mode_donnees"), f.get("type_client"), f.get("honoraire_actuel"))
     return {"d": d, "M": M, "e": e, "f": f, "k": k, "perf": perf, "conf": conf, "analyse": analyse, "R": par_id(analyse, k), "budget": budget, "profil": profil,
+            "honoraire": honoraire,
             # la proforma prend la place des échéances en trop sur la page 3 : le planning complet est remis à part
             "planning": planning_obligations.prochaines(profil, budget, n=((5, 4, 2) if budget.get("proforma") else (7, 6, 5))[compact]), "compact": compact, "effectif": effectif,
             "mode": f.get("mode_donnees", "fichiers"), "regime": f.get("regime_fiscal_declare"), "finance": financement(f, analyse)}
@@ -306,9 +318,10 @@ def page1(c: dict) -> list[str]:
     if c["R"]:
         out.append(f"> tampon: {fin['titre']} | {fin['qualif']}")
     out += ["", "## Vous repartez avec", "",
-            "- **Ce dossier** : vos trois mesures, expliquées.",
-            "- **Vos honoraires 2027** : justifiés, ligne par ligne.",
-            "- **Votre planning 2027** : les échéances et le minimum à payer.", ""]
+            "- **Ce dossier** : vos trois mesures, expliquées."]
+    if not c["honoraire"]:  # honoraire calculé (sans courrier) : aucun document d'honoraires n'est remis, l'aperçu est dans ce dossier
+        out.append("- **Vos honoraires 2027** : justifiés, ligne par ligne.")
+    out += ["- **Votre planning 2027** : les échéances et le minimum à payer.", ""]
     if c["compact"] < 1:
         out += ["<!-- mention -->",
                 "**Comment lire ce rapport.** Chaque note va de **A** (très bien) à **D** (situation critique). **Vert** : ce qui va bien. **Orange** : à surveiller. **Rouge** : à corriger. "
@@ -673,6 +686,77 @@ def cap_2027(cap: dict, libelle: str, accompagnement: str) -> list[str]:
     return ["```cartes", "disposition: uni", "largeurs: 45,55", "style: creme", *gauche, "---", "style: creme", *droite, "```", ""]
 
 
+def proposition_type(actuel: bool) -> list[str]:
+    """Cartes habituelles de la page 5 : la proposition d'honoraires remise avec le dossier (un client actuel a son courrier)."""
+    out = ["", "```cartes", "largeurs: 58,42", "style: noir", "etiquette: Notre proposition", "taille: 17", "titre: Votre proposition d'honoraires 2027",
+           "texte: Elle vous est remise avec ce dossier : offre, volume, calcul ligne par ligne. Les frais hors honoraires figurent en additif.",
+           "---", "style: blanc", "etiquette: Vos trois documents", "texte: **1.** Ce dossier de mesures", "texte: **2.** Votre proposition d'honoraires 2027",
+           "texte: **3.** Votre planning 2027, avec le minimum à payer"]
+    if actuel:
+        out.append("note: Client actuel : votre courrier remplace la proposition.")
+    return out + ["```"]
+
+
+def montant_cfa(x: int) -> str:
+    """100000 -> « 100 000 F CFA » (espaces insécables : le montant ne se coupe pas en fin de ligne)."""
+    return f"{nombre(x, 0)} F CFA".replace(" ", " ")
+
+
+def courrier_honoraires(ch: dict, compact: int) -> list[str]:
+    """Cartes « Votre courrier d'honoraires 2027 » : ce que le courrier du cabinet dit, tel quel (rien n'est calculé ni complété) ;
+    ce qu'il ne dit pas est absent. `compact` retire les lignes d'appoint."""
+    gauche = ["style: noir", f"etiquette: Courrier {nette(ch['reference'])}", "taille: 17", "titre: Votre courrier d'honoraires 2027"]
+    if ch.get("honoraire_actuel") is not None:
+        gauche.append(f"ligne: Honoraire mensuel actuel | {montant_cfa(ch['honoraire_actuel'])}")
+    for formule in ch.get("formules") or []:
+        gauche.append(f"ligne: Formule {nette(formule['code'])} · {nette(formule['libelle'])} | {montant_cfa(formule['montant'])}")
+    if ch.get("honoraire_2027") is not None:
+        gauche.append(f"total: {LIBELLE_2027.get(ch.get('type_courrier'), 'Honoraire mensuel 2027')} | {montant_cfa(ch['honoraire_2027'])}")
+    if not any(x.startswith(("ligne:", "total:")) for x in gauche):
+        gauche.append("texte: Le détail de vos honoraires figure dans votre courrier.")
+    if ch.get("date_effet"):
+        gauche.append(f"texte: Date d'effet : {date_fr(ch['date_effet'])}.")
+    if SOCLE_COURRIER.get(ch.get("socle")) and compact < 2:
+        gauche.append(f"texte: {SOCLE_COURRIER[ch['socle']]}")
+    if ch.get("date_reponse"):
+        gauche.append(f"note: Réponse attendue au plus tard le {date_fr(ch['date_reponse'])}.")
+    droite = ["style: blanc", "etiquette: Vos trois documents", "texte: **1.** Ce dossier de mesures", "texte: **2.** Votre courrier d'honoraires 2027",
+              "texte: **3.** Votre planning 2027, avec le minimum à payer"]
+    if compact < 1:
+        droite.append("note: Votre courrier vous est remis avec ce dossier.")
+    return ["```cartes", "largeurs: 62,38", *gauche, "---", *droite, "```"]
+
+
+def carte_honoraire(h: dict, compact: int, actuel: dict | None = None) -> list[str]:
+    """Cartes « Votre honoraire 2027 » d'un client sans courrier d'honoraires : l'honoraire calculé sur son chiffre d'affaires
+    (honoraires_calcules), jamais un montant que le calcul n'a pas produit. Au-delà du plafond ou sans chiffre d'affaires fiable,
+    une phrase dit que le collaborateur chiffre avec le client. `compact` retire les lignes d'appoint."""
+    ancien = h["titre"] == honoraires_calcules.TITRE_ANCIEN_CLIENT
+    gauche = ["style: noir", f"etiquette: {'Votre honoraire 2027' if ancien else 'Aperçu'}", "taille: 17", f"titre: {nette(h['titre'])}"]
+    if h["statut"] == "SUR_DEVIS":
+        gauche.append(f"texte: Au-delà de {nombre(honoraires_calcules.PLAFOND_CA / 1e6, 0)} M F CFA de chiffre d'affaires, vos honoraires sont établis sur devis "
+                      "par votre collaborateur.")
+    elif h["statut"] == "A_CALCULER" and h["motif"] == "INFERIEUR_ACTUEL":  # le barème donne moins que l'honoraire actuel : aucun montant écrit
+        gauche.append("texte: Votre honoraire 2027 sera confirmé avec votre collaborateur à partir de votre situation actuelle.")
+    elif h["statut"] == "A_CALCULER":
+        gauche.append("texte: Votre honoraire 2027 sera calculé avec votre collaborateur à partir de votre chiffre d'affaires exact."
+                      + (" Le chiffre d'affaires indiqué diffère de celui de vos documents." if h["motif"] == "ECART" else ""))
+    else:
+        taux = nombre(float(honoraires_calcules.TAUX) * 100, 0)
+        gauche += [f"ligne: Chiffre d'affaires retenu | {montant_cfa(h['ca'])}"]
+        if compact < 2:
+            gauche.append(f"petit: {SOURCE_CA[h['source']]}")
+        gauche.append(f"petit: Barème : {taux} % du chiffre d'affaires, minimum {montant_cfa(honoraires_calcules.MINIMUM_ANNUEL)} par an.")
+        if h["minimum_applique"] and compact < 1:
+            gauche.append("petit: Le minimum annuel s'applique à votre chiffre d'affaires.")
+        if h["actuel_annuel"] and actuel:  # honoraire que le client paie aujourd'hui, dans la période qu'il a indiquée
+            gauche.append(f"ligne: Honoraire actuel | {montant_cfa(actuel['montant'])} {'par an' if actuel['periode'] == 'A' else 'par mois'}")
+        gauche += [f"total: Honoraire annuel 2027 | {montant_cfa(h['annuel'])}", f"ligne: soit par mois | {montant_cfa(h['mensuel'])}",
+                   "note: Aperçu à confirmer avec votre collaborateur lors de l'entretien."]
+    droite = ["style: blanc", "etiquette: Vos deux documents", "texte: **1.** Ce dossier de mesures", "texte: **2.** Votre planning 2027, avec le minimum à payer"]
+    return ["```cartes", "largeurs: 62,38", *gauche, "---", *droite, "```"]
+
+
 def page5(c: dict, rows: list[dict]) -> list[str]:
     f = c["f"]
     libelle, accompagnement = CAP.get((f.get("cap_2027") or {}).get("categorie"), ("", ""))
@@ -681,14 +765,17 @@ def page5(c: dict, rows: list[dict]) -> list[str]:
     out += ["<!-- table: " + ("petit ; " if c["compact"] else "") + "largeurs: 36,46,18 ; gras: 1 -->",
             "| Ce que la mesure a révélé | Ce que nous faisons | Où c'est prévu |", "|---|---|---|"]
     out += [f"| {nette(r['revele'])} | {nette(r['fait'])} | {nette(r['ou'])} |" for r in rows]
-    actuel = f.get("type_client") in ("ACTUEL", "REACTIVER")
-    out += ["", "```cartes", "largeurs: 58,42", "style: noir", "etiquette: Notre proposition", "taille: 17", "titre: Votre proposition d'honoraires 2027",
-            "texte: Elle vous est remise avec ce dossier : offre, volume, calcul ligne par ligne. Les frais hors honoraires figurent en additif.",
-            "---", "style: blanc", "etiquette: Vos trois documents", "texte: **1.** Ce dossier de mesures", "texte: **2.** Votre proposition d'honoraires 2027",
-            "texte: **3.** Votre planning 2027, avec le minimum à payer"]
-    if actuel:
-        out.append("note: Client actuel : votre courrier remplace la proposition.")
-    out += ["```", "", "```decision", "cases: J'accepte la proposition | Je souhaite un échange | Je réfléchis",
+    courrier = c["d"].get("charte")
+    if courrier:  # ancien client dont le courrier d'honoraires est confirmé : il remplace la proposition type
+        out += [""] + courrier_honoraires(courrier, c["compact"])
+        cases = " | ".join(nette(x["libelle"]) for x in courrier["coupon"])
+    elif c["honoraire"]:  # pas de courrier : l'honoraire calculé sur le chiffre d'affaires
+        out += [""] + carte_honoraire(c["honoraire"], c["compact"], f.get("honoraire_actuel"))
+        cases = CASES_PAR_DEFAUT
+    else:
+        out += proposition_type(f.get("type_client") in ("ACTUEL", "REACTIVER"))
+        cases = CASES_PAR_DEFAUT
+    out += ["", "```decision", f"cases: {cases}",
             "champs: Date | Nom et signature du dirigeant", "```", "",
             "<!-- centre -->", "Votre collaborateur vous attend au stand · " + " · ".join(f"**{x}**" if x[0].isdigit() else x for x in CONTACT.split(" · ")), ""]
     if f.get("avis_donne"):
@@ -731,6 +818,7 @@ def rediger(d: dict, M, compact: int = 0) -> tuple[str, dict]:
     fin = c["finance"]
     resume = dict(performance=c["perf"]["score"], note_perf=c["perf"]["grade"], conformite=c["conf"]["score"], note_conf=c["conf"]["grade"],
                   bancabilite=fin["verdict"], budget_minimum=c["budget"]["total"], mode_compact=compact,
+                  honoraire_calcule=c["honoraire"],  # None : courrier d'honoraires confirmé, repris tel quel
                   actions=[r["fait"] for r in rows],
                   plan=[dict(priorite=f"P{r['priorite']}", action=r["fait"], delai=r["delai"], module=r["ou"]) for r in rows])
     return "\n".join(md), resume

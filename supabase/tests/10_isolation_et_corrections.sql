@@ -188,6 +188,127 @@ select pg_temp.ok(public.reserver_entretien((select id from public.rapports), 'a
 select pg_temp.ok(not public.reserver_entretien((select id from public.rapports), 'bbbbbbbb-0000-0000-0000-000000000002', '2026-12-18', '14:00', 1),
   'créneau complet refusé');
 
+-- ---------------------------------------------------------------- courriers d'honoraires (migration 20261216120000)
+-- Un courrier contient les tarifs d'un client : les deux tables ne sont lisibles ni modifiables que par le serveur (service_role).
+-- Données fictives uniquement (SOCIETE EXEMPLE, références 901 et suivantes, jamais celles des vrais courriers 001 à 025).
+select pg_temp.ok((select relrowsecurity from pg_class where oid = 'public.chartes_catalogue'::regclass), 'RLS activée sur chartes_catalogue');
+select pg_temp.ok((select relrowsecurity from pg_class where oid = 'public.chartes_honoraires'::regclass), 'RLS activée sur chartes_honoraires');
+select pg_temp.ok((select count(*) from pg_policies where schemaname = 'public' and tablename in ('chartes_catalogue', 'chartes_honoraires')) = 0,
+  'aucune politique sur les courriers : pas d''accès client direct');
+-- droits effectifs (table ou colonne), y compris ceux hérités de PUBLIC ou des droits par défaut du simulacre
+select pg_temp.ok(not (has_table_privilege('authenticated', 'public.chartes_catalogue', 'select, insert, update, delete, truncate, references, trigger')
+                    or has_any_column_privilege('authenticated', 'public.chartes_catalogue', 'select, insert, update, references')),
+  'visiteur connecté : aucun droit sur chartes_catalogue');
+select pg_temp.ok(not (has_table_privilege('authenticated', 'public.chartes_honoraires', 'select, insert, update, delete, truncate, references, trigger')
+                    or has_any_column_privilege('authenticated', 'public.chartes_honoraires', 'select, insert, update, references')),
+  'visiteur connecté : aucun droit sur chartes_honoraires');
+select pg_temp.ok(not (has_table_privilege('anon', 'public.chartes_catalogue', 'select, insert, update, delete, truncate, references, trigger')
+                    or has_any_column_privilege('anon', 'public.chartes_catalogue', 'select, insert, update, references')),
+  'anonyme : aucun droit sur chartes_catalogue');
+select pg_temp.ok(not (has_table_privilege('anon', 'public.chartes_honoraires', 'select, insert, update, delete, truncate, references, trigger')
+                    or has_any_column_privilege('anon', 'public.chartes_honoraires', 'select, insert, update, references')),
+  'anonyme : aucun droit sur chartes_honoraires');
+select pg_temp.ok(has_table_privilege('service_role', 'public.chartes_catalogue', 'select') and has_table_privilege('service_role', 'public.chartes_catalogue', 'insert')
+                  and has_table_privilege('service_role', 'public.chartes_catalogue', 'update') and has_table_privilege('service_role', 'public.chartes_catalogue', 'delete'),
+  'serveur : lecture et écriture du catalogue');
+select pg_temp.ok(has_table_privilege('service_role', 'public.chartes_honoraires', 'select') and has_table_privilege('service_role', 'public.chartes_honoraires', 'insert')
+                  and has_table_privilege('service_role', 'public.chartes_honoraires', 'update') and has_table_privilege('service_role', 'public.chartes_honoraires', 'delete'),
+  'serveur : lecture et écriture des rattachements');
+
+-- visiteur connecté : ni lecture ni écriture (un refus doit venir des droits : pas de ligne à lire, donc une lecture « vide » ferait échouer le test)
+set role authenticated;
+set request.jwt.claim.sub = 'aaaaaaaa-0000-0000-0000-000000000001';
+select pg_temp.refus('select * from public.chartes_catalogue', 'lecture du catalogue des courriers par un visiteur');
+select pg_temp.refus('select * from public.chartes_honoraires', 'lecture du rattachement des courriers par un visiteur');
+select pg_temp.refus($q$insert into public.chartes_catalogue (reference, raison_sociale, nom_normalise, coupon, nom_fichier, fichier_path)
+  values ('DCK/HON-2027/n°901', 'SOCIETE EXEMPLE', 'societe exemple', '[]', 'exemple.docx', 'chartes/901-societe-exemple.docx')$q$,
+  'création d''un courrier par un visiteur');
+select pg_temp.refus($q$update public.chartes_catalogue set email = 'visiteur@exemple.ci'$q$, 'modification du catalogue par un visiteur');
+select pg_temp.refus($q$delete from public.chartes_catalogue$q$, 'suppression d''un courrier par un visiteur');
+select pg_temp.refus($q$insert into public.chartes_honoraires (rapport_id, statut, methode) select id, 'CONFIRMEE', 'EMAIL' from public.rapports$q$,
+  'visiteur qui se rattache lui-même un courrier');
+select pg_temp.refus($q$update public.chartes_honoraires set statut = 'CONFIRMEE', reponse = 'accepte'$q$, 'visiteur qui confirme ou répond directement en base');
+select pg_temp.refus($q$delete from public.chartes_honoraires$q$, 'suppression d''un rattachement par un visiteur');
+reset role;
+
+-- anonyme : idem
+set role anon;
+select pg_temp.refus('select * from public.chartes_catalogue', 'lecture du catalogue des courriers en anonyme');
+select pg_temp.refus('select * from public.chartes_honoraires', 'lecture du rattachement des courriers en anonyme');
+select pg_temp.refus($q$insert into public.chartes_catalogue (reference, raison_sociale, nom_normalise, coupon, nom_fichier, fichier_path)
+  values ('DCK/HON-2027/n°902', 'SOCIETE EXEMPLE', 'societe exemple', '[]', 'exemple.docx', 'chartes/902-societe-exemple.docx')$q$,
+  'création d''un courrier en anonyme');
+select pg_temp.refus($q$update public.chartes_catalogue set email = 'anonyme@exemple.ci'$q$, 'modification du catalogue en anonyme');
+select pg_temp.refus($q$delete from public.chartes_catalogue$q$, 'suppression d''un courrier en anonyme');
+select pg_temp.refus($q$insert into public.chartes_honoraires (statut, methode) values ('CONFIRMEE', 'EMAIL')$q$, 'rattachement créé en anonyme');
+select pg_temp.refus($q$update public.chartes_honoraires set reponse = 'accepte'$q$, 'réponse écrite en anonyme');
+select pg_temp.refus($q$delete from public.chartes_honoraires$q$, 'suppression d''un rattachement en anonyme');
+reset role;
+
+-- serveur : lit et écrit
+set role service_role;
+insert into public.chartes_catalogue (id, reference, numero, raison_sociale, nom_normalise, type_courrier, socle, coupon, nom_fichier, fichier_path, email)
+  values ('c0000000-0000-0000-0000-000000000901', 'DCK/HON-2027/n°901', 901, 'SOCIETE EXEMPLE', 'societe exemple', 'MAINTIEN', 'NON_PRECISE',
+          '[{"code":"accepte","libelle":"J''accepte la proposition d''honoraires ci-dessus"}]', 'exemple-901.docx', 'chartes/901-societe-exemple.docx',
+          'contact@exemple.ci');
+select pg_temp.ok((select count(*) from public.chartes_catalogue) = 1, 'le serveur lit le catalogue');
+update public.chartes_catalogue set ncc = '0000901A' where reference = 'DCK/HON-2027/n°901';
+select pg_temp.ok((select ncc from public.chartes_catalogue where reference = 'DCK/HON-2027/n°901') = '0000901A', 'le serveur modifie le catalogue');
+select pg_temp.refus($q$insert into public.chartes_catalogue (reference, raison_sociale, nom_normalise, coupon, nom_fichier, fichier_path)
+  values ('DCK/HON-2027/n°901', 'AUTRE SOCIETE EXEMPLE', 'autre societe exemple', '[]', 'exemple-bis.docx', 'chartes/901-bis.docx')$q$,
+  'deux courriers pour la même référence');
+insert into public.chartes_honoraires (id, rapport_id, catalogue_id, reference, raison_sociale, statut, methode, score, confirme_par, confirme_le)
+  select 'e0000000-0000-0000-0000-000000000901', id, 'c0000000-0000-0000-0000-000000000901', 'DCK/HON-2027/n°901', 'SOCIETE EXEMPLE',
+         'CONFIRMEE', 'EMAIL', 1.0, 'test', now()
+    from public.rapports limit 1;
+select pg_temp.ok((select count(*) from public.chartes_honoraires where statut = 'CONFIRMEE' and rapport_id is not null) = 1, 'le serveur lit et crée un rattachement');
+update public.chartes_honoraires set reponse = 'accepte', reponse_libelle = 'J''accepte la proposition d''honoraires ci-dessus', reponse_le = now();
+select pg_temp.ok((select reponse = 'accepte' from public.chartes_honoraires), 'le serveur enregistre la réponse du coupon');
+-- un seul rattachement par dossier (rapport_id unique)
+do $$ begin
+  insert into public.chartes_honoraires (rapport_id, statut, methode) select id, 'SUGGEREE', 'NOM' from public.rapports;
+  raise exception 'ÉCHEC (accepté à tort) : deux rattachements pour le même dossier';
+exception when unique_violation then null;
+end $$;
+reset role;
+
+-- stockage : les courriers (préfixe « chartes/ », sans identifiant de visiteur) ne sont jamais lisibles ni supprimables par un visiteur,
+-- même propriétaire d'un dossier envoyé
+set role service_role;
+insert into storage.objects (bucket_id, name) values ('rapports', 'chartes/901-societe-exemple.docx');
+update public.rapports set statut = 'envoye', chemin_fichier = 'chartes/901-societe-exemple.docx';
+reset role;
+set role authenticated;
+set request.jwt.claim.sub = 'aaaaaaaa-0000-0000-0000-000000000001';
+select pg_temp.ok((select count(*) from storage.objects where bucket_id = 'rapports' and name like 'chartes/%') = 0, 'courrier invisible pour un visiteur, dossier envoyé');
+select pg_temp.refus($q$insert into storage.objects (bucket_id, name) values ('rapports', 'chartes/902-faux.docx')$q$, 'dépôt d''un courrier par un visiteur');
+delete from storage.objects where bucket_id = 'rapports' and name like 'chartes/%';
+reset role;
+select pg_temp.ok((select count(*) from storage.objects where bucket_id = 'rapports' and name like 'chartes/%') = 1, 'courrier non supprimable par un visiteur');
+set role service_role;
+delete from storage.objects where bucket_id = 'rapports';
+reset role;
+
+-- le bucket « rapports » accepte l'agenda .ics du planning (avant : seulement docx, pdf et markdown, le .ics n'était pas stocké)
+select pg_temp.ok((select allowed_mime_types from storage.buckets where id = 'rapports') @> array['text/calendar'], 'bucket rapports : text/calendar accepté');
+select pg_temp.ok((select allowed_mime_types from storage.buckets where id = 'rapports') @>
+  array['application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/pdf', 'text/markdown'],
+  'bucket rapports : docx, pdf et markdown toujours acceptés');
+
+-- supprimer un dossier (purge à 30 jours, effacement par le visiteur) ne supprime pas le rattachement : la réponse du client survit
+set role service_role;
+delete from public.rapports;
+select pg_temp.ok((select rapport_id is null and reponse = 'accepte' and reference = 'DCK/HON-2027/n°901' and raison_sociale = 'SOCIETE EXEMPLE' and statut = 'CONFIRMEE'
+                     from public.chartes_honoraires where id = 'e0000000-0000-0000-0000-000000000901'),
+  'dossier supprimé : le rattachement et la réponse sont conservés, rapport_id passe à null (pas de cascade)');
+-- supprimer un courrier du catalogue conserve aussi le rattachement et ses instantanés (référence, raison sociale)
+delete from public.chartes_catalogue where id = 'c0000000-0000-0000-0000-000000000901';
+select pg_temp.ok((select catalogue_id is null and reference = 'DCK/HON-2027/n°901' and reponse = 'accepte'
+                     from public.chartes_honoraires where id = 'e0000000-0000-0000-0000-000000000901'),
+  'courrier supprimé du catalogue : le rattachement conserve sa référence et sa réponse');
+delete from public.chartes_honoraires where id = 'e0000000-0000-0000-0000-000000000901';
+select pg_temp.ok((select count(*) from public.chartes_honoraires) = 0, 'le serveur supprime un rattachement');
+reset role;
 -- ---------------------------------------------------------------- portefeuille JPO et tarifs 2027 : serveur uniquement
 select pg_temp.ok((select count(*) from public.offre_tarifs where prix_mensuel is null) = 5, 'cinq applications, prix à compléter');
 set role service_role;

@@ -40,7 +40,7 @@
 <header style="position: sticky; top: 0; z-index: 20; background: rgba(255,255,255,0.92); backdrop-filter: blur(14px); border-bottom: 1px solid #E0E0E0">
 <div style="max-width: 1320px; margin: 0 auto; padding: 0 24px; min-height: 68px; display: flex; align-items: center; gap: 16px; flex-wrap: wrap">
 <a href="index.html" style="text-decoration: none; color: #000000"><span style="display: flex; align-items: center; gap: 14px"><img src="assets/img/logo-dc-knowing.png" alt="DC-KNOWING — The bespoke partner" style="height: 34px; width: auto; display: block"><span aria-hidden="true" style="width: 1px; height: 40px; background: #E0E0E0"></span><span class="lockup"><span class="script" style="font-size: 28px; margin-bottom: -10px; position: relative; z-index: 1">Journées</span><span class="wm" style="font-size: 15px">PORTES OUVERTES</span><svg viewBox="0 0 300 44" aria-hidden="true" style="width: 92px; height: auto; display: block; margin-top: 2px"><path d="M8 13 C 90 4, 210 2, 294 6 C 297 8, 293 10, 288 10 C 200 11, 100 16, 10 20 C 4 20, 2 15, 8 13 Z" fill="#000000"></path><path d="M64 38 C 120 27, 190 21, 252 18 C 257 18, 257 21, 252 22 C 190 27, 128 34, 68 42 C 60 43, 58 40, 64 38 Z" fill="#000000"></path></svg></span></span></a>
-<nav aria-label="Espace conseiller" style="display: flex; gap: 4px; padding: 4px; border: 1px solid #E0E0E0; border-radius: 14px; background: #FFFFFF">
+<nav aria-label="Espace conseiller" style="display: flex; flex-wrap: wrap; max-width: 100%; gap: 4px; padding: 4px; border: 1px solid #E0E0E0; border-radius: 14px; background: #FFFFFF">
 <sc-for list="{{views}}" as="v" hint-placeholder-count="2"><button type="button" class="{{v.cls}}" aria-pressed="{{v.pressed}}" onClick="{{v.pick}}">{{v.l}}</button></sc-for>
 </nav>
 <sc-if value="{{showListe}}" hint-placeholder-val="{{true}}">
@@ -72,6 +72,7 @@
 <div style="display: flex; gap: 8px; flex-wrap: wrap">
 <sc-if value="{{showTodoComp}}" hint-placeholder-val="{{false}}"><button type="button" class="btn btn-a btn-sm" onClick="{{todoComp}}">{{aCompleter}} à compléter</button></sc-if>
 <sc-if value="{{showTodoVal}}" hint-placeholder-val="{{false}}"><button type="button" class="btn btn-p btn-sm" onClick="{{todoVal}}">{{aValiderN}} à valider</button></sc-if>
+<sc-if value="{{showTodoCharte}}" hint-placeholder-val="{{false}}"><button type="button" class="btn btn-g btn-sm" onClick="{{todoCharte}}">{{todoCharteL}}</button></sc-if>
 </div>
 </section>
 </sc-if>
@@ -98,8 +99,8 @@
 
 <sc-if value="{{hasRows}}" hint-placeholder-val="{{true}}">
 <div style="overflow-x: auto; border-radius: 16px; border: 1px solid #E0E0E0">
-<table class="t">
-<thead><tr><th scope="col">Heure</th><th scope="col">Entreprise</th><th scope="col">Type</th><th scope="col">Statut</th><th scope="col">Performance</th><th scope="col">Conformité</th><th scope="col">Données</th><th scope="col">Entretien</th><th scope="col" style="position: relative"><span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0)">Actions</span></th></tr></thead>
+<table class="t" style="min-width: 1120px">
+<thead><tr><th scope="col">Heure</th><th scope="col">Entreprise</th><th scope="col">Type</th><th scope="col">Statut</th><th scope="col">Performance</th><th scope="col">Conformité</th><th scope="col">Données</th><th scope="col">Charte</th><th scope="col">Réponse</th><th scope="col">Entretien</th><th scope="col" style="position: relative"><span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0)">Actions</span></th></tr></thead>
 <tbody>
 <sc-for list="{{rows}}" as="r" hint-placeholder-count="6">
 <tr class="{{r.trCls}}">
@@ -113,6 +114,8 @@
 <td><sc-if value="{{r.hasScore}}" hint-placeholder-val="{{true}}"><span style="display: inline-flex; align-items: center; gap: 8px"><b class="m">{{r.perf}}</b><span class="bdg {{r.gpCls}}" style="padding: 1px 8px">{{r.gp}}</span></span></sc-if><sc-if value="{{r.noScore}}" hint-placeholder-val="{{false}}"><span class="muted">—</span></sc-if></td>
 <td><sc-if value="{{r.hasScore}}" hint-placeholder-val="{{true}}"><span style="display: inline-flex; align-items: center; gap: 8px"><b class="m">{{r.conf}}</b><span class="bdg {{r.gcCls}}" style="padding: 1px 8px">{{r.gc}}</span></span></sc-if><sc-if value="{{r.noScore}}" hint-placeholder-val="{{false}}"><span class="muted">—</span></sc-if></td>
 <td class="m" style="font-size: 13px">{{r.couvL}}<sc-if value="{{r.indicatif}}" hint-placeholder-val="{{false}}"><span class="bdg b-warn" style="margin-left: 6px; font-family: 'Plus Jakarta Sans', sans-serif; padding: 1px 8px">indicatif</span></sc-if></td>
+<td><sc-if value="{{r.hasCharte}}" hint-placeholder-val="{{false}}"><span class="bdg {{r.charteCls}}" title="{{r.charteT}}">{{r.charteL}}</span></sc-if><sc-if value="{{r.noCharte}}" hint-placeholder-val="{{true}}"><span class="muted" aria-label="Pas de courrier d’honoraires">—</span></sc-if></td>
+<td><sc-if value="{{r.hasRep}}" hint-placeholder-val="{{false}}"><span class="bdg b-ok" title="{{r.repT}}">{{r.repL}}</span></sc-if><sc-if value="{{r.noRep}}" hint-placeholder-val="{{true}}"><span class="muted" aria-label="Pas de réponse">—</span></sc-if></td>
 <td style="font-size: 13px; font-weight: 600">{{r.entL}}</td>
 <td><button type="button" class="btn btn-g btn-sm" onClick="{{r.open}}" aria-label="{{r.openL}}">Détails</button></td>
 </tr>
@@ -136,7 +139,7 @@
 
 <!-- ========== COMPLÉTER LE DOSSIER ========== -->
 <sc-if value="{{showComp}}" hint-placeholder-val="{{false}}">
-<main style="flex: 1; max-width: 1100px; width: 100%; margin: 0 auto; padding: 24px 24px 120px; display: flex; flex-direction: column; gap: 20px">
+<main style="flex: 1; max-width: 1100px; width: 100%; margin: 0 auto; padding: 24px 24px 220px; display: flex; flex-direction: column; gap: 20px; min-width: 0">
 <div style="display: flex; flex-direction: column; gap: 10px">
 <button type="button" class="btn btn-t btn-sm" onClick="{{comp.back}}" style="align-self: flex-start"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 18l-6-6 6-6"></path></svg>Retour à la liste</button>
 <div><p class="micro muted">{{comp.ref}} · Compléter le dossier</p><h1 style="font-size: clamp(1.5rem, 3vw, 2.1rem); margin-top: 6px">{{comp.nom}}</h1></div>
@@ -148,8 +151,41 @@
 <div class="note up" role="status" style="display: flex; flex-direction: column; gap: 6px">
 <p style="font-size: 14px"><b>Statut : {{comp.stL}}.</b> Les réponses d’origine du client sont conservées ; chaque champ que vous modifiez est marqué « complété par le cabinet » et inscrit au journal d’audit.</p>
 <sc-if value="{{comp.hasManquants}}" hint-placeholder-val="{{false}}"><ul style="margin: 0; padding-left: 18px; font-size: 14px"><sc-for list="{{comp.manquants}}" as="m" hint-placeholder-count="1"><li>Manque : <b>{{m.t}}</b></li></sc-for></ul></sc-if>
-<sc-if value="{{comp.ro}}" hint-placeholder-val="{{false}}"><p style="font-size: 13px; color: #92400E"><b>Lecture seule</b> : votre compte ne peut pas modifier les dossiers.</p></sc-if>
+<sc-if value="{{comp.lecture}}" hint-placeholder-val="{{false}}"><p style="font-size: 13px; color: #92400E"><b>Lecture seule</b> : votre compte ne peut pas modifier les dossiers.</p></sc-if>
 </div>
+
+<sc-if value="{{comp.chb.show}}" hint-placeholder-val="{{false}}">
+<section class="card chb" style="padding: 18px; display: flex; flex-direction: column; gap: 12px; border-radius: 18px" aria-labelledby="{{comp.chb.hid}}">
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap"><h2 id="{{comp.chb.hid}}" class="micro" style="font-family: 'Plus Jakarta Sans', sans-serif">Courrier d’honoraires 2027</h2><span class="bdg {{comp.chb.statCls}}">{{comp.chb.statL}}</span></div>
+<sc-if value="{{comp.chb.hasMatch}}" hint-placeholder-val="{{false}}"><p class="hint">{{comp.chb.matchL}}</p></sc-if>
+<sc-if value="{{comp.chb.hasExpl}}" hint-placeholder-val="{{false}}"><p style="font-size: 14px">{{comp.chb.expl}}</p></sc-if>
+<sc-if value="{{comp.chb.hasRows}}" hint-placeholder-val="{{false}}"><dl style="margin: 0; display: grid; gap: 6px; font-size: 14px"><sc-for list="{{comp.chb.rows}}" as="r" hint-placeholder-count="5"><div style="display: flex; gap: 2px 10px; flex-wrap: wrap"><dt style="min-width: 130px; color: #525252">{{r.l}}</dt><dd style="margin: 0; font-weight: 600; min-width: 0; overflow-wrap: anywhere">{{r.v}}</dd></div></sc-for></dl></sc-if>
+<sc-if value="{{comp.chb.hasAlertes}}" hint-placeholder-val="{{false}}"><div class="note" role="note" style="background: #FEF3C7; border-color: #F2C200"><b>À faire relire dans le courrier</b> : ambiguïtés repérées à l’import.<ul class="chal"><sc-for list="{{comp.chb.alertes}}" as="a" hint-placeholder-count="1"><li>{{a.t}}</li></sc-for></ul></div></sc-if>
+<sc-if value="{{comp.chb.hasRep}}" hint-placeholder-val="{{false}}"><p class="note" style="background: #F2FBF5; border-color: #BBE5C8">Réponse du client au coupon : <b>« {{comp.chb.repL}} »</b><span class="hint" style="display: block">{{comp.chb.repLe}}</span></p></sc-if>
+<sc-if value="{{comp.chb.regen}}" hint-placeholder-val="{{false}}"><p class="note" role="status"><b>Régénérez le rapport pour mettre à jour la page 5.</b> Le dossier est repassé à « À compléter » après ce changement de courrier.</p></sc-if>
+<sc-if value="{{comp.chb.hasInfo}}" hint-placeholder-val="{{false}}"><p class="hint">{{comp.chb.info}}</p></sc-if>
+<sc-if value="{{comp.chb.hasActs}}" hint-placeholder-val="{{false}}"><div style="display: flex; gap: 8px; flex-wrap: wrap"><sc-for list="{{comp.chb.acts}}" as="a" hint-placeholder-count="3"><button type="button" class="btn btn-sm wrap {{a.cls}}" onClick="{{a.pick}}" disabled="{{a.dis}}">{{a.l}}</button></sc-for></div></sc-if>
+<sc-if value="{{comp.chb.chooser.open}}" hint-placeholder-val="{{false}}">
+<div class="fld" style="gap: 8px; padding: 12px; border: 1.5px dashed #000000; border-radius: 14px">
+<label class="lbl" for="{{comp.chb.hid}}-sel">Courrier à rattacher à ce dossier</label>
+<select id="{{comp.chb.hid}}-sel" class="in" value="{{comp.chb.chooser.pick}}" onChange="{{comp.chb.chooser.on}}"><sc-for list="{{comp.chb.chooser.opts}}" as="o" hint-placeholder-count="3"><option value="{{o.v}}">{{o.t}}</option></sc-for></select>
+<sc-if value="{{comp.chb.chooser.hasNote}}" hint-placeholder-val="{{false}}"><p class="hint">{{comp.chb.chooser.note}}</p></sc-if>
+<div style="display: flex; gap: 8px; flex-wrap: wrap"><button type="button" class="btn btn-p btn-sm wrap {{comp.chb.chooser.useCls}}" onClick="{{comp.chb.chooser.use}}" disabled="{{comp.chb.chooser.useDis}}">Utiliser ce courrier</button><button type="button" class="btn btn-g btn-sm wrap" onClick="{{comp.chb.chooser.cancel}}">Annuler</button></div>
+</div>
+</sc-if>
+<sc-if value="{{comp.chb.hasErr}}" hint-placeholder-val="{{false}}"><p class="hint e" role="alert">{{comp.chb.err}}</p></sc-if>
+</section>
+</sc-if>
+
+<sc-if value="{{comp.hon.show}}" hint-placeholder-val="{{false}}">
+<section class="card chb hon" style="padding: 18px; display: flex; flex-direction: column; gap: 12px; border-radius: 18px" aria-labelledby="{{comp.hon.hid}}">
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap"><h2 id="{{comp.hon.hid}}" class="micro" style="font-family: 'Plus Jakarta Sans', sans-serif">Honoraire 2027 calculé</h2><span class="bdg {{comp.hon.statCls}}">{{comp.hon.statL}}</span></div>
+<sc-if value="{{comp.hon.hasRows}}" hint-placeholder-val="{{false}}"><dl style="margin: 0; display: grid; gap: 6px; font-size: 14px"><sc-for list="{{comp.hon.rows}}" as="r" hint-placeholder-count="4"><div style="display: flex; gap: 2px 10px; flex-wrap: wrap"><dt style="min-width: 130px; color: #525252">{{r.l}}</dt><dd style="margin: 0; font-weight: 600; min-width: 0; overflow-wrap: anywhere">{{r.v}}</dd></div></sc-for></dl></sc-if>
+<sc-if value="{{comp.hon.hasTotal}}" hint-placeholder-val="{{false}}"><div class="hon-total"><span class="hon-k">Honoraire annuel 2027</span><b class="hon-v m">{{comp.hon.annuel}}</b><span class="hon-m"><sc-if value="{{comp.hon.hasMensuel}}" hint-placeholder-val="{{false}}"><span>{{comp.hon.mensuel}}</span></sc-if><sc-if value="{{comp.hon.min}}" hint-placeholder-val="{{false}}"><span class="bdg b-warn">Minimum appliqué</span></sc-if></span></div></sc-if>
+<sc-if value="{{comp.hon.hasText}}" hint-placeholder-val="{{false}}"><p class="note" style="font-weight: 600">{{comp.hon.text}}</p></sc-if>
+<sc-if value="{{comp.hon.hasHint}}" hint-placeholder-val="{{false}}"><p class="hint">{{comp.hon.hint}}</p></sc-if>
+</section>
+</sc-if>
 
 <sc-if value="{{comp.hasAvis}}" hint-placeholder-val="{{false}}">
 <section class="card" style="padding: 20px; display: flex; flex-direction: column; gap: 10px" aria-label="{{comp.avisT}}">
@@ -165,7 +201,9 @@
 <sc-for list="{{sec.fields}}" as="f" hint-placeholder-count="4">
 <div class="fld">
 <span class="lbl" id="l-{{f.k}}">{{f.l}}<sc-if value="{{f.cab}}" hint-placeholder-val="{{false}}"><span class="bdg b-acc cmp-flag">Complété par le cabinet</span></sc-if><sc-if value="{{f.pend}}" hint-placeholder-val="{{false}}"><span class="bdg b-run cmp-flag">À enregistrer</span></sc-if></span>
-<sc-if value="{{f.isText}}" hint-placeholder-val="{{false}}"><input class="in" aria-labelledby="l-{{f.k}}" value="{{f.v}}" onChange="{{f.on}}" disabled="{{f.ro}}" placeholder="{{f.ph}}"></sc-if>
+<sc-if value="{{f.isText}}" hint-placeholder-val="{{false}}"><div class="{{f.wrap}}"><input class="in {{f.cls}}" aria-labelledby="l-{{f.k}}" aria-describedby="{{f.desc}}" inputMode="{{f.im}}" autoComplete="{{f.ac}}" value="{{f.v}}" onChange="{{f.on}}" disabled="{{f.ro}}" placeholder="{{f.ph}}"><sc-if value="{{f.per}}" hint-placeholder-val="{{false}}"><select class="in amt-per" aria-label="{{f.perL}}" value="{{f.perV}}" onChange="{{f.perOn}}" disabled="{{f.ro}}"><sc-for list="{{f.perOpts}}" as="o" hint-placeholder-count="2"><option value="{{o.v}}">{{o.t}}</option></sc-for></select></sc-if></div>
+<sc-if value="{{f.hint}}" hint-placeholder-val="{{false}}"><span id="{{f.hintId}}" class="hint">{{f.hint}}</span></sc-if>
+<sc-if value="{{f.hasErr}}" hint-placeholder-val="{{false}}"><span id="{{f.errId}}" class="hint e" role="alert">{{f.err}}</span></sc-if></sc-if>
 <sc-if value="{{f.isArea}}" hint-placeholder-val="{{false}}"><textarea class="in" aria-labelledby="l-{{f.k}}" maxLength="200" value="{{f.v}}" onChange="{{f.on}}" disabled="{{f.ro}}"></textarea></sc-if>
 <sc-if value="{{f.isSelect}}" hint-placeholder-val="{{false}}"><select class="in" aria-labelledby="l-{{f.k}}" value="{{f.v}}" onChange="{{f.on}}" disabled="{{f.ro}}"><sc-for list="{{f.opts}}" as="o" hint-placeholder-count="4"><option value="{{o.v}}">{{o.t}}</option></sc-for></select></sc-if>
 <sc-if value="{{f.isChips}}" hint-placeholder-val="{{false}}"><div role="group" aria-labelledby="l-{{f.k}}" style="display: flex; flex-wrap: wrap; gap: 6px"><sc-for list="{{f.opts}}" as="o" hint-placeholder-count="3"><button type="button" class="{{o.cls}}" aria-pressed="{{o.pressed}}" onClick="{{o.pick}}" disabled="{{f.ro}}">{{o.t}}</button></sc-for></div></sc-if>
@@ -219,12 +257,101 @@
 <button type="button" class="btn btn-g {{comp.saveCls}}" onClick="{{comp.save}}" disabled="{{comp.saveDis}}">Enregistrer les compléments</button>
 <sc-if value="{{comp.isComp}}" hint-placeholder-val="{{false}}"><button type="button" class="btn btn-a {{comp.genCls}}" onClick="{{comp.generer}}" disabled="{{comp.ro}}">Générer le rapport</button></sc-if>
 <sc-if value="{{comp.isVal}}" hint-placeholder-val="{{false}}">
+<sc-if value="{{comp.hasValWhy}}" hint-placeholder-val="{{false}}"><p class="hint e" id="comp-val-why" style="flex: 1 1 280px; margin-right: auto">{{comp.valWhy}}</p></sc-if>
 <button type="button" class="btn btn-g" onClick="{{comp.openReport}}">Relire le rapport</button>
-<button type="button" class="btn btn-p {{comp.validerCls}}" onClick="{{comp.valider}}" disabled="{{comp.ro}}">Valider l’envoi au client</button>
+<button type="button" class="btn btn-p {{comp.validerCls}}" onClick="{{comp.valider}}" disabled="{{comp.valDis}}" aria-describedby="{{comp.valDesc}}">Valider l’envoi au client</button>
 </sc-if>
 </div>
 </div>
 </sc-if>
+</main>
+</sc-if>
+
+<!-- ========== CHARTES D'HONORAIRES ========== -->
+<sc-if value="{{showChartes}}" hint-placeholder-val="{{false}}">
+<main style="flex: 1; max-width: 1320px; width: 100%; margin: 0 auto; padding: 28px 24px 48px; display: flex; flex-direction: column; gap: 22px; min-width: 0">
+<div style="display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap">
+<div><p class="micro">Honoraires 2027</p><h1 style="font-size: clamp(1.6rem, 3vw, 2.25rem); margin-top: 6px">Chartes d’honoraires</h1></div>
+<button type="button" class="btn btn-g btn-sm {{chartes.refreshCls}}" onClick="{{chartes.refresh}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.5-5.8M20 4v5h-5"></path></svg>Actualiser</button>
+</div>
+
+<div class="note up" style="display: flex; flex-direction: column; gap: 6px">
+<p style="font-size: 14px"><b>Courriers d’honoraires 2027 du cabinet.</b> Quand un ancien client dépose un dossier, son courrier est retrouvé par e-mail, NCC ou nom ; le collaborateur le confirme avant « Valider l’envoi », puis le client le reçoit avec son rapport et son planning.</p>
+<sc-if value="{{chartes.ro}}" hint-placeholder-val="{{false}}"><p style="font-size: 13px; color: #92400E"><b>Lecture seule</b> : vous pouvez consulter le catalogue, pas l’importer ni le modifier.</p></sc-if>
+</div>
+
+<section class="card" style="padding: 20px; display: flex; flex-direction: column; gap: 14px" aria-labelledby="h-imp">
+<h2 id="h-imp" class="micro" style="font-family: 'Plus Jakarta Sans', sans-serif">Importer des courriers</h2>
+<p style="font-size: 14px">Choisissez les courriers Word du cabinet (<b>.docx</b>, plusieurs à la fois) ou une archive <b>.zip</b> qui les contient. Un courrier déjà importé (même référence) est mis à jour. Les fichiers partent par lots de 4 Mo maximum.</p>
+<div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center">
+<label class="btn btn-g fpick" style="position: relative">Choisir des fichiers<input type="file" multiple="{{true}}" accept=".docx,.zip" onChange="{{chartes.pickFiles}}" disabled="{{chartes.ro}}" style="position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%"></label>
+<button type="button" class="btn btn-p {{chartes.importCls}}" onClick="{{chartes.doImport}}" disabled="{{chartes.importDis}}">Importer les courriers</button>
+<sc-if value="{{chartes.hasFiles}}" hint-placeholder-val="{{false}}"><button type="button" class="btn btn-t btn-sm" onClick="{{chartes.clear}}" disabled="{{chartes.importing}}">Vider la sélection</button></sc-if>
+</div>
+<sc-if value="{{chartes.hasFiles}}" hint-placeholder-val="{{false}}">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<p class="hint" role="status"><b>{{chartes.filesL}}</b> prêts à importer.</p>
+<ul class="chfiles"><sc-for list="{{chartes.files}}" as="f" hint-placeholder-count="2"><li><b>{{f.nom}}</b><span class="hint">{{f.taille}}</span></li></sc-for></ul>
+</div>
+</sc-if>
+<sc-if value="{{chartes.hasLot}}" hint-placeholder-val="{{false}}"><p class="hint" role="status"><span class="spin" style="display: inline-block; vertical-align: middle; margin-right: 8px"></span>{{chartes.lot}}</p></sc-if>
+</section>
+
+<sc-if value="{{chartes.hasResult}}" hint-placeholder-val="{{false}}">
+<section class="card" style="padding: 20px; display: flex; flex-direction: column; gap: 14px" aria-labelledby="h-res">
+<h2 id="h-res" class="micro" style="font-family: 'Plus Jakarta Sans', sans-serif">Résultat de l’import</h2>
+<div style="display: flex; gap: 8px; flex-wrap: wrap" role="status"><span class="bdg b-ok">{{chartes.nbCrees}} créé(s)</span><span class="bdg b-dark">{{chartes.nbMaj}} mis à jour</span><span class="bdg b-bad">{{chartes.nbIgn}} ignoré(s)</span></div>
+<sc-if value="{{chartes.hasAlResult}}" hint-placeholder-val="{{false}}"><div class="note" role="alert" style="background: #FEF3C7; border-color: #F2C200"><b>{{chartes.nbAl}} courrier(s) à faire relire.</b> L’import a repéré des ambiguïtés (montant, date, formule) : vérifiez-les dans le courrier Word avant de confirmer un dossier.</div></sc-if>
+<sc-if value="{{chartes.emptyResult}}" hint-placeholder-val="{{false}}"><p class="hint">Aucun courrier n’a été trouvé dans les fichiers envoyés.</p></sc-if>
+<sc-if value="{{chartes.hasImp}}" hint-placeholder-val="{{false}}">
+<ul class="chres"><sc-for list="{{chartes.impRows}}" as="i" hint-placeholder-count="3"><li style="border: 1px solid {{i.border}}; background: {{i.bg}}">
+<div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap"><span class="bdg {{i.statCls}}">{{i.statL}}</span><span class="m" style="font-size: 12px">{{i.ref}}</span><b style="min-width: 0; overflow-wrap: anywhere">{{i.soc}}</b></div>
+<sc-if value="{{i.hasAlertes}}" hint-placeholder-val="{{false}}"><ul class="chal"><sc-for list="{{i.alertes}}" as="a" hint-placeholder-count="1"><li>{{a.t}}</li></sc-for></ul></sc-if>
+</li></sc-for></ul>
+</sc-if>
+<sc-if value="{{chartes.hasIgn}}" hint-placeholder-val="{{false}}">
+<div><h3 class="micro" style="font-family: 'Plus Jakarta Sans', sans-serif">Fichiers ignorés</h3>
+<ul class="chres" style="margin-top: 10px"><sc-for list="{{chartes.ignores}}" as="g" hint-placeholder-count="1"><li style="border: 1px solid #F6C7C7; background: #FEF4F4"><div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap"><span class="bdg b-bad">Ignoré</span><b style="min-width: 0; overflow-wrap: anywhere">{{g.nom}}</b></div><p style="font-size: 13px; margin-top: 4px">{{g.motif}}</p></li></sc-for></ul></div>
+</sc-if>
+</section>
+</sc-if>
+
+<section class="card" style="padding: 18px; display: flex; flex-direction: column; gap: 14px" aria-labelledby="h-cat">
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap">
+<h2 id="h-cat" class="micro" style="font-family: 'Plus Jakarta Sans', sans-serif">Catalogue des courriers</h2>
+<sc-if value="{{chartes.hasListe}}" hint-placeholder-val="{{false}}"><div style="display: flex; gap: 8px; flex-wrap: wrap"><span class="bdg b-dark">{{chartes.total}} courriers</span><span class="bdg b-ok">{{chartes.rattaches}} rattachés à un dossier</span><span class="bdg b-warn">{{chartes.nbAlertes}} avec alerte</span></div></sc-if>
+</div>
+<sc-if value="{{chartes.hasListe}}" hint-placeholder-val="{{false}}"><label style="position: relative; display: block; max-width: 360px"><span style="position: absolute; left: 14px; top: 13px; color: #525252"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg></span><span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0)">Rechercher un courrier</span><input class="in" value="{{chartes.q}}" onChange="{{chartes.onQ}}" placeholder="Référence, société, NCC, e-mail" style="padding-left: 42px"></label></sc-if>
+<sc-if value="{{chartes.loading}}" hint-placeholder-val="{{false}}"><div style="padding: 12px; display: grid; gap: 12px"><div class="sk" style="width: 60%"></div><div class="sk" style="width: 85%"></div><div class="sk" style="width: 40%"></div></div></sc-if>
+<sc-if value="{{chartes.none}}" hint-placeholder-val="{{false}}"><div class="note">Aucun courrier dans le catalogue pour le moment. Importez les courriers Word du cabinet ci-dessus.</div></sc-if>
+<sc-if value="{{chartes.noRows}}" hint-placeholder-val="{{false}}"><div class="note">Aucun courrier ne correspond à la recherche.</div></sc-if>
+<sc-if value="{{chartes.hasRows}}" hint-placeholder-val="{{false}}">
+<div style="overflow-x: auto; border-radius: 16px; border: 1px solid #E0E0E0">
+<table class="t top chtab" style="min-width: 1100px">
+<thead><tr><th scope="col">Réf.</th><th scope="col">Société · interlocuteur</th><th scope="col">Type de courrier</th><th scope="col">Honoraire actuel → 2027</th><th scope="col">Date d’effet</th><th scope="col">Socle</th><th scope="col">NCC</th><th scope="col">E-mail</th><th scope="col">Dossiers rattachés</th></tr></thead>
+<tbody>
+<sc-for list="{{chartes.rows}}" as="r" hint-placeholder-count="4">
+<tr>
+<td style="min-width: 130px"><span class="m" style="font-size: 12px; white-space: nowrap; display: block; margin-bottom: 6px">{{r.ref}}</span><button type="button" class="btn btn-g btn-sm" onClick="{{r.dl}}" aria-label="{{r.dlAria}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v12M6 10l6 6 6-6M4 20h16"></path></svg>Télécharger</button></td>
+<td style="min-width: 170px"><b>{{r.soc}}</b><span style="display: block; font-size: 12px; color: #525252">{{r.attention}}</span>
+<sc-if value="{{r.hasAlertes}}" hint-placeholder-val="{{false}}"><ul class="chal"><sc-for list="{{r.alertes}}" as="a" hint-placeholder-count="1"><li>{{a.t}}</li></sc-for></ul></sc-if></td>
+<td><span class="bdg b-info">{{r.typeL}}</span></td>
+<td style="min-width: 160px; font-size: 13px; font-weight: 600"><sc-for list="{{r.lines}}" as="l" hint-placeholder-count="1"><div>{{l.t}}</div></sc-for></td>
+<td style="font-size: 13px">{{r.effet}}</td>
+<td style="font-size: 13px">{{r.socleL}}</td>
+<td style="min-width: 120px"><input class="{{r.nccCls}}" value="{{r.nccV}}" onChange="{{r.onNcc}}" onKeyDown="{{r.onKey}}" aria-label="{{r.nccAria}}" placeholder="1234567A" maxLength="12" autoComplete="off" disabled="{{r.ro}}" style="min-height: 38px"></td>
+<td style="min-width: 190px"><input type="email" class="{{r.emCls}}" value="{{r.emV}}" onChange="{{r.onEm}}" onKeyDown="{{r.onKey}}" aria-label="{{r.emAria}}" placeholder="contact@exemple.ci" autoComplete="off" disabled="{{r.ro}}" style="min-height: 38px">
+<sc-if value="{{r.hasErr}}" hint-placeholder-val="{{false}}"><p class="hint e" role="alert" style="margin-top: 6px">{{r.err}}</p></sc-if>
+<sc-if value="{{r.dirty}}" hint-placeholder-val="{{false}}"><button type="button" class="btn btn-p btn-sm {{r.saveCls}}" onClick="{{r.save}}" disabled="{{r.saveDis}}" style="margin-top: 8px">Enregistrer</button></sc-if></td>
+<td style="min-width: 110px"><sc-if value="{{r.noDossiers}}" hint-placeholder-val="{{false}}"><span class="muted">—</span></sc-if><div style="display: flex; gap: 4px; flex-wrap: wrap"><sc-for list="{{r.dossiers}}" as="d" hint-placeholder-count="1"><span class="bdg b-run m" style="font-size: 11px">{{d.t}}</span></sc-for></div></td>
+</tr>
+</sc-for>
+</tbody>
+</table>
+</div>
+<p class="hint">Le NCC et l’e-mail servent à retrouver le courrier d’un client qui s’inscrit : un e-mail identique à celui de la session rattache le courrier d’office, un NCC identique ou un nom proche ne le propose qu’à confirmer.</p>
+</sc-if>
+</section>
 </main>
 </sc-if>
 
@@ -327,6 +454,39 @@
 <div style="padding: 16px; border-radius: 16px; background: #FEF9E7; border: 1px solid #FFD700"><p style="font-size: 14px"><b>Rapport généré, en attente de votre validation.</b> Relisez-le : rapport, honoraires et planning ne partent chez le client qu’après « Valider l’envoi ».</p></div>
 </sc-if>
 
+<sc-if value="{{sel.chb.show}}" hint-placeholder-val="{{false}}">
+<section class="card chb" style="padding: 18px; display: flex; flex-direction: column; gap: 12px; border-radius: 18px" aria-labelledby="{{sel.chb.hid}}">
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap"><h3 id="{{sel.chb.hid}}" class="micro" style="font-family: 'Plus Jakarta Sans', sans-serif">Courrier d’honoraires 2027</h3><span class="bdg {{sel.chb.statCls}}">{{sel.chb.statL}}</span></div>
+<sc-if value="{{sel.chb.hasMatch}}" hint-placeholder-val="{{false}}"><p class="hint">{{sel.chb.matchL}}</p></sc-if>
+<sc-if value="{{sel.chb.hasExpl}}" hint-placeholder-val="{{false}}"><p style="font-size: 14px">{{sel.chb.expl}}</p></sc-if>
+<sc-if value="{{sel.chb.hasRows}}" hint-placeholder-val="{{false}}"><dl style="margin: 0; display: grid; gap: 6px; font-size: 14px"><sc-for list="{{sel.chb.rows}}" as="r" hint-placeholder-count="5"><div style="display: flex; gap: 2px 10px; flex-wrap: wrap"><dt style="min-width: 130px; color: #525252">{{r.l}}</dt><dd style="margin: 0; font-weight: 600; min-width: 0; overflow-wrap: anywhere">{{r.v}}</dd></div></sc-for></dl></sc-if>
+<sc-if value="{{sel.chb.hasAlertes}}" hint-placeholder-val="{{false}}"><div class="note" role="note" style="background: #FEF3C7; border-color: #F2C200"><b>À faire relire dans le courrier</b> : ambiguïtés repérées à l’import.<ul class="chal"><sc-for list="{{sel.chb.alertes}}" as="a" hint-placeholder-count="1"><li>{{a.t}}</li></sc-for></ul></div></sc-if>
+<sc-if value="{{sel.chb.hasRep}}" hint-placeholder-val="{{false}}"><p class="note" style="background: #F2FBF5; border-color: #BBE5C8">Réponse du client au coupon : <b>« {{sel.chb.repL}} »</b><span class="hint" style="display: block">{{sel.chb.repLe}}</span></p></sc-if>
+<sc-if value="{{sel.chb.regen}}" hint-placeholder-val="{{false}}"><p class="note" role="status"><b>Régénérez le rapport pour mettre à jour la page 5.</b> Le dossier est repassé à « À compléter » après ce changement de courrier.</p></sc-if>
+<sc-if value="{{sel.chb.hasInfo}}" hint-placeholder-val="{{false}}"><p class="hint">{{sel.chb.info}}</p></sc-if>
+<sc-if value="{{sel.chb.hasActs}}" hint-placeholder-val="{{false}}"><div style="display: flex; gap: 8px; flex-wrap: wrap"><sc-for list="{{sel.chb.acts}}" as="a" hint-placeholder-count="3"><button type="button" class="btn btn-sm wrap {{a.cls}}" onClick="{{a.pick}}" disabled="{{a.dis}}">{{a.l}}</button></sc-for></div></sc-if>
+<sc-if value="{{sel.chb.chooser.open}}" hint-placeholder-val="{{false}}">
+<div class="fld" style="gap: 8px; padding: 12px; border: 1.5px dashed #000000; border-radius: 14px">
+<label class="lbl" for="{{sel.chb.hid}}-sel">Courrier à rattacher à ce dossier</label>
+<select id="{{sel.chb.hid}}-sel" class="in" value="{{sel.chb.chooser.pick}}" onChange="{{sel.chb.chooser.on}}"><sc-for list="{{sel.chb.chooser.opts}}" as="o" hint-placeholder-count="3"><option value="{{o.v}}">{{o.t}}</option></sc-for></select>
+<sc-if value="{{sel.chb.chooser.hasNote}}" hint-placeholder-val="{{false}}"><p class="hint">{{sel.chb.chooser.note}}</p></sc-if>
+<div style="display: flex; gap: 8px; flex-wrap: wrap"><button type="button" class="btn btn-p btn-sm wrap {{sel.chb.chooser.useCls}}" onClick="{{sel.chb.chooser.use}}" disabled="{{sel.chb.chooser.useDis}}">Utiliser ce courrier</button><button type="button" class="btn btn-g btn-sm wrap" onClick="{{sel.chb.chooser.cancel}}">Annuler</button></div>
+</div>
+</sc-if>
+<sc-if value="{{sel.chb.hasErr}}" hint-placeholder-val="{{false}}"><p class="hint e" role="alert">{{sel.chb.err}}</p></sc-if>
+</section>
+</sc-if>
+
+<sc-if value="{{sel.hon.show}}" hint-placeholder-val="{{false}}">
+<section class="card chb hon" style="padding: 18px; display: flex; flex-direction: column; gap: 12px; border-radius: 18px" aria-labelledby="{{sel.hon.hid}}">
+<div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap"><h3 id="{{sel.hon.hid}}" class="micro" style="font-family: 'Plus Jakarta Sans', sans-serif">Honoraire 2027 calculé</h3><span class="bdg {{sel.hon.statCls}}">{{sel.hon.statL}}</span></div>
+<sc-if value="{{sel.hon.hasRows}}" hint-placeholder-val="{{false}}"><dl style="margin: 0; display: grid; gap: 6px; font-size: 14px"><sc-for list="{{sel.hon.rows}}" as="r" hint-placeholder-count="4"><div style="display: flex; gap: 2px 10px; flex-wrap: wrap"><dt style="min-width: 130px; color: #525252">{{r.l}}</dt><dd style="margin: 0; font-weight: 600; min-width: 0; overflow-wrap: anywhere">{{r.v}}</dd></div></sc-for></dl></sc-if>
+<sc-if value="{{sel.hon.hasTotal}}" hint-placeholder-val="{{false}}"><div class="hon-total"><span class="hon-k">Honoraire annuel 2027</span><b class="hon-v m">{{sel.hon.annuel}}</b><span class="hon-m"><sc-if value="{{sel.hon.hasMensuel}}" hint-placeholder-val="{{false}}"><span>{{sel.hon.mensuel}}</span></sc-if><sc-if value="{{sel.hon.min}}" hint-placeholder-val="{{false}}"><span class="bdg b-warn">Minimum appliqué</span></sc-if></span></div></sc-if>
+<sc-if value="{{sel.hon.hasText}}" hint-placeholder-val="{{false}}"><p class="note" style="font-weight: 600">{{sel.hon.text}}</p></sc-if>
+<sc-if value="{{sel.hon.hasHint}}" hint-placeholder-val="{{false}}"><p class="hint">{{sel.hon.hint}}</p></sc-if>
+</section>
+</sc-if>
+
 <sc-if value="{{sel.hasAlerts}}" hint-placeholder-val="{{false}}">
 <div><h3 class="micro" style="font-family: 'Plus Jakarta Sans', sans-serif">Alertes</h3>
 <ul style="list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px">
@@ -354,9 +514,9 @@
 
 <div style="padding: 16px 24px; border-top: 1px solid #E0E0E0; display: flex; gap: 10px; flex-wrap: wrap">
 <sc-if value="{{sel.isComp}}" hint-placeholder-val="{{false}}"><button type="button" class="btn btn-a" onClick="{{openComp}}">Compléter le dossier</button></sc-if>
-<sc-if value="{{sel.isVal}}" hint-placeholder-val="{{false}}"><button type="button" class="btn btn-g" onClick="{{openReport}}">Relire le rapport</button>
+<sc-if value="{{sel.isVal}}" hint-placeholder-val="{{false}}"><sc-if value="{{sel.hasValWhy}}" hint-placeholder-val="{{false}}"><p class="hint e" id="drawer-val-why" style="flex: 1 1 100%">{{sel.valWhy}}</p></sc-if><button type="button" class="btn btn-g" onClick="{{openReport}}">Relire le rapport</button>
 <sc-if value="{{sel.hasPlanning}}" hint-placeholder-val="{{false}}"><button type="button" class="btn btn-g" onClick="{{openPlanning}}">Planning 2027</button></sc-if>
-<button type="button" class="btn btn-p {{validerCls}}" onClick="{{valider}}">Valider l’envoi</button>
+<button type="button" class="btn btn-p {{validerCls}}" onClick="{{valider}}" disabled="{{sel.valDis}}" aria-describedby="{{sel.valDesc}}">Valider l’envoi</button>
 <button type="button" class="btn btn-g" onClick="{{openComp}}">Modifier le dossier</button></sc-if>
 <sc-if value="{{sel.showEnvBtns}}" hint-placeholder-val="{{true}}"><button type="button" class="btn btn-a" onClick="{{openReport}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"></path><circle cx="12" cy="12" r="3"></circle></svg>Ouvrir le rapport</button>
 <sc-if value="{{sel.hasPlanning}}" hint-placeholder-val="{{false}}"><button type="button" class="btn btn-g" onClick="{{openPlanning}}">Planning 2027</button></sc-if>

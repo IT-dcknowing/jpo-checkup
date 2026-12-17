@@ -70,12 +70,12 @@ class Component extends DCLogic {
   initial() {
     return { screen: 'accueil', step: 1, f: this.emptyForm(), files: {}, err: {}, dragSlot: null, modal: null, busy: false, toasts: [],
       stage: 0, logs: [], pct: 0, elapsed: 0, failed: false, done: false, job: '', jobId: null, result: null, count: { p: 0, c: 0 }, confetti: false,
-      rdv: null, slotPick: null, slotDayPick: null, takenBy: {}, dl: null,
+      rdv: null, slotPick: null, slotDayPick: null, takenBy: {}, dl: null, relecture: false, charteBusy: null, charteErr: {}, dlc: null,
       user: null, auth: { step: 'email', email: '', code: '', err: null, busy: false, resendIn: 0, intent: 'diag' }, diags: [], diagsLoading: false, progDay: '2026-12-16' };
   }
   emptyForm() {
     return { typeClient: '', raison: '', ncc: '', secteur: '', effectif: '', commune: '', nom: '', tel: '', jours: [], creneau: '',
-      trancheCa: '', regime: '', forme: '', factures: '', act: {},
+      trancheCa: '', caExact: '', honAct: '', honPer: 'M', regime: '', forme: '', factures: '', act: {},
       obl: {}, fin: { credit: '', mensualite: '', besoin: '', montant: '', factures: '' }, cap: { cat: '', phrase: '' },
       modes: { fichiers: true, saisie: false }, chiffres: {},
       avis: { note: '', reco: '', forts: [], fortsLibre: '', mieux: [], mieuxLibre: '', attentes: '', recontact: '' },
@@ -114,8 +114,8 @@ class Component extends DCLogic {
       if (this.state.screen === 'espace') { this.refreshDiags(); this.startPoll(); } else this.stopPoll();
     }
   }
-  /* Brouillon local : ni le consentement, ni les montants saisis, ni l'avis ne sont conservés sur l'appareil (poste partagé aux JPO) */
-  saveDraft() { try { const { consent, chiffres, avis, attentes, ...rest } = this.state.f; localStorage.setItem('ck_draft', JSON.stringify(rest)); } catch (e) {} }
+  /* Brouillon local : ni le consentement, ni les montants saisis (dont le chiffre d'affaires exact et l'honoraire actuel), ni l'avis ne sont conservés sur l'appareil (poste partagé aux JPO) */
+  saveDraft() { try { const { consent, chiffres, caExact, honAct, avis, attentes, ...rest } = this.state.f; localStorage.setItem('ck_draft', JSON.stringify(rest)); } catch (e) {} }
   loadDraft() { try { const d = JSON.parse(localStorage.getItem('ck_draft')); if (!d) return null;
     const e = this.emptyForm();
     const jours = d.jours || (d.jour ? [d.jour] : []); // brouillon enregistré avant le choix multiple
@@ -139,15 +139,23 @@ class Component extends DCLogic {
     const sf = { ...this.sampleForm(), consent: true };
     const map = {
       'connexion-email': { screen: 'auth' }, 'connexion-code': { screen: 'auth', auth: { ...this.state.auth, step: 'code', email: u.email, resendIn: 24 } },
-      'etape-1': { screen: 'form', step: 1, user: u }, 'etape-2': { screen: 'form', step: 2, user: u, f: sf }, 'etape-3': { screen: 'form', step: 3, user: u, f: sf }, 'etape-4': { screen: 'form', step: 4, user: u, f: sf },
+      'etape-1': { screen: 'form', step: 1, user: u }, 'etape-2': { screen: 'form', step: 2, user: u, f: sf }, 'etape-2-client': { screen: 'form', step: 2, user: u, f: { ...sf, typeClient: 'ACTUEL' } }, 'etape-3': { screen: 'form', step: 3, user: u, f: sf }, 'etape-4': { screen: 'form', step: 4, user: u, f: sf },
       'etape-5': { screen: 'form', step: 5, user: u, f: sf }, 'etape-6': { screen: 'form', step: 6, user: u, f: { ...sf, consent: false } },
       'etape-6-saisie': { screen: 'form', step: 6, user: u, f: { ...sf, consent: false, modes: { fichiers: false, saisie: true } } },
       'etape-6-client': { screen: 'form', step: 6, user: u, f: { ...sf, typeClient: 'ACTUEL', consent: false } },
       'enregistre': { screen: 'enregistre', user: u, f: sf, job: 'JPO-2026-0042' },
-      'espace': { screen: 'espace', user: u, f: sf }, 'programme': { modal: 'programme' }
+      'espace': { screen: 'espace', user: u, f: sf }, 'programme': { modal: 'programme' },
+      /* Courrier d'honoraires 2027 (données fictives) : résultat d'un ancien client, « Mes diagnostics » avec un dossier envoyé et un dossier en relecture, attente après dépôt */
+      'resultat-courrier': { screen: 'resultat', user: u, f: { ...sf, typeClient: 'ACTUEL' }, job: 'JPO-2026-0042', jobId: 'JPO-2026-0042', result: API.demo.diagnostic(true), count: { p: 50, c: 75 } },
+      'espace-courrier': { screen: 'espace', user: u, f: { ...sf, typeClient: 'ACTUEL' } },
+      'relecture': { screen: 'suivi', user: u, f: { ...sf, typeClient: 'ACTUEL' }, job: 'JPO-2026-0043', jobId: 'JPO-2026-0043', relecture: true, stage: 4, pct: 95, elapsed: 12000, logs: [{ id: 1, time: '00:01', text: 'Rapport généré · en attente de la validation d’un conseiller avant tout envoi', kind: '' }] }
     };
+    if (e === 'espace-courrier') API.demo.espace();
     if (map[e]) this.setState(map[e]);
   }
+  /* Dossiers déposés sur cet appareil par un ancien client : le serveur n'annonce pas toujours le type, ce repère n'ajuste que des textes d'attente */
+  retiensAncien(id) { try { const l = JSON.parse(localStorage.getItem('ck_anciens')) || []; if (!l.includes(id)) localStorage.setItem('ck_anciens', JSON.stringify([...l, id].slice(-30))); } catch (e) {} }
+  etaitAncien(id) { try { return (JSON.parse(localStorage.getItem('ck_anciens')) || []).includes(id); } catch (e) { return false; } }
 
   clearT() { this.timers.forEach((t) => { clearTimeout(t); clearInterval(t); }); this.timers = []; }
   later(fn, ms) { const t = setTimeout(fn, ms); this.timers.push(t); return t; }
@@ -184,6 +192,16 @@ class Component extends DCLogic {
     this.setState((s) => ({ f: { ...s.f, chiffres: { ...s.f.chiffres, [k]: propre } } }));
   }
   nombre(v) { const t = String(v == null ? '' : v).replace(/\s/g, ''); if (t === '' || t === '-') return null; const n = Number(t); return Number.isFinite(n) ? Math.round(n) : null; }
+  /* Chiffre d'affaires exact (facultatif) : séparateurs de milliers affichés pendant la frappe, curseur conservé, message sans bloquer la suite */
+  setCaExact(e) {
+    const r = this.K.CA_EXACT.saisie(e.target, this.state.f.caExact);
+    this.setState((s) => ({ f: { ...s.f, caExact: r.texte }, err: { ...s.err, caExact: r.erreur || null } }), r.apres);
+  }
+  /* Honoraire payé aujourd'hui au cabinet (facultatif, anciens clients seulement) : mêmes séparateurs et mêmes contrôles que le chiffre d'affaires exact */
+  setHonAct(e) {
+    const r = this.K.HONORAIRE_ACTUEL.saisie(e.target, this.state.f.honAct);
+    this.setState((s) => ({ f: { ...s.f, honAct: r.texte }, err: { ...s.err, honAct: r.erreur || null } }), r.apres);
+  }
   salaries() { const n = Number(this.state.f.effectif); return Number.isInteger(n) && n > 0 ? n : 0; }
   /* Une question d'obligation est posée selon l'effectif, les cases d'activité et le secteur (FNE) */
   oblVisible(bloc, row) {
@@ -246,7 +264,7 @@ class Component extends DCLogic {
       if (e.status === 401) this.expire(); else this.fail(e, 'Impossible de charger vos diagnostics');
     });
   }
-  startPoll() { this.stopPoll(); this.poll = setInterval(() => { if (this.state.diags.some((d) => d.st === 'EN_COURS')) this.refreshDiags(); }, 5000); }
+  startPoll() { this.stopPoll(); this.poll = setInterval(() => { if (this.state.diags.some((d) => d.st === 'EN_COURS' || d.st === 'EN_RELECTURE')) this.refreshDiags(); }, 5000); }
   stopPoll() { if (this.poll) clearInterval(this.poll); this.poll = null; }
   expire() { API.logout(); this.setState({ user: null, screen: 'auth', auth: { ...this.initial().auth, intent: 'espace' } }); this.toast('info', 'Session expirée', 'Reconnectez-vous avec un nouveau code.'); }
 
@@ -355,6 +373,11 @@ class Component extends DCLogic {
       statut_dgi: nsp(f.obl.dgi), statut_cnps: nsp(f.obl.cnps), statut_cmu: nsp(f.obl.cmu),
       obligations, financement, cap_2027, consentement_artci: !!f.consent
     };
+    const caExact = K.CA_EXACT.nombre(f.caExact);  /* entier, ou absent si vide : jamais obligatoire */
+    if (caExact != null) p.ca_exact = caExact;
+    /* Honoraire actuel : demandé aux seuls anciens clients ; si le type de client a changé depuis, le champ masqué n'est pas envoyé. Absent si vide. */
+    const honAct = K.ANCIENS_CLIENTS.includes(f.typeClient) ? K.HONORAIRE_ACTUEL.valeur(f.honAct, f.honPer) : null;
+    if (honAct) p.honoraire_actuel = honAct;
     if (f.modes.saisie && this.aDesChiffres()) {
       const saisie = { N: {}, N1: {} };
       K.CHIFFRES.forEach((g) => g.rows.forEach(([k]) => ['N', 'N1'].forEach((an) => { saisie[an][k] = this.nombre(f.chiffres[k + '.' + an]); })));
@@ -390,7 +413,8 @@ class Component extends DCLogic {
         this.refreshDiags();
         return;
       }
-      this.setState({ rdv: null, busy: false, screen: 'suivi', stage: 0, logs: [], pct: 0, elapsed: 0, failed: false, done: false, job: r.reference || id, jobId: id }, () => this.follow(id));
+      if (f.typeClient === 'ACTUEL' || f.typeClient === 'REACTIVER') this.retiensAncien(id);
+      this.setState({ rdv: null, busy: false, screen: 'suivi', stage: 0, logs: [], pct: 0, elapsed: 0, failed: false, done: false, relecture: false, job: r.reference || id, jobId: id }, () => this.follow(id));
       this.refreshDiags();
     }).catch((e) => {
       this.setState({ busy: false });
@@ -404,7 +428,7 @@ class Component extends DCLogic {
     if (this.unsub) this.unsub();
     this.clearT();
     const start = Date.now();
-    const iv = setInterval(() => { if (!this.state.failed && !this.state.done) this.setState({ elapsed: Date.now() - start }); }, 250);
+    const iv = setInterval(() => { if (!this.state.failed && !this.state.done && !this.state.relecture) this.setState({ elapsed: Date.now() - start }); }, 250);
     this.timers.push(iv);
     const t0 = () => this.fmtT((Date.now() - start) / 1000);
     let rangSon = 0; // un son par étape majeure : Lecture, Analyse, Calcul, Rapport
@@ -424,8 +448,12 @@ class Component extends DCLogic {
         this.toast('bad', 'Diagnostic interrompu', 'Un conseiller va vous rappeler.');
         this.refreshDiags();
       }
+      if (ev.etape === 'EN_RELECTURE') {  // rapport généré : le collaborateur le relit avant tout envoi (anciens clients)
+        this.setState({ relecture: true, pct: 95, stage: 4 });
+        this.refreshDiags();
+      }
       if (ev.etape === 'ENVOYE') {
-        this.setState({ done: true, pct: 100, stage: 5 });
+        this.setState({ done: true, pct: 100, stage: 5, relecture: false });
         API.getDiagnostic(id).then((d) => {
           this.later(() => { Sons.jouer('pret'); this.setState({ screen: 'resultat', result: d, confetti: true, rdv: d && d.entretien ? { jour: d.entretienJour, heure: d.entretien } : null }); this.finish(d); }, 900);
           this.refreshDiags();
@@ -467,6 +495,72 @@ class Component extends DCLogic {
     API.downloadPlanningIcs(id, ref).then((r) => {
       this.toast('info', 'Planning_obligations_2027_' + ref + '.ics', r && r.demo ? 'Mode démo : l’agenda est produit par le serveur.' : 'Ajoutez-le à votre agenda : chaque échéance a un rappel.');
     }).catch((e) => this.fail(e, 'Agenda indisponible'));
+  }
+  /* ---------- Courrier d'honoraires 2027 ---------- */
+  fmtDate(iso) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || '');
+    if (!m) return '';
+    const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'], j = Number(m[3]);
+    return (j === 1 ? '1er' : j) + ' ' + (MOIS[Number(m[2]) - 1] || '') + ' ' + m[1];
+  }
+  fmtLe(iso) {
+    const t = new Date(iso || '');
+    if (isNaN(t)) return '';
+    return this.fmtDate(t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0')) + ' à ' + String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0');
+  }
+  openCharte(id, ref) {
+    this.setState({ dlc: id });
+    API.charteFichier(id, ref).then((r) => {
+      this.setState({ dlc: null });
+      this.toast('info', 'Courrier d’honoraires 2027', r && r.demo ? 'Mode démo : le courrier est produit par le serveur.' : 'Téléchargement lancé : ouvrez le fichier Word reçu.');
+    }).catch((e) => {
+      this.setState((s) => ({ dlc: null, charteErr: { ...s.charteErr, [id]: e.status === 404 ? 'Ce courrier n’est pas (ou plus) disponible. Contactez votre collaborateur.' : e.message } }));
+      if (e.status === 401) this.expire(); else this.fail(e, 'Courrier indisponible');
+    });
+  }
+  /* Réponse au coupon (refaire le choix remplace la réponse précédente) */
+  answerCharte(id, code) {
+    if (this.state.charteBusy) return;
+    this.setState((s) => ({ charteBusy: { id, code }, charteErr: { ...s.charteErr, [id]: null } }));
+    API.charteReponse(id, code).then((r) => {
+      const cur = (this.state.result && this.state.result.id === id ? this.state.result : this.state.diags.find((x) => x.id === id));
+      const x = cur && cur.charte && (cur.charte.coupon || []).find((k) => k.code === code);
+      const rep = (r && r.reponse) || { code, libelle: x ? x.libelle : '', le: new Date().toISOString() };
+      const maj = (d) => (d && d.id === id && d.charte ? { ...d, charte: { ...d.charte, reponse: rep } } : d);
+      this.setState((s) => ({ charteBusy: null, result: maj(s.result), diags: s.diags.map(maj) }));
+      this.toast('ok', 'Réponse enregistrée', 'Vous pouvez la modifier jusqu’à la date limite.');
+    }).catch((e) => {
+      const msg = e.status === 409 ? 'Ce courrier n’est plus ouvert aux réponses en ligne. Contactez votre collaborateur.' : e.status === 422 ? 'Cette réponse ne figure pas sur le coupon de votre courrier. Actualisez la page puis réessayez.' : e.status === 429 ? 'Trop de tentatives. Patientez une minute puis réessayez.' : e.message || 'Votre réponse n’a pas pu être enregistrée. Réessayez dans un instant.';
+      this.setState((s) => ({ charteBusy: null, charteErr: { ...s.charteErr, [id]: msg } }));
+      if (e.status === 401) this.expire(); else this.toast('bad', 'Réponse non enregistrée', msg);
+    });
+  }
+  /* Données d'affichage de la carte « Votre courrier d'honoraires 2027 » ; null si le dossier n'a pas de courrier confirmé */
+  charteVm(d) {
+    const c = d && d.charte;
+    if (!c) return null;
+    const F = (n) => this.fmtF(n).replace(/ F$/, ' F CFA');
+    const rows = [];
+    if (c.formules.length) {
+      if (c.actuel != null) rows.push({ k: 'act', l: 'Honoraire actuel', v: F(c.actuel) });
+      c.formules.forEach((f) => rows.push({ k: 'f' + f.code, l: 'Formule ' + f.code + (f.libelle ? ' · ' + f.libelle : ''), v: f.montant != null ? F(f.montant) : '—' }));
+    } else if (c.actuel != null && c.h2027 != null) rows.push({ k: 'hon', l: 'Honoraire actuel → honoraire 2027', v: F(c.actuel) + ' → ' + F(c.h2027) });
+    else {
+      if (c.actuel != null) rows.push({ k: 'act', l: 'Honoraire actuel', v: F(c.actuel) });
+      if (c.h2027 != null) rows.push({ k: 'h27', l: 'Honoraire 2027', v: F(c.h2027) });
+    }
+    if (c.dateEffet) rows.push({ k: 'eff', l: 'Date d’effet', v: this.fmtDate(c.dateEffet) });
+    const limite = this.fmtDate(c.dateReponse || '2027-01-15');
+    const busy = this.state.charteBusy, occupe = !!busy && busy.id === d.id, rep = c.reponse;
+    const err = (this.state.charteErr || {})[d.id] || '';
+    return {
+      hid: 'h-ch-' + String(d.id).replace(/\W+/g, '-'), ref: c.reference, hasObjet: !!c.objet, objet: c.objet, rows, limite,
+      coupon: c.coupon.map((x) => { const sel = !!rep && rep.code === x.code; return { k: x.code, l: x.libelle, cls: sel ? 'mode on' : 'mode', pressed: sel ? 'true' : 'false', dis: !!busy, pick: () => this.answerCharte(d.id, x.code) }; }),
+      hasCoupon: c.coupon.length > 0, sending: occupe,
+      hasRep: !!rep, repL: rep ? rep.libelle : '', repLe: rep ? this.fmtLe(rep.le) : '',
+      hasErr: !!err, err,
+      dlCls: this.state.dlc === d.id ? 'loading' : '', download: () => this.openCharte(d.id, c.reference), dlAria: 'Télécharger mon courrier d’honoraires 2027 (' + c.reference + ')'
+    };
   }
   goHomeNow() {
     this.clearT(); if (this.unsub) { this.unsub(); this.unsub = null; }
@@ -524,15 +618,19 @@ class Component extends DCLogic {
     const remainMin = Math.max(1, Math.round((6 - s.step) * 0.5 + 0.5));
 
     const pct = s.done ? 100 : Math.min(99, s.pct);
-    const running = s.screen === 'suivi' && !s.failed && !s.done;
-    const stages = K.STAGES.map(([l, d], i) => {
-      const st = s.failed && i === s.stage ? 'fail' : (i < s.stage || s.done) ? 'done' : i === s.stage ? 'cur' : 'todo';
-      return { n: i + 1, l, d, isDone: st === 'done', isCur: st === 'cur', isFail: st === 'fail', isTodo: st === 'todo',
-        border: st === 'cur' ? '#000000' : st === 'fail' ? '#DC2626' : st === 'done' ? '#15803D' : '#E0E0E0', bg: st === 'cur' ? '#FEF9E7' : st === 'fail' ? '#FEE2E2' : '#FFFFFF',
-        dotBg: st === 'done' ? '#15803D' : st === 'cur' ? '#FFD700' : st === 'fail' ? '#DC2626' : '#EDEDED', dotFg: st === 'todo' ? '#525252' : st === 'cur' ? '#000000' : '#FFFFFF', anim: st === 'done' ? 'popin .4s both' : 'none' };
+    /* Ancien client : le collaborateur relit le dossier avant tout envoi (étape « Relecture » à la place de « Envoyé ») */
+    const relecture = s.screen === 'suivi' && s.relecture && !s.failed && !s.done;
+    const ancienSuivi = s.screen === 'suivi' && (f.typeClient === 'ACTUEL' || f.typeClient === 'REACTIVER' || this.etaitAncien(s.jobId));
+    const running = s.screen === 'suivi' && !s.failed && !s.done && !relecture;
+    const stages = K.STAGES.map(([l0, d0], i) => {
+      const last = i === K.STAGES.length - 1, l = last && (relecture || ancienSuivi) ? 'Relecture' : l0, d = last && (relecture || ancienSuivi) ? 'Votre collaborateur valide, puis e-mail' : d0;
+      const st = s.failed && i === s.stage ? 'fail' : relecture && last ? 'wait' : (i < s.stage || s.done) ? 'done' : i === s.stage ? 'cur' : 'todo';
+      return { n: i + 1, l, d, isDone: st === 'done', isCur: st === 'cur', isWait: st === 'wait', isFail: st === 'fail', isTodo: st === 'todo',
+        border: st === 'cur' || st === 'wait' ? '#000000' : st === 'fail' ? '#DC2626' : st === 'done' ? '#15803D' : '#E0E0E0', bg: st === 'cur' || st === 'wait' ? '#FEF9E7' : st === 'fail' ? '#FEE2E2' : '#FFFFFF',
+        dotBg: st === 'done' ? '#15803D' : st === 'cur' || st === 'wait' ? '#FFD700' : st === 'fail' ? '#DC2626' : '#EDEDED', dotFg: st === 'todo' ? '#525252' : st === 'cur' || st === 'wait' ? '#000000' : '#FFFFFF', anim: st === 'done' ? 'popin .4s both' : 'none' };
     });
     const elapsedSec = s.elapsed / 1000;
-    const remainL = s.failed ? 'Traitement arrêté.' : s.done ? 'Terminé : ouverture de vos résultats…' : pct > 0 ? 'Temps restant estimé : environ ' + Math.max(1, Math.ceil((5.5 * 60 * (100 - pct) / 100) / 60)) + ' min' : 'Démarrage de l’analyse…';
+    const remainL = relecture ? 'Rapport généré : il part dès que votre collaborateur l’a relu et validé.' : s.failed ? 'Traitement arrêté.' : s.done ? 'Terminé : ouverture de vos résultats…' : pct > 0 ? 'Temps restant estimé : environ ' + Math.max(1, Math.ceil((5.5 * 60 * (100 - pct) / 100) / 60)) + ' min' : 'Démarrage de l’analyse…';
     const logs = s.logs.map((l) => ({ ...l, color: l.kind === 'bad' ? '#FCA5A5' : l.kind === 'warn' ? '#FCD34D' : l.kind === 'ok' ? '#86EFAC' : '#FFFFFF' }));
     const palette = ['#FFD700', '#000000', '#F2C200', '#FEF9E7', '#262626'];
     const confettiPieces = Array.from({ length: 34 }, (_, i) => ({ x: (i * 37 + 7) % 100, w: 6 + (i % 4) * 2, h: 10 + (i % 3) * 4, bg: palette[i % 5], d: ((i * 13) % 20) / 20 }));
@@ -551,8 +649,10 @@ class Component extends DCLogic {
     const a = s.auth;
     const intentDiag = a.intent === 'diag';
     const grade = (v) => (v >= 80 ? 'A' : v >= 60 ? 'B' : v >= 40 ? 'C' : 'D');
-    const diagRows = s.diags.map((d) => ({ ...d, done: d.st === 'ENVOYE', running: d.st === 'EN_COURS', failed: d.st === 'ERREUR', aCompleter: d.st === 'A_COMPLETER',
-      stL: d.st === 'ENVOYE' ? 'Envoyé' : d.st === 'EN_COURS' ? 'En cours' : d.st === 'A_COMPLETER' ? 'À compléter' : 'À rappeler', stCls: d.st === 'ENVOYE' ? 'b-ok' : d.st === 'EN_COURS' || d.st === 'A_COMPLETER' ? 'b-warn' : 'b-bad',
+    const diagRows = s.diags.map((d) => ({ ...d, done: d.st === 'ENVOYE', running: d.st === 'EN_COURS', relecture: d.st === 'EN_RELECTURE', failed: d.st === 'ERREUR', aCompleter: d.st === 'A_COMPLETER',
+      stL: d.st === 'ENVOYE' ? 'Envoyé' : d.st === 'EN_COURS' ? 'En cours' : d.st === 'EN_RELECTURE' ? 'En relecture' : d.st === 'A_COMPLETER' ? 'À compléter' : 'À rappeler', stCls: d.st === 'ENVOYE' ? 'b-ok' : d.st === 'EN_COURS' || d.st === 'EN_RELECTURE' || d.st === 'A_COMPLETER' ? 'b-warn' : 'b-bad',
+      relectureL: 'Votre dossier est en cours de relecture par votre collaborateur. Vous le recevrez par e-mail' + (d.ancienClient || this.etaitAncien(d.id) ? ', avec votre courrier d’honoraires 2027 le cas échéant.' : '.'),
+      charte: d.st === 'ENVOYE' ? this.charteVm(d) : null, hasCharte: d.st === 'ENVOYE' && !!d.charte,
       gpL: d.perf != null ? d.perf + '/100 (' + (d.gp || grade(d.perf)) + ')' : '', gcL: d.conf != null ? d.conf + '/100 (' + (d.gc || grade(d.conf)) + ')' : '',
       perfAria: 'Performance ' + d.perf + ' sur 100', confAria: 'Conformité ' + d.conf + ' sur 100',
       entL: [d.joursVisite && d.joursVisite.length ? 'visite : ' + d.joursVisite.map((j) => this.K.COURT[j]).join(' · ') : '', d.entretien ? 'entretien ' + (this.K.COURT[d.entretienJour] || '') + ' à ' + d.entretien : 'rapport envoyé par e-mail'].filter(Boolean).join(' · '),
@@ -561,7 +661,7 @@ class Component extends DCLogic {
       download: () => this.openPdf(d.id, d.ref),
       hasPlanning: !!d.planningDispo, planCls: s.dlp === d.id ? 'loading' : '',
       planning: () => this.openPlanning(d.id, d.ref), agenda: () => this.downloadAgenda(d.id, d.ref),
-      follow: () => this.setState({ screen: 'suivi', job: d.ref, jobId: d.id, stage: 0, logs: [], pct: d.pct || 0, failed: false, done: false }, () => this.follow(d.id)) }));
+      follow: () => this.setState({ screen: 'suivi', job: d.ref, jobId: d.id, stage: 0, logs: [], pct: d.pct || 0, failed: false, done: false, relecture: false }, () => this.follow(d.id)) }));
     const nm = (f.nom || '').trim();
     const firstName = nm ? nm.split(' ')[0] : (userEmail ? userEmail.split('@')[0].split(/[._-]/)[0].replace(/^\w/, (c) => c.toUpperCase()) : '');
     const DOTS = { diag: 'hl2', panel: 'hl3', pleniere: 'hl4' };
@@ -583,7 +683,8 @@ class Component extends DCLogic {
       actions: (r.plan || []).slice(0, 3).map((p) => ({ ...p, cls: prioCls[p.prio] || '', mod: modCls(p.module) })),
       planCount: (r.plan || []).length,
       perfAria: 'Score de performance ' + (r.perf || 0) + ' sur 100', confAria: 'Score de conformité ' + (r.conf || 0) + ' sur 100',
-      indicatif: !!r.indicatif
+      indicatif: !!r.indicatif,
+      charte: this.charteVm(r), hasCharte: !!r.charte
     };
 
     return {
@@ -591,7 +692,10 @@ class Component extends DCLogic {
         enregistre: s.screen === 'enregistre', credit: f.fin.credit === 'OUI', besoinMontant: !!f.fin.besoin && f.fin.besoin !== 'NON', modeFichiers: !!f.modes.fichiers, modeSaisie: !!f.modes.saisie,
         noData: this.aucuneDonnee(), alertes: alertesChiffres.length > 0, avisClient, avisProspect, autreCabinet: f.attentes.comptable === 'autre_cabinet', noOblBloc: oblBlocs.length === 0 },
       ui: {
-        caOpts: opts(K.CA_TR), regimeSel: opts(K.REGIME), formeOpts: opts(K.FORME), factOpts: opts(K.FACT),
+        caOpts: opts(K.CA_TR), caExact: f.caExact, onCaExact: (e) => this.setCaExact(e), caLabel: K.CA_EXACT.LIBELLE, caAide: K.CA_EXACT.AIDE, caErr: err.caExact || '', hasCaErr: !!err.caExact, caDesc: err.caExact ? 'h-caexact h-caexact-err' : 'h-caexact',
+        ancien: K.ANCIENS_CLIENTS.includes(f.typeClient), honAct: f.honAct, onHonAct: (e) => this.setHonAct(e), haLabel: K.HONORAIRE_ACTUEL.LIBELLE, haAide: K.HONORAIRE_ACTUEL.AIDE, haErr: err.honAct || '', hasHaErr: !!err.honAct, haDesc: err.honAct ? 'h-honact h-honact-err' : 'h-honact',
+        honPer: f.honPer, onHonPer: (e) => this.setPath('honPer', e.target.value), haPerLabel: K.HONORAIRE_ACTUEL.LIBELLE_PERIODE, perOpts: opts(K.HONORAIRE_ACTUEL.PERIODES),
+        regimeSel: opts(K.REGIME), formeOpts: opts(K.FORME), factOpts: opts(K.FACT),
         actOpts: K.ACT.map(([k, l]) => { const sel = !!f.act[k]; return { l, cls: sel ? 'seg on' : 'seg', pressed: sel ? 'true' : 'false', pick: () => this.setPath('act.' + k, !sel) }; }),
         oblBlocs,
         finCredit: chips('fin.credit', K.OUI_NON), finBesoin: chips('fin.besoin', K.BESOIN), finFactures: chips('fin.factures', K.OUI_NON),
@@ -616,6 +720,9 @@ class Component extends DCLogic {
       canBack: s.step > 1, noBack: s.step === 1, isLast: s.step === 6, notLast: s.step < 6,
       fileCount: fileList.length, fileCountCls: full ? 'b-acc' : fileList.length ? 'b-ok' : '',
       failed: s.failed, failMsg: s.failMsg || 'Votre diagnostic n’a pas pu être produit automatiquement.', allDone: s.done && s.screen === 'suivi', elapsedL: this.fmtT(elapsedSec), remainL,
+      relecture, notRelecture: !relecture, ancienSuivi, sendWord: ancienSuivi || relecture ? 'envoi après relecture à' : 'envoi à',
+      relectureL: 'Vous le recevrez par e-mail' + (ancienSuivi ? ', avec votre courrier d’honoraires 2027 le cas échéant.' : '.'),
+      asideAttente: ancienSuivi || relecture ? 'Votre collaborateur relit votre dossier avant l’envoi. Vous recevez ensuite votre rapport par e-mail (avec votre courrier d’honoraires 2027 le cas échéant) ; il se range aussi dans « Mes diagnostics ».' : 'Le rapport arrive par e-mail et se range dans « Mes diagnostics », où vous pouvez suivre l’analyse.',
       barCls: running ? 'stripes' : '', barColor: s.failed ? '#DC2626' : s.done ? '#15803D' : '#FFD700',
       job: s.job, entreprise: f.raison || 'Votre entreprise', emailShown: userEmail || 'votre adresse e-mail', telShown: f.tel || 'votre numéro',
       count: s.count, confetti: s.confetti,

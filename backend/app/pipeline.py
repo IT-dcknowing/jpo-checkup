@@ -8,6 +8,7 @@ import tempfile
 from pathlib import Path
 
 from . import antivirus, report, saisie, satisfaction
+from . import chartes_etablies as chartes
 from .anonymize import anonymize
 from .comprehension import comprendre
 from .config import Settings
@@ -59,7 +60,7 @@ def build_data(form: DepotForm, ref: str, ia: dict, mode_donnees: str = "fichier
                        "jour_evenement": form.jour_evenement, "reference_job": ref},
         "formulaire": {"regime_fiscal_declare": form.regime_fiscal, "fne": form.fne, "tva_exoneree": form.tva_exoneree,
                        "commune": form.commune, "forme_juridique": form.forme_juridique, "tranche_ca": form.tranche_ca,
-                       "factures_mois": form.factures_mois, "activite": form.activite.model_dump(), "obligations": dict(form.obligations),
+                       "ca_exact": form.ca_exact, "honoraire_actuel": form.honoraire_actuel, "factures_mois": form.factures_mois, "activite": form.activite.model_dump(), "obligations": dict(form.obligations),
                        "financement": form.financement.model_dump() if form.financement else None,
                        "cap_2027": form.cap_2027.model_dump() if form.cap_2027 else None, "mode_donnees": mode_donnees,
                        "type_client": form.type_client},
@@ -246,6 +247,21 @@ class Pipeline:
             return False
         return bool(ligne and satisfaction.est_reponse(ligne))
 
+    def _charte(self, job: dict) -> dict | None:
+        """Courrier d'honoraires CONFIRMÉ d'un ancien client, repris tel quel à la page 5 du rapport (None : texte habituel).
+        Le rattachement est rafraîchi d'abord (e-mail, NCC, nom) sans jamais défaire une décision d'un collaborateur ; une panne à
+        ce stade est journalisée. La lecture du courrier confirmé, elle, n'est pas avalée : un rapport sans la page prévue serait faux."""
+        if not chartes.est_ancien_client(job):
+            return None
+        try:
+            chartes.rattacher(self.db, job)
+        except Exception:  # noqa: BLE001
+            log.exception("job %s : rattachement au courrier d'honoraires non rafraîchi", job["id"])
+        ligne = self.db.charte_de(job["id"])
+        if not ligne or ligne["statut"] != "CONFIRMEE" or not ligne["catalogue_id"]:
+            return None
+        return chartes.donnees_rapport(ligne, self.db.catalogue_entree(ligne["catalogue_id"]))
+
     def _planning(self, job_id: str, ref: str, data: dict, tmp: Path, base: str) -> int | None:
         """Planning des obligations 2027 complet (Word) et son agenda (.ics), rangés à côté du rapport sous `<base>-planning.docx` et
         `<base>-planning.ics`. Renvoie le nombre d'échéances, ou None si le planning n'a pas pu être produit : le rapport part alors sans
@@ -266,9 +282,13 @@ class Pipeline:
 
         # dossier passé par « à compléter » ou généré par un conseiller : le rapport attend sa validation, et le journal, que le
         # visiteur peut relire, ne dit rien des résultats
-        validation = bool(job["donnees"].get("validation_requise"))
+        # (tout ancien client y passe : un dossier déposé avant cette règle l'y est mis ici)
+        validation = bool(job["donnees"].get("validation_requise")) or chartes.est_ancien_client(job)
+        if validation and not job["donnees"].get("validation_requise"):
+            self.db.update_job(job_id, validation_requise=True)
         self._log(job_id, "CALCUL", 51, "Indicateurs calculés (SYSCOHADA révisé)")
         data = build_data(form, ref, saved["ia"], job["mode_donnees"])
+        data["charte"] = self._charte(job)
         data["formulaire"]["avis_donne"] = self._avis_donne(job_id, form.type_client)
         faits = report.compute(self.s, data)
         self.db.update_job(job_id, score_performance=faits["score_performance"], grade_performance=faits["grade_performance"],
@@ -287,8 +307,10 @@ class Pipeline:
             self.sb.upload("rapports", f"{base}.md", res.md.read_bytes(), "text/markdown")
             nb_planning = self._planning(job_id, ref, data, Path(tmp), base)
         plan = res.resume.get("plan", [])
-        self.db.update_job(job_id, docx_path=f"{base}.docx", md_path=f"{base}.md", pages=res.pages, plan_action=plan,
-                           **({"resume": {**faits["resume"], "planning": nb_planning}} if nb_planning else {}))
+        # le résumé est remplacé en bloc (db.update_job) : toutes ses clés sont réécrites ici, sans en perdre aucune. L'honoraire calculé
+        # est refait à chaque génération (None : courrier d'honoraires confirmé) ; le planning n'y figure que s'il a été produit.
+        resume = {**faits["resume"], "honoraire_calcule": res.resume.get("honoraire_calcule"), **({"planning": nb_planning} if nb_planning else {})}
+        self.db.update_job(job_id, docx_path=f"{base}.docx", md_path=f"{base}.md", pages=res.pages, plan_action=plan, resume=resume)
         self._log(job_id, "RAPPORT", 80, "Plan d'action établi" if validation else
                   f"Plan d'action : {len(plan)} action{'s' if len(plan) > 1 else ''} priorisée{'s' if len(plan) > 1 else ''}")
         self._log(job_id, "RAPPORT", 88, "Rapport Word généré" if validation else "Rapport Word généré · envoi de l'e-mail")

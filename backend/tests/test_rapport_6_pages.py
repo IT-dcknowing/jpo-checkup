@@ -40,6 +40,23 @@ def donnees(**formulaire) -> dict:
     return d
 
 
+COUPON_COURT = [{"code": "accepte", "libelle": "J'accepte la proposition d'honoraires ci-dessus"},
+                {"code": "entretien", "libelle": "Je souhaite un entretien avant de répondre"}]
+COUPON_LONG = [{"code": "pris_connaissance", "libelle": "J'ai pris connaissance de la proposition d'honoraires ci-dessus et je l'accepte sans réserve"},
+               {"code": "formule_a", "libelle": "Je retiens la formule A du courrier d'honoraires du cabinet pour l'année 2027"},
+               {"code": "entretien", "libelle": "Je souhaite un entretien avec mon collaborateur avant de répondre à ce courrier"}]
+
+
+def courrier(**valeurs) -> dict:
+    """Courrier d'honoraires fictif tel que la page 5 le reçoit (chartes_etablies.donnees_rapport) : montants inventés pour le test."""
+    base = {"reference": "DCK/HON-2027/n°901", "type_courrier": "HAUSSE", "honoraire_actuel": 111_000, "honoraire_2027": 133_000, "formules": None,
+            "date_effet": "2027-04-01", "date_reponse": "2027-01-15", "socle": "OFFERT", "coupon": COUPON_COURT}
+    return {**base, **valeurs}
+
+
+FORMULES = [{"code": "A", "libelle": "Périmètre limité", "montant": 91_000}, {"code": "B", "libelle": "Périmètre complet", "montant": 147_000}]
+
+
 def rediger(settings, d: dict, compact: int = 0, avec_ratios: bool = True) -> tuple[str, dict]:
     G, M = report._load_engine(settings)
     d = {**d, "analyse_ratios": report.analyser_ratios(M, d) if avec_ratios else None}  # None : l'analyse a échoué en amont
@@ -301,17 +318,68 @@ def test_page_5_cap_2027_retouche_et_decision(settings):
     assert "Obtenir un crédit pour acheter un camion" in p5 and "dossier de financement" in p5
     assert "| Ce que la mesure a révélé | Ce que nous faisons | Où c'est prévu |" in p5 and "Legal Flow" in p5 and "RH Flow" in p5
     assert "```decision" in p5 and "J'accepte la proposition" in p5 and "Nom et signature du dirigeant" in p5
-    assert "Client actuel : votre courrier remplace la proposition" in p5
+    assert "titre: Votre charte d'honoraires 2027" in p5  # sans courrier confirmé : l'honoraire calculé (voir test_honoraires_calcules.py)
 
 
 def test_page_5_prospect_sans_mention_du_courrier(settings):
-    assert "votre courrier remplace" not in pages(rediger(settings, donnees(type_client="PROSPECT"))[0])[4]
+    p5 = pages(rediger(settings, donnees(type_client="PROSPECT"))[0])[4]
+    assert "votre courrier remplace" not in p5 and "titre: Votre offre DC-KNOWING" in p5
 
 
-def test_aucun_honoraire_ni_offre_inventes(settings):
+def test_aucun_frais_ni_document_d_honoraires_inventes(settings):
     md, _ = rediger(settings, donnees())
-    assert "10 000" not in md and not re.search(r"honoraires[^.\n]*\d\s*F\b", md)
-    assert "proposition d'honoraires 2027" in pages(md)[4]
+    assert "10 000" not in md and "frais d'entrée" not in md.lower() and "additif" not in md
+    assert "proposition d'honoraires" not in md  # le document qu'une ancienne version de la page promettait n'existe pas
+
+
+def test_page_5_courrier_confirme_remplace_la_proposition(settings):
+    d = donnees()
+    d["charte"] = courrier()
+    p5 = pages(rediger(settings, d)[0])[4]
+    assert "titre: Votre courrier d'honoraires 2027" in p5 and "etiquette: Courrier DCK/HON-2027/n°901" in p5
+    assert "ligne: Honoraire mensuel actuel | 111\u00a0000\u00a0F\u00a0CFA" in p5 and "total: Honoraire mensuel 2027 | 133\u00a0000\u00a0F\u00a0CFA" in p5
+    assert "Date d'effet : 1er avril 2027." in p5 and "Réponse attendue au plus tard le 15 janvier 2027." in p5
+    assert "Socle applications : 10 000 F par mois, offert d'avril à juin 2027, à payer dès juillet 2027." in p5
+    assert "cases: J'accepte la proposition d'honoraires ci-dessus | Je souhaite un entretien avant de répondre" in p5
+    assert "Votre proposition d'honoraires 2027" not in p5 and "votre courrier remplace la proposition" not in p5
+    assert "Nom et signature du dirigeant" in p5 and "Je réfléchis" not in p5
+
+
+def test_page_5_courrier_a_deux_formules_et_socle_inclus(settings):
+    d = donnees()
+    d["charte"] = courrier(type_courrier="FORMULES", honoraire_2027=None, formules=FORMULES, socle="INCLUS")
+    p5 = pages(rediger(settings, d)[0])[4]
+    assert "ligne: Formule A · Périmètre limité | 91\u00a0000\u00a0F\u00a0CFA" in p5 and "ligne: Formule B · Périmètre complet | 147\u00a0000\u00a0F\u00a0CFA" in p5
+    assert "total:" not in p5 and "Socle applications : inclus." in p5 and "10 000" not in p5
+
+
+def test_page_5_courrier_ne_dit_que_ce_que_le_courrier_dit(settings):
+    d = donnees()
+    d["charte"] = courrier(type_courrier="MAINTIEN", honoraire_actuel=None, date_effet=None, date_reponse=None, socle="NON_PRECISE")
+    p5 = pages(rediger(settings, d)[0])[4]
+    assert "total: Honoraire mensuel maintenu en 2027 | 133\u00a0000\u00a0F\u00a0CFA" in p5
+    assert "Honoraire mensuel actuel" not in p5 and "Date d'effet" not in p5 and "Réponse attendue" not in p5
+    assert "Socle" not in p5 and "10 000" not in p5
+    d["charte"] = courrier(honoraire_actuel=None, honoraire_2027=None)
+    assert "Le détail de vos honoraires figure dans votre courrier." in pages(rediger(settings, d)[0])[4]
+
+
+def test_page_5_charte_vide_ou_absente_donne_la_meme_page(settings):
+    ref = pages(rediger(settings, donnees())[0])[4]
+    for vide in (None, {}):
+        d = donnees()
+        d["charte"] = vide
+        assert pages(rediger(settings, d)[0])[4] == ref
+    assert "Votre honoraire 2027" in ref and "Honoraire annuel 2027" in ref
+
+
+@pytest.mark.parametrize("compact", [0, 1, 2])
+@pytest.mark.parametrize("variante", ["hausse", "formules"])
+def test_courrier_toujours_six_pages_balisees(settings, variante, compact):
+    d = donnees()
+    d["charte"] = courrier(coupon=COUPON_LONG) if variante == "hausse" else courrier(type_courrier="FORMULES", honoraire_2027=None, formules=FORMULES, coupon=COUPON_LONG)
+    md, _ = rediger(settings, d, compact)
+    assert md.count("===PAGE===") == 5 and md.count("```") % 2 == 0 and "None" not in md
 
 
 def test_page_6_annexe_liste_tous_les_ratios(settings):
@@ -422,20 +490,121 @@ def _outils(settings) -> bool:
     return bool(settings.real_soffice and settings.node_path and any((d / "node_modules" / "docx").exists() for d in (settings.word_dir, settings.project_dir)))
 
 
-@pytest.mark.parametrize("cas", ["saine", "pire"])
+@pytest.mark.parametrize("cas", ["saine", "pire", "courrier", "courrier_formules_pire"])
 def test_rendu_reel_exactement_six_pages(settings, tmp_path, cas):
     if not _outils(settings):
         pytest.skip("Node (avec « npm install ») et LibreOffice sont nécessaires")
     settings.soffice_path = settings.real_soffice
     d = donnees()
-    if cas == "pire":
+    if cas in ("pire", "courrier_formules_pire"):
         d["entreprise"]["effectif"] = 40
         d["formulaire"].update({"obligations": {c: "PAS_FAIT" for c in OBLIGATIONS_CODES}, "activite": {"etablissements": 3, "classee": True, "import_export": True}})
         d["ia"]["conformite"]["dgi"]["statut"] = d["ia"]["conformite"]["cnps"]["statut"] = "EN_RETARD"
+    if cas == "courrier":
+        d["charte"] = courrier(coupon=COUPON_LONG)
+    elif cas == "courrier_formules_pire":  # le plus long : deux formules, socle, date d'effet, trois choix longs, dossier chargé
+        d["charte"] = courrier(type_courrier="FORMULES", honoraire_2027=None, formules=FORMULES, coupon=COUPON_LONG)
     res = report.build_report(settings, d, tmp_path, "Diagnostic_test")
     assert res.pages == 6 and res.pdf and res.pdf.exists()
+    if cas.startswith("courrier"):  # la page 5 reste d'un seul tenant : courrier, choix du coupon et contact sur la même page
+        import pdfplumber
+        with pdfplumber.open(res.pdf) as pdf:
+            texte5 = pdf.pages[4].extract_text() or ""
+        assert "Votre courrier d'honoraires 2027" in texte5 and "Votre décision".upper() in texte5.upper() and "Votre collaborateur vous attend" in texte5
     with zipfile.ZipFile(res.docx) as z:
         texte = z.read("word/document.xml").decode("utf-8")
     for fragment in ("Prise de mesures", "Mesure 01", "Mesure 02", "Mesure 03", "La retouche", "Annexe", "Votre budget minimum 2027", "Votre décision"):
         assert fragment in texte
     assert MENTION_BUDGET in texte
+
+
+# ------------------------------------------------------------------ rendu réel : page 5 avec l'honoraire calculé (sans courrier)
+def sans_espaces_speciaux(texte: str) -> str:
+    return re.sub(r"[\s\u00a0\u202f]+", " ", texte)
+
+
+def cas_honoraire(cas: str) -> tuple[dict, list[str]]:
+    """Dossier du cas et fragments que la page 5 imprimée doit montrer. « pire » : dossier chargé (40 salariés, tout en retard), le plus
+    long des rapports ; « minimum » : le minimum de 60 000 F joue ; « actuel » : l'honoraire actuel du client s'ajoute à la carte."""
+    d = donnees()
+    cr = d["ia"]["compte_resultat"]
+    if cas.endswith("pire"):
+        d["entreprise"]["effectif"] = 40
+        d["formulaire"].update({"obligations": {c: "PAS_FAIT" for c in OBLIGATIONS_CODES}, "activite": {"etablissements": 3, "classee": True, "import_export": True}})
+        d["ia"]["conformite"]["dgi"]["statut"] = d["ia"]["conformite"]["cnps"]["statut"] = "EN_RETARD"
+    if cas.startswith("calcule_ancien"):
+        return d, ["Votre charte d'honoraires 2027", "125 000 000 F CFA", "1 250 000 F CFA", "104 167 F CFA", "lu dans vos documents"]
+    if cas.startswith("minimum"):
+        cr["chiffre_affaires_ht"]["valeur"] = 4_000_000
+        # la ligne « Le minimum annuel s'applique » est une des premières retirées quand le rapport se resserre (dossier chargé)
+        return d, ["Votre charte d'honoraires 2027", "4 000 000 F CFA", "60 000 F CFA", "5 000 F CFA", *([] if cas.endswith("pire") else ["Le minimum annuel s'applique"])]
+    if cas.startswith("actuel_minimum"):  # minimum du barème (60 000) au-dessus d'un honoraire actuel de 48 000 F par an : la carte est calculée
+        cr["chiffre_affaires_ht"]["valeur"] = 4_000_000
+        d["formulaire"]["honoraire_actuel"] = {"montant": 48_000, "periode": "A"}
+        return d, ["Votre charte d'honoraires 2027", "Honoraire actuel", "48 000 F CFA par an", "60 000 F CFA", "5 000 F CFA"]
+    if cas.startswith("actuel"):
+        d["formulaire"]["honoraire_actuel"] = {"montant": 100_000, "periode": "M"}
+        return d, ["Votre charte d'honoraires 2027", "Honoraire actuel", "100 000 F CFA par mois", "1 250 000 F CFA", "104 167 F CFA"]
+    if cas.startswith("inferieur"):  # le barème (1 250 000 par an) donne moins que l'honoraire actuel (2 400 000 par an) : aucun montant écrit
+        d["formulaire"]["honoraire_actuel"] = {"montant": 200_000, "periode": "M"}
+        # la phrase se lit sur deux lignes imprimées, entrecoupée de la carte voisine : on cherche ses deux moitiés
+        return d, ["Votre charte d'honoraires 2027", "sera confirmé avec votre collaborateur", "à partir de votre situation actuelle"]
+    if cas.startswith("prospect"):
+        d["formulaire"].update({"type_client": "PROSPECT", "ca_exact": 125_000_000})
+        return d, ["Aperçu", "Votre offre DC-KNOWING", "1 250 000 F CFA", "que vous avez indiqué"]
+    if cas.startswith("sur_devis"):
+        cr["chiffre_affaires_ht"]["valeur"] = 250_000_000
+        return d, ["sont établis sur devis par votre collaborateur"]
+    d["formulaire"].update({"type_client": "PROSPECT", "ca_exact": 50_000_000})  # écart : 50 M écrits contre 125 M dans les documents
+    return d, ["Aperçu", "sera calculé avec votre collaborateur", "diffère de celui de vos documents"]
+
+
+def page_5_imprimee(pdf_path, attendus: list[str], interdits: tuple[str, ...] = ()) -> None:
+    """La carte, le bloc de décision et le contact sont sur la même page imprimée, et le rapport garde l'annexe en dernière page.
+    Les comparaisons ignorent la casse : les étiquettes des cartes s'impriment en capitales."""
+    import pdfplumber
+    with pdfplumber.open(pdf_path) as pdf:
+        textes = [sans_espaces_speciaux(p.extract_text() or "") for p in pdf.pages]
+    assert len(textes) == 6 and "Annexe" in textes[5]
+    p5 = textes[4].casefold()
+    for fragment in ("Votre décision", "Votre collaborateur vous attend", "Vos deux documents", *attendus):
+        assert fragment.casefold() in p5, fragment
+    for fragment in interdits:
+        assert fragment.casefold() not in p5, fragment
+
+
+CAS_RENDU = ["calcule_ancien", "minimum_pire", "actuel_pire", "actuel_minimum", "inferieur_pire", "prospect", "sur_devis", "ecart"]
+
+
+@pytest.mark.parametrize("cas", CAS_RENDU)
+def test_rendu_reel_honoraire_calcule_six_pages(settings, tmp_path, cas):
+    """Chaque carte de la page 5 (calculée avec ou sans honoraire actuel, au minimum, sur devis, à calculer, honoraire actuel supérieur au
+    barème, prospect, ancien client) : six pages après resserrement (compact 0, 1, 2 essayés tour à tour), page 5 d'un seul tenant."""
+    if not _outils(settings):
+        pytest.skip("Node (avec « npm install ») et LibreOffice sont nécessaires")
+    settings.soffice_path = settings.real_soffice
+    d, attendus = cas_honoraire(cas)
+    res = report.build_report(settings, d, tmp_path, "Diagnostic_test")
+    assert res.pages == 6 and res.pdf and res.pdf.exists()
+    interdits = ("Honoraire annuel 2027", "Barème") if cas.startswith("inferieur") else ()
+    page_5_imprimee(res.pdf, attendus, interdits)
+
+
+@pytest.mark.parametrize("compact", [1, 2])
+@pytest.mark.parametrize("cas", ["actuel_pire", "actuel_minimum"])
+def test_rendu_reel_honoraire_calcule_tient_aux_niveaux_resserres(settings, tmp_path, cas, compact):
+    """Les cartes les plus longues (honoraire actuel, minimum) imprimées aux niveaux resserrés : six pages, page 5 d'un seul tenant.
+    Le niveau 0 n'est pas testé seul : il dépasse six pages avec n'importe quelle carte, y compris un courrier d'honoraires, c'est
+    justement pourquoi build_report resserre (voir test_rendu_reel_exactement_six_pages)."""
+    if not _outils(settings):
+        pytest.skip("Node (avec « npm install ») et LibreOffice sont nécessaires")
+    settings.soffice_path = settings.real_soffice
+    d, attendus = cas_honoraire(cas)
+    G, M = report._load_engine(settings)
+    md, _ = G.rediger({**d, "analyse_ratios": report.analyser_ratios(M, d)}, compact)
+    md_path, docx = tmp_path / "niveau.md", tmp_path / "niveau.docx"
+    md_path.write_text(md, encoding="utf-8")
+    report._render_docx(settings, md_path, docx)
+    pdf = report._to_pdf(settings, docx, tmp_path)
+    assert pdf and report._count_pages(pdf) == 6
+    page_5_imprimee(pdf, attendus)

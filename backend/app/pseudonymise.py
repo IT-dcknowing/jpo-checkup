@@ -54,12 +54,21 @@ def _cell(x) -> str:
     return re.sub(r"\s+", " ", str(x)).strip()
 
 
+# Intitulés des lignes d'un compte de résultat qui donnent le chiffre d'affaires (ou ce qu'il faut en exclure). Ce sont des rubriques
+# comptables, jamais des noms de personnes : les masquer (« [LIBELLÉ] ») empêcherait l'IA de lire le chiffre d'affaires d'une liasse Excel.
+# Toute la cellule doit être l'intitulé (éventuellement suivi d'un repère « (TA+TB) ») : « Vente à M. Dupont » reste masqué.
+RUBRIQUE_CA = re.compile(r"(?:chiffre d.affaires(?: net| ht| hors taxes?)?|ventes? de marchandises|ventes? de produits? fabriqu\w+"
+                         r"|travaux,? (?:et )?services vendus|produits? accessoires|subventions? d.exploitation|autres produits)"
+                         r"(?: ?\([A-Za-z0-9 +\-]{1,30}\))?\.?", re.I)
+
+
 def _neutre(x) -> bool:
-    """Valeur sans risque d'identifier une personne : nombre, date, code court sans lettre minuscule."""
+    """Valeur sans risque d'identifier une personne : nombre, date, code court sans lettre minuscule, rubrique du chiffre d'affaires."""
     if x is None or isinstance(x, (int, float)) or hasattr(x, "isoformat"):
         return True
     s = str(x).strip()
-    return not s or _num(s) is not None or _date(s) is not None or bool(re.fullmatch(r"[A-Z0-9][A-Z0-9 ./_-]{0,11}", s))
+    return (not s or _num(s) is not None or _date(s) is not None or bool(re.fullmatch(r"[A-Z0-9][A-Z0-9 ./_-]{0,11}", s))
+            or bool(RUBRIQUE_CA.fullmatch(re.sub(r"\s+", " ", s))))
 
 
 def _ligne(cells: list[str]) -> str:

@@ -7,6 +7,8 @@
 (function () {
   'use strict';
   var cfg = Object.assign({ apiBase: '/api', mock: true, mockCode: '482913' }, window.CHECKUP_CONFIG || {});
+  var HONORAIRE_ACTUEL_MAX = 100000000000; /* borne du montant de `honoraire_actuel` (formulaire-k.js, backend/app/schemas.py) */
+  var CA_EXACT_MAX = 10000000000000; /* borne du champ `ca_exact` (formulaire-k.js, backend/app/schemas.py) */
 
   var store = {
     get: function (k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } },
@@ -76,7 +78,12 @@
         var data = {};
         try { data = txt ? JSON.parse(txt) : {}; } catch (e) { data = { detail: txt }; }
         if (!r.ok) {
-          var msg = (data && (data.detail && (typeof data.detail === 'string' ? data.detail : data.detail[0] && data.detail[0].msg))) || data.message || ('Erreur ' + r.status);
+          /* detail peut être un texte, une liste d'erreurs de validation, ou un objet { code, message } */
+          var det = data && data.detail, msg = '';
+          if (typeof det === 'string') msg = det;
+          else if (Array.isArray(det)) msg = det[0] && (det[0].msg || (typeof det[0] === 'string' ? det[0] : ''));
+          else if (det && typeof det === 'object') msg = det.message || det.detail || '';
+          msg = msg || (data && data.message) || ('Erreur ' + r.status);
           var err = new Error(msg); err.status = r.status; err.data = data; throw err;
         }
         if (r.status === 202) data._status = 202;
@@ -94,7 +101,8 @@
     }).then(function (r) {
       if (!r.ok) return r.text().then(function (txt) {
         var d = {}; try { d = JSON.parse(txt); } catch (e) {}
-        var err = new Error((d && typeof d.detail === 'string' && d.detail) || 'Erreur ' + r.status); err.status = r.status; throw err;
+        var det = d && d.detail, msg = typeof det === 'string' ? det : (det && typeof det === 'object' && !Array.isArray(det) && det.message) || '';
+        var err = new Error(msg || 'Erreur ' + r.status); err.status = r.status; err.data = d; throw err;
       });
       return r.blob();
     }).then(function (blob) {
@@ -111,11 +119,29 @@
     return parts.length ? '?' + parts.join('&') : '';
   }
 
+  /* Courrier d'honoraires 2027 d'un résumé visiteur (objet `charte`, null tant que le dossier n'est pas envoyé avec un courrier confirmé). */
+  function normalizeCharte(c) {
+    if (!c || typeof c !== 'object' || c.disponible === false) return null;
+    return {
+      reference: c.reference || '', objet: c.objet || '', type: c.type_courrier || '',
+      actuel: c.honoraire_actuel != null ? c.honoraire_actuel : null, h2027: c.honoraire_2027 != null ? c.honoraire_2027 : null,
+      formules: (Array.isArray(c.formules) ? c.formules : []).map(function (f) { return { code: f.code || '', libelle: f.libelle || '', montant: f.montant != null ? f.montant : null }; }),
+      dateEffet: c.date_effet || null, dateReponse: c.date_reponse || null,
+      coupon: (Array.isArray(c.coupon) ? c.coupon : []).map(function (x) { return { code: x.code, libelle: x.libelle }; }),
+      reponse: c.reponse && c.reponse.code ? { code: c.reponse.code, libelle: c.reponse.libelle || '', le: c.reponse.le || null } : null
+    };
+  }
+  /* Nom de fichier sûr à partir d'une référence de courrier (« DCK/HON-2027/n°010 » → « DCK-HON-2027-010 ») */
+  function refFichier(ref) { return String(ref || 'courrier').replace(/n°/gi, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'courrier'; }
+
   /* Mise en forme commune d'un diagnostic (la backend peut renvoyer ses propres noms de champs). */
   function normalize(d) {
     if (!d) return d;
     var st = d.statut || d.status || 'EN_ATTENTE';
     var etat = st === 'ENVOYE' ? 'ENVOYE' : st === 'ERREUR' ? 'ERREUR' : st === 'A_COMPLETER' ? 'A_COMPLETER' : 'EN_COURS';
+    var pct = d.progression != null ? d.progression : etat === 'ENVOYE' ? 100 : 0;
+    /* Rapport généré, en attente de la relecture du collaborateur : le serveur annonce « PDF » à 95 % (ou un indicateur explicite) */
+    if (etat === 'EN_COURS' && (d.en_relecture === true || d.a_valider === true || (st === 'PDF' && pct >= 95))) etat = 'EN_RELECTURE';
     return {
       id: d.id || d.job_id,
       ref: d.reference || d.ref || d.job_id || d.id,
@@ -123,7 +149,7 @@
       date: d.date_affichee || d.date || (d.created_at ? new Date(d.created_at).toLocaleString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''),
       st: etat,
       statut: st,
-      pct: d.progression != null ? d.progression : etat === 'ENVOYE' ? 100 : 0,
+      pct: pct,
       perf: d.score_performance != null ? d.score_performance : d.perf,
       conf: d.score_conformite != null ? d.score_conformite : d.conf,
       gp: d.grade_performance || d.gp,
@@ -143,7 +169,10 @@
       emailEnvoye: d.email_envoye !== false,
       rapportDispo: d.rapport_disponible !== false,
       /* planning des obligations 2027 (Word + agenda .ics) : annoncé par le serveur ; en démo, les boutons s'affichent pour les voir */
-      planningDispo: cfg.mock ? true : d.planning_disponible === true
+      planningDispo: cfg.mock ? true : d.planning_disponible === true,
+      /* ancien client (adhérent ou client du cabinet) : annoncé par le serveur s'il le dit ; sert seulement à un texte d'attente */
+      ancienClient: d.ancien_client === true || d.type_client === 'ACTUEL' || d.type_client === 'REACTIVER',
+      charte: normalizeCharte(d.charte)
     };
   }
 
@@ -165,6 +194,93 @@
       { priorite: 'P3', action: 'Gagner 2 points de marge brute (+8,4 M d’EBE/an)', delai: '6 à 12 mois', module: 'Flow Sell' }
     ]
   };
+  /* Courrier d'honoraires fictif pour la démonstration (noms et montants inventés, aucun client réel). Même forme que l'objet `charte` du résumé visiteur. */
+  function demoCharte() {
+    return {
+      disponible: true, reference: 'DCK/HON-2027/n°901', objet: 'Honoraires de l’exercice 2027', type_courrier: 'FORMULES',
+      honoraire_actuel: 100000, honoraire_2027: null,
+      formules: [{ code: 'A', libelle: 'Périmètre limité', montant: 110000 }, { code: 'B', libelle: 'Périmètre complet', montant: 135000 }],
+      date_effet: '2027-01-01', date_reponse: '2027-01-15',
+      coupon: [{ code: 'formule_a', libelle: 'Je retiens la formule A (périmètre limité)' }, { code: 'formule_b', libelle: 'Je retiens la formule B (périmètre complet)' }, { code: 'entretien', libelle: 'Je souhaite un entretien avant de me décider' }],
+      reponse: null
+    };
+  }
+  /* Catalogue fictif des courriers (espace conseillers, démo) : sociétés, montants et adresses inventés. Les dossiers rattachés sont ceux du jeu de démonstration. */
+  var catalogueDemo = null;
+  function catDemo() {
+    if (catalogueDemo) return catalogueDemo;
+    var K = {
+      accepte: { code: 'accepte', libelle: 'J’accepte la proposition d’honoraires ci-dessus' },
+      pris: { code: 'pris_connaissance', libelle: 'J’ai pris connaissance des honoraires 2027 et les accepte' },
+      entretien: { code: 'entretien', libelle: 'Je souhaite un entretien avant de me décider' },
+      fa: { code: 'formule_a', libelle: 'Je retiens la formule A (périmètre limité)' },
+      fb: { code: 'formule_b', libelle: 'Je retiens la formule B (périmètre complet)' }
+    };
+    var R = function (n, soc, att, type, act, h27, formules, effet, socle, coupon, alertes, ncc, email, dossiers) {
+      return { id: 'cat-demo-' + n, reference: 'DCK/HON-2027/n°' + String(n).padStart(3, '0'), numero: n, raison_sociale: soc, attention: att, objet: 'Honoraires de l’exercice 2027', type_courrier: type,
+        honoraire_actuel: act, honoraire_2027: h27, formules: formules, date_effet: effet, date_reponse: '2027-01-15', socle: socle, coupon: coupon, alertes: alertes,
+        ncc: ncc, email: email, nom_fichier: 'Courrier_demo_' + String(n).padStart(3, '0') + '.docx', dossiers: dossiers || [] };
+    };
+    catalogueDemo = [
+      R(1, 'SOCIETE EXEMPLE ALPHA', 'Mme Aïcha Exemple', 'HAUSSE', 150000, 175000, null, '2027-01-01', 'OFFERT', [K.accepte, K.entretien], [], '1234567A', 'direction@alpha-exemple.ci', ['JPO-1612-023']),
+      R(2, 'ETS EXEMPLE BETA', null, 'MAINTIEN', 90000, 90000, null, '2027-01-01', 'INCLUS', [K.pris, K.entretien], [], null, 'contact@beta-exemple.ci', ['JPO-1612-024']),
+      R(3, 'GROUPE EXEMPLE GAMMA', 'M. Koffi Exemple', 'FORMULES', 200000, null, [{ code: 'A', libelle: 'Périmètre limité', montant: 210000 }, { code: 'B', libelle: 'Périmètre complet', montant: 260000 }], '2027-01-01', 'NON_PRECISE', [K.fa, K.fb, K.entretien],
+        ['Deux montants ont été lus pour la formule B : vérifier le montant dans le courrier.'], '2345678B', 'gamma@exemple.ci', ['JPO-1612-025']),
+      R(4, 'CABINET EXEMPLE DELTA', 'Dr Awa Exemple', 'PROPOSITION', null, 120000, null, null, 'NON_PRECISE', [K.accepte, K.entretien],
+        ['La date d’effet n’a pas pu être lue : à vérifier dans le courrier.', 'Aucun honoraire actuel n’est mentionné.'], null, null, []),
+      R(5, 'SOCIETE EXEMPLE EPSILON', null, 'HAUSSE', 80000, 95000, null, '2027-01-01', 'OFFERT', [K.accepte, K.entretien], [], '3456789C', 'epsilon@exemple.ci', ['JPO-1612-026']),
+      R(6, 'ENTREPRISE EXEMPLE ZETA', 'M. Yao Exemple', 'MAINTIEN', 300000, 300000, null, '2027-01-01', 'INCLUS', [K.pris, K.entretien], [], '4567890D', 'zeta@exemple.ci', [])
+    ];
+    return catalogueDemo;
+  }
+  var copie = function (o) { return JSON.parse(JSON.stringify(o)); };
+  /* Honoraire 2027 calculé (démo) : même objet que `honoraire_calcule` de la backend (backend/app/honoraires_calcules.py), mêmes règles :
+     max(minimum, taux x chiffre d'affaires) arrondi au franc, mensualité = annuel / 12, sur devis au-delà du plafond ; chiffre d'affaires saisi et chiffre
+     d'affaires de l'analyse qui divergent de plus de la tolérance = « à calculer » (motif ECART). Écart démo calculé par rapport au chiffre des documents.
+     Honoraire actuel (facultatif, { montant, periode 'M' | 'A' }) : s'il dépasse le calcul du barème, le statut devient A_CALCULER / INFERIEUR_ACTUEL (aucun montant n'est annoncé au client).
+     Sert aux dossiers fictifs de l'espace conseillers et à leur régénération ; en réel, c'est le serveur qui calcule. */
+  var BAREME_DEMO = { taux: 0.01, minimum: 60000, plafond: 200000000, tolerance: 0.10 };
+  function honoraireDemo(caDeclare, caDocuments, sourceDocuments, ancienClient, actuel) {
+    var B = BAREME_DEMO, valide = function (v) { return typeof v === 'number' && isFinite(v) && v > 0 && Math.floor(v) === v; };
+    var d = valide(caDeclare) ? caDeclare : null, a = valide(caDocuments) ? caDocuments : null;
+    var h = { statut: 'A_CALCULER', motif: null, source: null, ca: null, ca_documents: a, ecart_pct: null, annuel: null, mensuel: null, minimum_applique: false, actuel_annuel: null, actuel_mensuel: null, calcule_annuel: null,
+      taux: B.taux, minimum: B.minimum, plafond: B.plafond, titre: ancienClient ? 'Votre charte d’honoraires 2027' : 'Votre offre DC-KNOWING' };
+    if (actuel && valide(actuel.montant)) { h.actuel_annuel = actuel.periode === 'A' ? actuel.montant : actuel.montant * 12; h.actuel_mensuel = Math.round(h.actuel_annuel / 12); }
+    if (d == null && a == null) { h.motif = 'ABSENT'; return h; }
+    var ca = d != null ? d : a, source = d != null ? 'DECLARE' : (sourceDocuments === 'SAISIE' ? 'SAISIE' : 'DOCUMENTS');
+    if (d != null && a != null) {
+      var ecart = Math.abs(d - a) / a;
+      if (ecart > B.tolerance) { h.motif = 'ECART'; h.ecart_pct = Math.round(ecart * 1000) / 10; return h; }
+    }
+    h.source = source; h.ca = ca;
+    if (ca > B.plafond) { h.statut = 'SUR_DEVIS'; return h; }
+    var brut = Math.round(ca * B.taux * 1000) / 1000; /* exact : 1 % d'un entier a au plus deux décimales */
+    var annuel = Math.max(B.minimum, Math.round(brut)); h.calcule_annuel = annuel;
+    if (h.actuel_annuel != null && annuel < h.actuel_annuel) { h.motif = 'INFERIEUR_ACTUEL'; return h; }
+    h.statut = 'CALCULE'; h.annuel = annuel; h.minimum_applique = brut < B.minimum; h.mensuel = Math.round(annuel / 12);
+    return h;
+  }
+  /* Import fictif : un .docx = un courrier, un .zip = deux courriers ; rien n'est lu dans les fichiers choisis */
+  function importDemo(files) {
+    var cat = catDemo(), out = { importes: [], ignores: [] };
+    files.forEach(function (f) {
+      var ext = (f.name.split('.').pop() || '').toLowerCase();
+      if (ext !== 'docx' && ext !== 'zip') { out.ignores.push({ nom: f.name, motif: 'Format non pris en charge : .docx ou .zip attendus.' }); return; }
+      var h = 0; for (var i = 0; i < f.name.length; i++) h = (h * 31 + f.name.charCodeAt(i)) % 90;
+      for (var k = 0; k < (ext === 'zip' ? 2 : 1); k++) {
+        var n = 100 + ((h + k * 7) % 90), ref = 'DCK/HON-2027/n°' + n, ex = cat.find(function (c) { return c.reference === ref; });
+        var al = (n % 2 === 0) ? ['Le montant 2027 apparaît deux fois avec des valeurs différentes : vérifier dans le courrier.'] : [];
+        if (ex) { ex.alertes = al; out.importes.push({ reference: ref, raison_sociale: ex.raison_sociale, statut: 'mis_a_jour', alertes: al }); continue; }
+        var soc = 'SOCIETE EXEMPLE IMPORTEE ' + n;
+        cat.push({ id: 'cat-demo-' + n, reference: ref, numero: n, raison_sociale: soc, attention: null, objet: 'Honoraires de l’exercice 2027', type_courrier: 'MAINTIEN', honoraire_actuel: 120000, honoraire_2027: 120000, formules: null,
+          date_effet: '2027-01-01', date_reponse: '2027-01-15', socle: 'INCLUS', coupon: [{ code: 'pris_connaissance', libelle: 'J’ai pris connaissance des honoraires 2027 et les accepte' }, { code: 'entretien', libelle: 'Je souhaite un entretien avant de me décider' }],
+          alertes: al, ncc: null, email: null, nom_fichier: f.name, dossiers: [] });
+        out.importes.push({ reference: ref, raison_sociale: soc, statut: 'cree', alertes: al });
+      }
+    });
+    cat.sort(function (a, b) { return a.numero - b.numero; });
+    return out;
+  }
   function mockList() { return store.get('ck_mock_diags') || []; }
   function mockSave(list) { store.set('ck_mock_diags', list); }
   function mockUpdate(id, patch) { mockSave(mockList().map(function (d) { return d.id === id ? Object.assign({}, d, patch) : d; })); }
@@ -228,6 +344,17 @@
     /* form : objet des champs du formulaire ; files : { balance: File, cr: File, bilan: File, autre: File } */
     createDiagnostic: function (form, files) {
       if (cfg.mock) {
+        /* Même contrôle que le serveur : `ca_exact` est facultatif ; présent, c'est un entier de 1 à 10 000 000 000 000 F CFA (sinon 422) */
+        if (form.ca_exact != null && !(Number.isInteger(form.ca_exact) && form.ca_exact >= 1 && form.ca_exact <= CA_EXACT_MAX)) {
+          var e422 = new Error('Chiffre d’affaires exact : un montant entier de 1 à 10 000 000 000 000 F CFA est attendu.'); e422.status = 422;
+          return Promise.reject(e422);
+        }
+        /* `honoraire_actuel` est facultatif : { montant entier de 1 à 100 000 000 000 F CFA HT, periode 'M' (par mois, défaut) | 'A' (par an) } ; sinon 422 */
+        var ha = form.honoraire_actuel;
+        if (ha != null && !(typeof ha === 'object' && Number.isInteger(ha.montant) && ha.montant >= 1 && ha.montant <= HONORAIRE_ACTUEL_MAX && (ha.periode == null || ha.periode === 'M' || ha.periode === 'A'))) {
+          var e422b = new Error('Honoraire actuel : un montant entier de 1 à 100 000 000 000 F CFA HT et une période M ou A sont attendus.'); e422b.status = 422;
+          return Promise.reject(e422b);
+        }
         return sleep(800).then(function () {
           var id = 'JPO-2026-' + String(25 + Math.floor(Math.random() * 900)).padStart(4, '0');
           var rdv = form.creneau_entretien || {};
@@ -237,7 +364,7 @@
           var manquants = (!Object.keys(files || {}).length && !chiffres ? ['Documents comptables ou chiffres'] : []).concat([['forme_juridique', 'Forme juridique'], ['tranche_ca', 'Tranche de chiffre d’affaires'], ['factures_mois', 'Factures émises par mois'], ['obligations', 'Obligations (étape 3)'], ['financement', 'Financement (étape 4)'], ['cap_2027', 'Cap 2027 (étape 5)']].filter(function (c) { return vide(form[c[0]]); }).map(function (c) { return c[1]; }));
           var aCompleter = manquants.length > 0;
           var list = mockList().filter(function (d) { return d.id !== id; });
-          list.unshift({ id: id, reference: id, entreprise: form.raison_sociale, date: 'À l’instant', statut: aCompleter ? 'A_COMPLETER' : 'EN_ATTENTE', progression: 0, jours_visite: form.jours_visite, entretien: rdv.heure || null, entretien_jour: rdv.jour || null });
+          list.unshift({ id: id, reference: id, entreprise: form.raison_sociale, date: 'À l’instant', statut: aCompleter ? 'A_COMPLETER' : 'EN_ATTENTE', progression: 0, type_client: form.type_client, jours_visite: form.jours_visite, entretien: rdv.heure || null, entretien_jour: rdv.jour || null, ca_exact: form.ca_exact || null, honoraire_actuel: form.honoraire_actuel && form.honoraire_actuel.montant ? { montant: form.honoraire_actuel.montant, periode: form.honoraire_actuel.periode || 'M' } : null });
           mockSave(list);
           return { job_id: id, reference: id, a_completer: aCompleter, elements_manquants: manquants };
         });
@@ -266,7 +393,7 @@
        onEvent({etape, progression, message, niveau}) ; retourne une fonction d'arrêt. */
     subscribe: function (id, onEvent) {
       if (cfg.mock) return mockStream(id, onEvent);
-      var stopped = false, next = 0, timer = null, fails = 0, debut = Date.now();
+      var stopped = false, next = 0, timer = null, fails = 0, debut = Date.now(), derniere = '';
       var MAX_MS = 14 * 60 * 1000; /* 2 tentatives de 5 min au plus (reprise automatique) + marge */
       var derniereReprise = 0;
       var base = '/diagnostics/' + encodeURIComponent(id);
@@ -276,10 +403,19 @@
         req('GET', base + '/journal?depuis=' + next).then(function (d) {
           fails = 0;
           (d.evenements || []).forEach(function (ev) {
+            derniere = ev.etape || derniere;
             onEvent({ etape: ev.etape, progression: ev.progression, message: ev.message || '', niveau: ev.niveau || '' });
           });
           next = d.suivant != null ? d.suivant : next;
-          if (d.termine) { stopped = true; return; }
+          if (d.termine) {
+            stopped = true;
+            /* Traitement fini sans « ENVOYE » ni « ERREUR » : le rapport est généré et attend la relecture du collaborateur
+               (tous les dossiers d'anciens clients passent par là). Événement propre au front, pour afficher un message d'attente. */
+            if (['ENVOYE', 'ERREUR', 'A_COMPLETER'].indexOf(derniere) < 0 && ['ENVOYE', 'ERREUR', 'A_COMPLETER'].indexOf(d.statut) < 0) {
+              onEvent({ etape: 'EN_RELECTURE', progression: 95, message: '', niveau: '' });
+            }
+            return;
+          }
           if (d.reprendre && Date.now() - derniereReprise > 30000) {
             /* traitement coupé côté serveur : on le relance, il reprend à la dernière étape enregistrée */
             derniereReprise = Date.now();
@@ -313,6 +449,41 @@
     downloadPlanningIcs: function (id, ref) {
       if (cfg.mock) return Promise.resolve({ demo: true });
       return downloadBlob('/diagnostics/' + encodeURIComponent(id) + '/planning.ics', 'Planning_obligations_2027_' + ref + '.ics', false);
+    },
+
+    /* -- Courrier d'honoraires 2027 (dossier envoyé, courrier confirmé par le cabinet) -- */
+    charteFichier: function (id, ref) {
+      if (cfg.mock) return Promise.resolve({ demo: true });
+      return downloadBlob('/diagnostics/' + encodeURIComponent(id) + '/charte', 'Courrier_honoraires_2027_' + refFichier(ref) + '.docx', false);
+    },
+    /* Réponse au coupon : { ok, reponse: { code, libelle, le } } ; refaire l'appel change la réponse (la dernière compte) */
+    charteReponse: function (id, code) {
+      if (cfg.mock) {
+        return sleep(450).then(function () {
+          var d0 = mockList().find(function (d) { return d.id === id; }), c = d0 && d0.charte;
+          var x = c && (c.coupon || []).find(function (k) { return k.code === code; });
+          if (!c) { var e1 = new Error('Ce courrier n’est pas disponible.'); e1.status = 409; throw e1; }
+          if (!x) { var e2 = new Error('Cette réponse ne figure pas sur le coupon du courrier.'); e2.status = 422; throw e2; }
+          var rep = { code: x.code, libelle: x.libelle, le: new Date().toISOString() };
+          mockUpdate(id, { charte: Object.assign({}, c, { reponse: rep }) });
+          return { ok: true, reponse: rep };
+        });
+      }
+      return req('POST', '/diagnostics/' + encodeURIComponent(id) + '/charte/reponse', { code: code });
+    },
+    /* Écrans de démonstration (?ecran=…) : dossiers fictifs rangés dans « Mes diagnostics » */
+    demo: {
+      diagnostic: function (avecCourrier) {
+        var raw = Object.assign({ id: 'JPO-2026-0042', reference: 'JPO-2026-0042', entreprise: 'Société Exemple Alpha', date: '16 déc. 2026 · 09:41', statut: 'ENVOYE', progression: 100, jours_visite: ['2026-12-16'], type_client: avecCourrier ? 'ACTUEL' : 'PROSPECT' }, GOLDEN, avecCourrier ? { charte: demoCharte() } : {});
+        mockSave([raw].concat(mockList().filter(function (d) { return d.id !== raw.id; }))); /* la réponse au coupon (démo) s'enregistre sur ce dossier */
+        return normalize(raw);
+      },
+      espace: function () {
+        mockSave([
+          Object.assign({ id: 'JPO-2026-0042', reference: 'JPO-2026-0042', entreprise: 'Société Exemple Alpha', date: '16 déc. 2026 · 09:41', statut: 'ENVOYE', progression: 100, jours_visite: ['2026-12-16'], type_client: 'ACTUEL', charte: demoCharte() }, GOLDEN),
+          { id: 'JPO-2026-0043', reference: 'JPO-2026-0043', entreprise: 'Ets Exemple Bêta', date: '16 déc. 2026 · 10:05', statut: 'PDF', progression: 95, jours_visite: ['2026-12-16'], type_client: 'REACTIVER' }
+        ]);
+      }
     },
 
     /* -- Entretien et invitation -- */
@@ -370,6 +541,57 @@
       exportSatisfaction: function (p) { return downloadBlob('/admin/satisfaction.csv' + qs(p), 'satisfaction.csv', true); },
       exportUrl: function (jour) { return cfg.apiBase + '/admin/diagnostics.csv?jour=' + encodeURIComponent(jour); },
       exportCsv: function (jour) { return downloadBlob('/admin/diagnostics.csv?jour=' + encodeURIComponent(jour), 'diagnostics_' + jour + '.csv', true); },
+
+      /* Courriers d'honoraires 2027 : catalogue (import Word, NCC et e-mail de rattachement) et courrier de chaque dossier ancien client */
+      chartes: function () {
+        if (cfg.mock) return sleep(200).then(function () { return { chartes: copie(catDemo()) }; });
+        return req('GET', '/admin/chartes', null, { admin: true });
+      },
+      chartesDemo: function () { return copie(catDemo()); },
+      /* Démo : objet `honoraire_calcule` d'un dossier fictif (voir honoraireDemo) */
+      honoraireDemo: honoraireDemo,
+      /* Une requête d'import : un .docx, plusieurs, ou un .zip de .docx. Réponse { importes: [{ reference, raison_sociale, statut: 'cree'|'mis_a_jour', alertes }], ignores: [{ nom, motif }] } */
+      importerChartesLot: function (files) {
+        if (cfg.mock) return sleep(700).then(function () { return importDemo(files); });
+        var fd = new FormData(); files.forEach(function (f) { fd.append('fichiers', f, f.name); });
+        return req('POST', '/admin/chartes/import', fd, { admin: true });
+      },
+      /* Import par lots : Vercel limite le corps d'une requête à 4,5 Mo, on groupe les fichiers sous ~4 Mo. onLot(numéro, total) pour l'avancement. */
+      importerChartes: function (files, onLot) {
+        var LOT = 4000000, UNIQUE = 4300000, out = { importes: [], ignores: [] }, lots = [], cur = [], taille = 0;
+        files.forEach(function (f) {
+          if (f.size > UNIQUE) { out.ignores.push({ nom: f.name, motif: 'Fichier de plus de 4,3 Mo : l’envoi est limité à 4,5 Mo par requête. Importez les .docx séparément plutôt qu’un gros .zip.' }); return; }
+          if (cur.length && taille + f.size > LOT) { lots.push(cur); cur = []; taille = 0; }
+          cur.push(f); taille += f.size;
+        });
+        if (cur.length) lots.push(cur);
+        return lots.reduce(function (p, lot, i) {
+          return p.then(function () {
+            if (onLot) onLot(i + 1, lots.length);
+            return API.admin.importerChartesLot(lot).then(function (r) {
+              out.importes = out.importes.concat(r.importes || []); out.ignores = out.ignores.concat(r.ignores || []);
+            }, function (e) {
+              if (e.status === 401) throw e; /* session expirée : on arrête, l'écran se reconnecte */
+              lot.forEach(function (f) { out.ignores.push({ nom: f.name, motif: e.message || 'Envoi impossible.' }); });
+            });
+          });
+        }, Promise.resolve()).then(function () { return out; });
+      },
+      /* Corps { ncc?: texte|null, email?: texte|null } ; le serveur normalise et relance le rattachement des dossiers non confirmés */
+      majCharte: function (id, body) {
+        if (cfg.mock) return sleep(300).then(function () { var c = catDemo().find(function (x) { return x.id === id; }); if (c) { if ('ncc' in body) c.ncc = body.ncc || null; if ('email' in body) c.email = body.email || null; } return copie(c || {}); });
+        return req('PATCH', '/admin/chartes/' + encodeURIComponent(id), body, { admin: true });
+      },
+      fichierCharte: function (id, nom) {
+        if (cfg.mock) return Promise.resolve({ demo: true });
+        return downloadBlob('/admin/chartes/' + encodeURIComponent(id) + '/fichier', nom || 'Courrier_honoraires_2027.docx', true);
+      },
+      /* Courrier d'un dossier : { action: 'confirmer', catalogue_id } | { action: 'aucune' } | { action: 'reinitialiser' } ; réponse : vue admin du dossier */
+      charteDossier: function (id, body) { return req('PUT', '/admin/diagnostics/' + encodeURIComponent(id) + '/charte', body, { admin: true }); },
+      fichierCharteDossier: function (id, ref) {
+        if (cfg.mock) return Promise.resolve({ demo: true });
+        return downloadBlob('/admin/diagnostics/' + encodeURIComponent(id) + '/charte/fichier', 'Courrier_honoraires_2027_' + refFichier(ref) + '.docx', true);
+      },
       /* Portefeuille JPO : fiches pré-remplies, case « Venu », check-up KPI et offre 2027 */
       portefeuille: function () { return req('GET', '/admin/portefeuille', null, { admin: true }); },
       client: function (id) { return req('GET', '/admin/portefeuille/' + encodeURIComponent(id), null, { admin: true }); },
@@ -393,9 +615,14 @@
   function mockStream(id, onEvent) {
     var timers = [];
     var fail = mockScenario() === 'erreur';
+    /* Anciens clients : le rapport attend la relecture du collaborateur (aucun envoi immédiat), sauf scénario ?scenario=courrier
+       qui montre directement un dossier envoyé avec son courrier d'honoraires. */
+    var d0 = mockList().find(function (d) { return d.id === id; }) || {};
+    var courrier = mockScenario() === 'courrier';
+    var relecture = !courrier && (d0.type_client === 'ACTUEL' || d0.type_client === 'REACTIVER');
     var at = function (ms, ev) { timers.push(setTimeout(function () {
-      mockUpdate(id, { statut: ev.etape, progression: ev.progression });
-      if (ev.etape === 'ENVOYE') mockUpdate(id, Object.assign({}, GOLDEN, { date: '16 déc. 2026 · à l’instant' }));
+      mockUpdate(id, { statut: ev.etape === 'EN_RELECTURE' ? 'PDF' : ev.etape, progression: ev.progression });
+      if (ev.etape === 'ENVOYE') mockUpdate(id, Object.assign({}, GOLDEN, { date: '16 déc. 2026 · à l’instant' }, courrier ? { charte: demoCharte() } : {}));
       onEvent(ev);
     }, ms)); };
     at(300, { etape: 'LECTURE', progression: 3, message: 'Fichiers reçus · empreinte calculée' });
@@ -414,8 +641,13 @@
       at(8000, { etape: 'CALCUL', progression: 65, message: 'Plan d’action : 6 actions priorisées' });
       at(8900, { etape: 'INTERPRETATION', progression: 72, message: 'Interprétation rédigée · chaque nombre vérifié' });
       at(10100, { etape: 'PDF', progression: 82, message: 'PDF généré : 6 pages · polices embarquées' });
-      at(11200, { etape: 'PDF', progression: 92, message: 'E-mail en cours d’envoi' });
-      at(12400, { etape: 'ENVOYE', progression: 100, message: 'E-mail envoyé · ajouté à Mes diagnostics', niveau: 'ok' });
+      if (relecture) {
+        at(11200, { etape: 'PDF', progression: 95, message: 'Rapport généré · en attente de la validation d’un conseiller avant tout envoi' });
+        at(11800, { etape: 'EN_RELECTURE', progression: 95, message: '' });
+      } else {
+        at(11200, { etape: 'PDF', progression: 92, message: 'E-mail en cours d’envoi' });
+        at(12400, { etape: 'ENVOYE', progression: 100, message: 'E-mail envoyé · ajouté à Mes diagnostics', niveau: 'ok' });
+      }
     }
     return function () { timers.forEach(clearTimeout); };
   }

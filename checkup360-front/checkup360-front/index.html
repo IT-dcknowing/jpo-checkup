@@ -276,7 +276,7 @@
 <div class="rail-pied">
 <span class="micro" style="color: #FFD700">Après l’envoi</span>
 <p class="m" style="font-size: 22px; font-weight: 700; line-height: 1.1">≈ 5 min 30</p>
-<p style="color: #D4D4D4; font-size: 13px">Rapport par e-mail en 10 minutes maximum, et toujours disponible dans « Mes diagnostics ».</p>
+<p style="color: #D4D4D4; font-size: 13px">Rapport par e-mail en 10 minutes maximum, et toujours disponible dans « Mes diagnostics ». Adhérents et clients du cabinet : votre collaborateur relit le dossier avant l’envoi.</p>
 <p class="hint" style="color: #A3A3A3">Besoin d’aide ? 27 22 42 14 43 / 07 67 13 19 93</p>
 </div>
 </aside>
@@ -322,6 +322,8 @@
 <div class="up" style="display: flex; flex-direction: column; gap: 22px">
 <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 18px">
 <div class="fld"><label class="lbl" for="f-ca">Chiffre d’affaires de l’an dernier</label><select id="f-ca" class="in" value="{{f.trancheCa}}" onChange="{{on.trancheCa}}"><option value="">Choisir…</option><sc-for list="{{ui.caOpts}}" as="o" hint-placeholder-count="4"><option value="{{o.v}}">{{o.l}}</option></sc-for></select></div>
+<div class="fld"><label class="lbl" for="f-caexact">{{ui.caLabel}}</label><input id="f-caexact" class="in m" inputMode="numeric" autoComplete="off" value="{{ui.caExact}}" onChange="{{ui.onCaExact}}" placeholder="Ex. 125 000 000" aria-describedby="{{ui.caDesc}}"><span id="h-caexact" class="hint">{{ui.caAide}}</span><sc-if value="{{ui.hasCaErr}}" hint-placeholder-val="{{false}}"><span id="h-caexact-err" class="hint e" role="alert">{{ui.caErr}}</span></sc-if></div>
+<sc-if value="{{ui.ancien}}" hint-placeholder-val="{{false}}"><div class="fld"><label class="lbl" for="f-honact">{{ui.haLabel}}</label><div class="amt"><input id="f-honact" class="in m" inputMode="numeric" autoComplete="off" value="{{ui.honAct}}" onChange="{{ui.onHonAct}}" placeholder="Ex. 100 000" aria-describedby="{{ui.haDesc}}"><select id="f-honper" class="in amt-per" aria-label="{{ui.haPerLabel}}" value="{{ui.honPer}}" onChange="{{ui.onHonPer}}"><sc-for list="{{ui.perOpts}}" as="o" hint-placeholder-count="2"><option value="{{o.v}}">{{o.l}}</option></sc-for></select></div><span id="h-honact" class="hint">{{ui.haAide}}</span><sc-if value="{{ui.hasHaErr}}" hint-placeholder-val="{{false}}"><span id="h-honact-err" class="hint e" role="alert">{{ui.haErr}}</span></sc-if></div></sc-if>
 <div class="fld"><label class="lbl" for="f-regime">Régime fiscal</label><select id="f-regime" class="in" value="{{f.regime}}" onChange="{{on.regime}}"><option value="">Choisir…</option><sc-for list="{{ui.regimeSel}}" as="o" hint-placeholder-count="5"><option value="{{o.v}}">{{o.l}}</option></sc-for></select></div>
 <div class="fld"><label class="lbl" for="f-forme">Forme juridique</label><select id="f-forme" class="in" value="{{f.forme}}" onChange="{{on.forme}}"><option value="">Choisir…</option><sc-for list="{{ui.formeOpts}}" as="o" hint-placeholder-count="4"><option value="{{o.v}}">{{o.l}}</option></sc-for></select></div>
 <div class="fld"><label class="lbl" for="f-fact">Factures émises par mois</label><select id="f-fact" class="in" value="{{f.factures}}" onChange="{{on.factures}}"><option value="">Choisir…</option><sc-for list="{{ui.factOpts}}" as="o" hint-placeholder-count="3"><option value="{{o.v}}">{{o.l}}</option></sc-for></select></div>
@@ -455,6 +457,7 @@
 </section>
 </sc-if>
 
+<sc-if value="{{show.avisClient}}" hint-placeholder-val="{{false}}"><p class="note" role="note">Votre collaborateur relit votre dossier avant l’envoi : vous recevez ensuite votre rapport et votre planning 2027 par e-mail, avec votre courrier d’honoraires 2027 le cas échéant.</p></sc-if>
 <div style="padding: 18px; border-radius: 18px; background: #FAFAF7; border: 1px solid #E0E0E0; display: flex; flex-direction: column; gap: 8px">
 <label style="display: flex; gap: 12px; align-items: flex-start; font-size: 14px; cursor: pointer; min-height: 44px">
 <input type="checkbox" checked="{{f.consent}}" onChange="{{toggleConsent}}" style="width: 20px; height: 20px; accent-color: #000000; margin-top: 2px; flex: none" aria-invalid="{{inv.consent}}">
@@ -512,7 +515,8 @@
 <sc-if value="{{running}}" hint-placeholder-val="{{true}}"><p class="micro" style="display: flex; align-items: center; gap: 8px"><span class="dot"></span>Analyse en cours</p><h1 style="font-size: clamp(1.6rem, 3vw, 2.1rem); margin-top: 8px">Nous préparons votre diagnostic</h1></sc-if>
 <sc-if value="{{failed}}" hint-placeholder-val="{{false}}"><p class="micro" style="color: #DC2626">Traitement interrompu</p><h1 style="font-size: clamp(1.6rem, 3vw, 2.1rem); margin-top: 8px">Lecture automatique impossible</h1></sc-if>
 <sc-if value="{{allDone}}" hint-placeholder-val="{{false}}"><p class="micro" style="color: #15803D">Terminé</p><h1 style="font-size: clamp(1.6rem, 3vw, 2.1rem); margin-top: 8px">Rapport envoyé</h1></sc-if>
-<p class="muted" style="font-size: 14px; margin-top: 6px">{{entreprise}} · envoi à <b style="color: #000000">{{emailShown}}</b></p>
+<sc-if value="{{relecture}}" hint-placeholder-val="{{false}}"><p class="micro" style="color: #785C03">Rapport généré · en attente de relecture</p><h1 style="font-size: clamp(1.6rem, 3vw, 2.1rem); margin-top: 8px">Votre dossier est en relecture</h1></sc-if>
+<p class="muted" style="font-size: 14px; margin-top: 6px">{{entreprise}} · {{sendWord}} <b style="color: #000000">{{emailShown}}</b></p>
 </div>
 <span class="bdg b-info m">Réf. {{job}}</span>
 </div>
@@ -526,7 +530,7 @@
 <div style="flex: 1; min-width: 220px">
 <div style="display: flex; align-items: baseline; justify-content: space-between; gap: 12px">
 <span class="m" style="font-size: 44px; font-weight: 700; line-height: 1">{{pct}}<span style="font-size: 22px">%</span></span>
-<span class="hint m">Temps écoulé {{elapsedL}} · plafond 10:00</span>
+<sc-if value="{{notRelecture}}" hint-placeholder-val="{{true}}"><span class="hint m">Temps écoulé {{elapsedL}} · plafond 10:00</span></sc-if>
 </div>
 <div class="bar" style="height: 14px; margin-top: 12px; border: 1px solid #000000" role="progressbar" aria-label="Avancement du diagnostic" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{pct}}"><i class="{{barCls}}" style="width: {{pct}}%; background: {{barColor}}"></i></div>
 <p class="hint" style="margin-top: 8px">{{remainL}}</p>
@@ -540,6 +544,7 @@
 <sc-if value="{{g.isDone}}" hint-placeholder-val="{{false}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="width: 16px; height: 16px"><path d="M4 12l5 5L20 6"></path></svg></sc-if>
 <sc-if value="{{g.isCur}}" hint-placeholder-val="{{false}}"><span class="spin" style="width: 16px; height: 16px; border-color: rgba(0,0,0,.2); border-top-color: #000000"></span></sc-if>
 <sc-if value="{{g.isFail}}" hint-placeholder-val="{{false}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="width: 16px; height: 16px"><path d="M6 6l12 12M18 6L6 18"></path></svg></sc-if>
+<sc-if value="{{g.isWait}}" hint-placeholder-val="{{false}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="width: 16px; height: 16px"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg></sc-if>
 <sc-if value="{{g.isTodo}}" hint-placeholder-val="{{true}}"><span class="m" style="font-size: 12px; font-weight: 700">{{g.n}}</span></sc-if>
 </span>
 <b class="d" style="font-size: 14px">{{g.l}}</b>
@@ -547,6 +552,14 @@
 </li>
 </sc-for>
 </ol>
+
+<sc-if value="{{relecture}}" hint-placeholder-val="{{false}}">
+<div class="up note" role="status" style="display: flex; flex-direction: column; gap: 12px">
+<p style="font-size: 15px"><b>Votre dossier est en cours de relecture par votre collaborateur.</b> {{relectureL}}</p>
+<p class="hint">Rien n’est à refaire de votre côté : vous pouvez fermer cette page et retrouver votre dossier dans « Mes diagnostics ».</p>
+<div style="display: flex; gap: 10px; flex-wrap: wrap"><button type="button" class="btn btn-p btn-sm" onClick="{{openEspace}}">Aller à Mes diagnostics</button></div>
+</div>
+</sc-if>
 
 <sc-if value="{{failed}}" hint-placeholder-val="{{false}}">
 <div class="up" style="padding: 18px; border-radius: 16px; background: #FEE2E2; border: 1px solid #F6C7C7; display: flex; flex-direction: column; gap: 12px">
@@ -576,7 +589,7 @@
 <aside style="flex: 1 1 280px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
 <div class="card glass up d2" style="padding: 22px; display: flex; flex-direction: column; gap: 10px">
 <p class="micro">Vous pouvez continuer la visite</p>
-<p style="font-size: 14px">Le rapport arrive par e-mail et se range dans « Mes diagnostics », où vous pouvez suivre l’analyse.</p>
+<p style="font-size: 14px">{{asideAttente}}</p>
 <button type="button" class="btn btn-g btn-sm" data-son="clic" onClick="{{openEspace}}" style="align-self: flex-start">Aller à Mes diagnostics</button>
 </div>
 <div class="card up d3" style="padding: 22px; display: flex; flex-direction: column; gap: 12px">
@@ -645,6 +658,28 @@
 <p class="hint" style="margin-top: 12px">Outils concernés par votre plan d’action : démonstration en direct le vendredi 18 décembre à 09h55.</p>
 </section>
 
+<sc-if value="{{res.hasCharte}}" hint-placeholder-val="{{false}}">
+<section class="card up charte" style="padding: 22px; display: flex; flex-direction: column; gap: 14px; border: 2px solid #FFD700; background: #FFFDF2" aria-labelledby="{{res.charte.hid}}">
+<div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap">
+<div><p class="micro" style="color: #785C03">Courrier d’honoraires</p><h2 id="{{res.charte.hid}}" style="font-size: 19px; margin-top: 4px">Votre courrier d’honoraires 2027</h2></div>
+<span class="bdg b-info m">Réf. {{res.charte.ref}}</span>
+</div>
+<sc-if value="{{res.charte.hasObjet}}" hint-placeholder-val="{{false}}"><p style="font-size: 14px">{{res.charte.objet}}</p></sc-if>
+<dl class="rgrp" style="margin: 0"><sc-for list="{{res.charte.rows}}" as="c" hint-placeholder-count="3"><div class="rrow"><dt>{{c.l}}</dt><dd>{{c.v}}</dd></div></sc-for></dl>
+<p style="font-size: 14px">Réponse attendue avant le <b>{{res.charte.limite}}</b>.</p>
+<div class="actions" style="display: flex; gap: 10px; flex-wrap: wrap"><button type="button" class="btn btn-a {{res.charte.dlCls}}" data-son="clic" onClick="{{res.charte.download}}" aria-label="{{res.charte.dlAria}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v12M6 10l6 6 6-6M4 20h16"></path></svg>Télécharger mon courrier</button></div>
+<sc-if value="{{res.charte.hasCoupon}}" hint-placeholder-val="{{false}}">
+<div role="group" aria-labelledby="{{res.charte.hid}}-c" style="display: flex; flex-direction: column; gap: 10px">
+<p class="lbl" id="{{res.charte.hid}}-c">Votre réponse <span class="hint">· touchez celle qui vous convient</span></p>
+<sc-for list="{{res.charte.coupon}}" as="o" hint-placeholder-count="3"><button type="button" class="{{o.cls}}" aria-pressed="{{o.pressed}}" onClick="{{o.pick}}" disabled="{{o.dis}}"><span>{{o.l}}</span></button></sc-for>
+</div>
+</sc-if>
+<sc-if value="{{res.charte.sending}}" hint-placeholder-val="{{false}}"><p class="hint" role="status">Envoi de votre réponse…</p></sc-if>
+<sc-if value="{{res.charte.hasRep}}" hint-placeholder-val="{{false}}"><p class="note" role="status" style="background: #F2FBF5; border-color: #BBE5C8">Réponse enregistrée le <b>{{res.charte.repLe}}</b> : « {{res.charte.repL}} ». Vous pouvez encore changer d’avis jusqu’à la date limite : touchez une autre réponse.</p></sc-if>
+<sc-if value="{{res.charte.hasErr}}" hint-placeholder-val="{{false}}"><p class="hint e" role="alert">{{res.charte.err}}</p></sc-if>
+</section>
+</sc-if>
+
 <section class="actions" style="display: flex; gap: 12px; flex-wrap: wrap; align-items: center">
 <button type="button" class="btn btn-a btn-lg {{dlCls}}" onClick="{{openReport}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"></path><circle cx="12" cy="12" r="3"></circle></svg>Voir le rapport</button>
 <button type="button" class="btn btn-g btn-lg" data-son="clic" onClick="{{download}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v12M6 10l6 6 6-6M4 20h16"></path></svg>Télécharger le rapport</button>
@@ -685,6 +720,7 @@
 </sc-if>
 <sc-if value="{{x.running}}" hint-placeholder-val="{{false}}"><span style="width: 138px; height: 64px; border-radius: 16px; background: #FEF9E7; border: 1px solid #FFD700; display: grid; place-items: center; flex: none"><span class="spin" style="width: 24px; height: 24px; border-width: 3px"></span></span></sc-if>
 <sc-if value="{{x.aCompleter}}" hint-placeholder-val="{{false}}"><span style="width: 138px; height: 64px; border-radius: 16px; background: #FFF8D6; border: 1px solid #FFD700; display: grid; place-items: center; flex: none; color: #785C03"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="width: 26px; height: 26px"><path d="M9 18h6M10 21h4M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.2 1 2V17h6v-.3c0-.8.4-1.5 1-2A7 7 0 0 0 12 2z"></path></svg></span></sc-if>
+<sc-if value="{{x.relecture}}" hint-placeholder-val="{{false}}"><span style="width: 138px; height: 64px; border-radius: 16px; background: #FFF8D6; border: 1px solid #FFD700; display: grid; place-items: center; flex: none; color: #785C03"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="width: 26px; height: 26px"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg></span></sc-if>
 <sc-if value="{{x.failed}}" hint-placeholder-val="{{false}}"><span style="width: 138px; height: 64px; border-radius: 16px; background: #FEE2E2; display: grid; place-items: center; flex: none; color: #DC2626"><svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="width: 26px; height: 26px"><circle cx="12" cy="12" r="9"></circle><path d="M12 8v5M12 16h.01"></path></svg></span></sc-if>
 <div style="flex: 1; min-width: 200px">
 <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap"><h3 style="font-size: 17px">{{x.ent}}</h3><span class="bdg {{x.stCls}}">{{x.stL}}</span></div>
@@ -692,6 +728,7 @@
 <sc-if value="{{x.done}}" hint-placeholder-val="{{true}}"><p style="font-size: 13px; margin-top: 4px">Performance <b>{{x.gpL}}</b> · Conformité <b>{{x.gcL}}</b> · {{x.entL}}</p></sc-if>
 <sc-if value="{{x.running}}" hint-placeholder-val="{{false}}"><div class="bar" style="margin-top: 8px; height: 8px"><i class="stripes" style="width: {{x.pct}}%"></i></div><p class="hint" style="margin-top: 4px">{{x.pct}} % · le rapport arrive aussi par e-mail</p></sc-if>
 <sc-if value="{{x.aCompleter}}" hint-placeholder-val="{{false}}"><p style="font-size: 13px; margin-top: 4px">Votre collaborateur complète votre dossier et vous envoie votre rapport.</p></sc-if>
+<sc-if value="{{x.relecture}}" hint-placeholder-val="{{false}}"><p style="font-size: 13px; margin-top: 4px">{{x.relectureL}}</p></sc-if>
 <sc-if value="{{x.failed}}" hint-placeholder-val="{{false}}"><p style="font-size: 13px; margin-top: 4px; color: #DC2626">Documents illisibles : un conseiller vous rappelle.</p></sc-if>
 </div>
 <div style="display: flex; gap: 8px; flex-wrap: wrap">
@@ -700,6 +737,27 @@
 <sc-if value="{{x.failed}}" hint-placeholder-val="{{false}}"><button type="button" class="btn btn-g btn-sm" onClick="{{start}}">Redéposer</button></sc-if>
 </div>
 </article>
+<sc-if value="{{x.hasCharte}}" hint-placeholder-val="{{false}}">
+<section class="card up charte" style="padding: 22px; display: flex; flex-direction: column; gap: 14px; border: 2px solid #FFD700; background: #FFFDF2" aria-labelledby="{{x.charte.hid}}">
+<div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap">
+<div><p class="micro" style="color: #785C03">Courrier d’honoraires</p><h2 id="{{x.charte.hid}}" style="font-size: 19px; margin-top: 4px">Votre courrier d’honoraires 2027</h2></div>
+<span class="bdg b-info m">Réf. {{x.charte.ref}}</span>
+</div>
+<sc-if value="{{x.charte.hasObjet}}" hint-placeholder-val="{{false}}"><p style="font-size: 14px">{{x.charte.objet}}</p></sc-if>
+<dl class="rgrp" style="margin: 0"><sc-for list="{{x.charte.rows}}" as="c" hint-placeholder-count="3"><div class="rrow"><dt>{{c.l}}</dt><dd>{{c.v}}</dd></div></sc-for></dl>
+<p style="font-size: 14px">Réponse attendue avant le <b>{{x.charte.limite}}</b>.</p>
+<div class="actions" style="display: flex; gap: 10px; flex-wrap: wrap"><button type="button" class="btn btn-a {{x.charte.dlCls}}" data-son="clic" onClick="{{x.charte.download}}" aria-label="{{x.charte.dlAria}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v12M6 10l6 6 6-6M4 20h16"></path></svg>Télécharger mon courrier</button></div>
+<sc-if value="{{x.charte.hasCoupon}}" hint-placeholder-val="{{false}}">
+<div role="group" aria-labelledby="{{x.charte.hid}}-c" style="display: flex; flex-direction: column; gap: 10px">
+<p class="lbl" id="{{x.charte.hid}}-c">Votre réponse <span class="hint">· touchez celle qui vous convient</span></p>
+<sc-for list="{{x.charte.coupon}}" as="o" hint-placeholder-count="3"><button type="button" class="{{o.cls}}" aria-pressed="{{o.pressed}}" onClick="{{o.pick}}" disabled="{{o.dis}}"><span>{{o.l}}</span></button></sc-for>
+</div>
+</sc-if>
+<sc-if value="{{x.charte.sending}}" hint-placeholder-val="{{false}}"><p class="hint" role="status">Envoi de votre réponse…</p></sc-if>
+<sc-if value="{{x.charte.hasRep}}" hint-placeholder-val="{{false}}"><p class="note" role="status" style="background: #F2FBF5; border-color: #BBE5C8">Réponse enregistrée le <b>{{x.charte.repLe}}</b> : « {{x.charte.repL}} ». Vous pouvez encore changer d’avis jusqu’à la date limite : touchez une autre réponse.</p></sc-if>
+<sc-if value="{{x.charte.hasErr}}" hint-placeholder-val="{{false}}"><p class="hint e" role="alert">{{x.charte.err}}</p></sc-if>
+</section>
+</sc-if>
 </sc-for>
 </sc-if>
 <sc-if value="{{diagsLoading}}" hint-placeholder-val="{{false}}"><p class="hint" style="display: flex; gap: 10px; align-items: center"><span class="spin"></span>Chargement de vos diagnostics…</p></sc-if>

@@ -47,3 +47,72 @@ window.CheckupFormulaire = {
       ATTENTES: [['comptabilite', 'Tenue de la comptabilité'], ['declarations', 'Déclarations fiscales et sociales'], ['paie', 'Paie'], ['conseil', 'Conseil et pilotage'], ['financement', 'Accès au financement'], ['juridique', 'Juridique'], ['outils_numeriques', 'Outils numériques'], ['interlocuteur', 'Disponibilité d’un interlocuteur'], ['prix', 'Prix maîtrisé']],
       COMPTABLE: [['aucun', 'Non'], ['interne', 'Comptable interne'], ['autre_cabinet', 'Autre cabinet']]
 };
+
+/* Montants facultatifs saisis en F CFA (chiffre d'affaires exact, honoraire actuel) : entier de `maxChiffres` chiffres au plus, séparateurs de milliers
+   affichés pendant la frappe. Les bornes sont celles du serveur (backend/app/schemas.py) ; vide ou 0 = pas de valeur ; jamais parmi les éléments manquants. */
+(function () {
+  function grouper(chiffres) { return String(chiffres || '').replace(/\B(?=(\d{3})+(?!\d))/g, ' '); }
+  function montant(cfg) {
+    var o = {
+      LIBELLE: cfg.libelle, AIDE: cfg.aide, MAX: cfg.max, MAX_CHIFFRES: String(cfg.max).length,
+      MSG_CHIFFRES: 'Chiffres seulement : saisissez le montant sans lettre, virgule ni signe.',
+      MSG_LONGUEUR: String(cfg.max).length + ' chiffres au plus.',
+      MSG_MAX: 'Montant trop élevé : ' + grouper(cfg.max) + ' F au plus.',
+      /* Texte saisi ou collé -> { chiffres, erreur }. `chiffres` : suite de chiffres sans zéro de tête ('' si vide ou nul), ou null si le montant dépasse
+         le maximum (l'appelant garde alors l'ancienne valeur). Tolère espaces (dont insécables), séparateurs de milliers par points ou virgules,
+         centimes d'un tableur (« 125000000,00 ») ; tout autre caractère est retiré avec un message. */
+      lire: function (brut) {
+        var erreur = '';
+        var t = String(brut == null ? '' : brut).replace(/[\s\u00A0\u202F\u2009\u200B]/g, '');
+        var centimes = /^([\d.,]*\d)[.,]\d{1,2}$/.exec(t);
+        if (centimes) t = centimes[1];
+        if (/\D/.test(t)) {
+          if (/^\d{1,3}([.,]\d{3})+$/.test(t)) t = t.replace(/[.,]/g, '');
+          else { t = t.replace(/\D/g, ''); erreur = o.MSG_CHIFFRES; }
+        }
+        t = t.replace(/^0+/, '');
+        if (t.length > o.MAX_CHIFFRES) { t = t.slice(0, o.MAX_CHIFFRES); erreur = o.MSG_LONGUEUR; }
+        if (t !== '' && Number(t) > o.MAX) return { chiffres: null, erreur: o.MSG_MAX };
+        return { chiffres: t, erreur: erreur };
+      },
+      /* '125000000' -> '125 000 000' (espaces ordinaires : la valeur affichée se relit telle quelle) */
+      grouper: grouper,
+      /* Texte affiché ou saisi -> entier, ou null si vide */
+      nombre: function (texte) {
+        var t = String(texte == null ? '' : texte).replace(/\D/g, '');
+        return t === '' || Number(t) === 0 ? null : Number(t);
+      },
+      /* Position du curseur après le n-ième chiffre d'un texte groupé (le curseur ne saute pas pendant la mise en forme) */
+      curseur: function (texte, nbChiffres) {
+        if (nbChiffres <= 0) return 0;
+        for (var i = 0, vus = 0; i < texte.length; i++) { if (/\d/.test(texte[i]) && ++vus === nbChiffres) return i + 1; }
+        return texte.length;
+      },
+      /* Le champ <input> vient de changer : { texte } à ranger dans l'état (l'ancienne valeur `avant` si le montant dépasse le maximum), { erreur } à afficher
+         ('' si rien), et { apres } à appeler une fois la page redessinée pour remettre le curseur à sa place. */
+      saisie: function (el, avant) {
+        var brut = el.value, pos = el.selectionStart == null ? brut.length : el.selectionStart;
+        var nb = brut.slice(0, pos).replace(/\D/g, '').length, r = o.lire(brut), texte = r.chiffres === null ? (avant || '') : grouper(r.chiffres);
+        return { texte: texte, erreur: r.erreur, apres: function () {
+          try {
+            if (el.value !== texte) el.value = texte;
+            if (document.activeElement === el) { var p = r.chiffres === null ? texte.length : o.curseur(texte, nb); el.setSelectionRange(p, p); }
+          } catch (x) { /* champ retiré de la page entre-temps */ }
+        } };
+      }
+    };
+    return o;
+  }
+  var K = window.CheckupFormulaire;
+  /* Chiffre d'affaires exact de l'an dernier (`ca_exact`, entier de 1 à 10^13) */
+  K.CA_EXACT = montant({ libelle: 'Chiffre d’affaires exact de l’an dernier (F CFA)', aide: 'Facultatif. Si vous déposez votre bilan, nous le lisons dedans.', max: 10000000000000 });
+  /* Honoraire que le client paie aujourd'hui au cabinet (`honoraire_actuel` = { montant, periode }, F CFA HT, montant de 1 à 10^11, `M` par mois ou `A` par an ;
+     période absente = `M`, convention du portefeuille). Demandé seulement aux anciens clients côté visiteur, modifiable pour tout dossier côté conseiller. */
+  K.HONORAIRE_ACTUEL = montant({ libelle: 'Honoraire que vous payez aujourd’hui au cabinet (F CFA HT)', aide: 'Facultatif. Il nous aide à vérifier votre honoraire 2027.', max: 100000000000 });
+  K.HONORAIRE_ACTUEL.PERIODES = [['M', 'par mois'], ['A', 'par an']];
+  K.HONORAIRE_ACTUEL.LIBELLE_PERIODE = 'Période de l’honoraire actuel';
+  /* Texte du montant + période choisie -> { montant, periode } ou null si le montant est vide (rien à envoyer, ou null pour effacer) */
+  K.HONORAIRE_ACTUEL.valeur = function (texte, periode) { var m = K.HONORAIRE_ACTUEL.nombre(texte); return m == null ? null : { montant: m, periode: periode === 'A' ? 'A' : 'M' }; };
+  /* Types de client qui ont déjà un honoraire au cabinet */
+  K.ANCIENS_CLIENTS = ['ACTUEL', 'REACTIVER'];
+})();

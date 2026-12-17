@@ -3,6 +3,8 @@
 Tout est facultatif sauf l'identité du dossier (raison sociale, secteur, effectif, contact, type de client, jours de visite,
 consentement). Un dépôt sans fichier ni chiffre saisi, ou dont des questions du formulaire sont restées vides
 (ELEMENTS_FORMULAIRE), est enregistré « à compléter » : un conseiller le termine, aucun rapport ne part avant sa validation.
+Le chiffre d'affaires exact (`ca_exact`) est facultatif et n'est PAS dans ELEMENTS_FORMULAIRE : il ne retient jamais un dossier.
+Il en va de même de l'honoraire actuel du client (`honoraire_actuel`, {montant, periode}).
 """
 from __future__ import annotations
 
@@ -98,7 +100,7 @@ def valider(f: dict, email: str, jours: list[str]) -> DepotValide:
             consentement=str(f.get("consentement_artci")).lower() == "true", commune=f.get("commune"),
             forme_juridique=f.get("forme_juridique"), tranche_ca=f.get("tranche_ca"), factures_mois=f.get("factures_mois"),
             activite=f.get("activite") or {}, obligations=f.get("obligations"), financement=f.get("financement"),
-            cap_2027=f.get("cap_2027"))
+            cap_2027=f.get("cap_2027"), ca_exact=f.get("ca_exact"), honoraire_actuel=f.get("honoraire_actuel"))
     except ValidationError as e:
         erreurs += _erreurs(e)
     if f.get("saisie_manuelle"):

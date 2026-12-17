@@ -2,6 +2,7 @@
 
 1. Contenu actif (toujours) : PDF avec JavaScript ou action de lancement, classeur Excel avec macros (vbaProject.bin)
    ou objets incorporés (OLE). Ces fichiers ne sont pas des états comptables ordinaires : refusés.
+   Courriers d'honoraires importés par un conseiller (.docx) : macros VBA, objets incorporés ou ActiveX, modèle distant.
 2. Antivirus ClamAV (si CLAMAV_HOST est défini) : flux INSTREAM vers un démon clamd (Vercel n'en héberge pas ; voir
    DEPLOIEMENT.md §10). CLAMAV_OBLIGATOIRE=1 : un antivirus injoignable bloque le traitement au lieu de le laisser passer.
 """
@@ -17,10 +18,37 @@ import zipfile
 log = logging.getLogger("jpo.antivirus")
 
 PDF_ACTIF = re.compile(rb"/(JavaScript|JS|Launch|RichMedia)\b")
+TAILLE_MAX_METADONNEES = 2 * 1024 * 1024  # [Content_Types].xml et fichiers .rels d'un document Word : quelques Ko
 
 
 class FichierRefuse(Exception):
     """Fichier dangereux ou analyse antivirus impossible (mode obligatoire)."""
+
+
+def _docx_actif(data: bytes) -> str | None:
+    """Document Word : macros (vbaProject.bin, type de contenu « macroEnabled »), objets incorporés ou ActiveX, modèle distant
+    (relation « attachedTemplate » vers une adresse externe : l'ouverture du document télécharge du code)."""
+    try:
+        z = zipfile.ZipFile(io.BytesIO(data))
+    except zipfile.BadZipFile:
+        return None  # le lecteur dira que ce n'est pas un vrai document
+    infos = z.infolist()
+    noms = [i.filename.lower() for i in infos]
+    if any(n.endswith(("vbaproject.bin", "vbadata.xml")) for n in noms):
+        return "document contenant des macros"
+    if any(n.startswith(("word/embeddings/", "word/activex/")) for n in noms):
+        return "document contenant des objets incorporés"
+    for info in infos:
+        nom = info.filename.lower()
+        if nom == "[content_types].xml" or nom.endswith(".rels"):
+            if info.file_size > TAILLE_MAX_METADONNEES:
+                return "document Word suspect (métadonnées trop volumineuses)"
+            texte = z.read(info).lower()
+            if nom == "[content_types].xml" and b"macroenabled" in texte:
+                return "document contenant des macros"
+            if nom.endswith(".rels") and b"attachedtemplate" in texte and b'targetmode="external"' in texte:
+                return "document reliant un modèle distant"
+    return None
 
 
 def contenu_actif(data: bytes, ext: str) -> str | None:
@@ -29,6 +57,8 @@ def contenu_actif(data: bytes, ext: str) -> str | None:
         m = PDF_ACTIF.search(data)
         if m:
             return f"PDF contenant du code ou une action automatique (/{m.group(1).decode()})"
+    elif ext == ".docx":
+        return _docx_actif(data)
     elif ext == ".xlsx":
         try:
             noms = zipfile.ZipFile(io.BytesIO(data)).namelist()

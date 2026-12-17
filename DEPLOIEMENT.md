@@ -262,7 +262,8 @@ $$);
 (`timeout_milliseconds` court : pg_net n'attend pas la fin du traitement, la fonction Vercel continue seule.)
 
 ### 9.2 Antivirus (facultatif)
-Toujours actif : refus des PDF avec JavaScript ou action automatique et des classeurs avec macros ou objets incorporés.
+Toujours actif : refus des PDF avec JavaScript ou action automatique, des classeurs avec macros ou objets incorporés et des
+documents Word (courriers d'honoraires importés) avec macros, objets incorporés, ActiveX ou modèle distant.
 Analyse ClamAV en plus : héberger un démon `clamd` joignable depuis Vercel (par exemple l'image Docker
 `clamav/clamav` sur un petit serveur, port 3310 ouvert **uniquement** aux adresses de sortie Vercel ou via un tunnel),
 puis `CLAMAV_HOST`, `CLAMAV_PORT` et, pour bloquer si l'antivirus ne répond pas, `CLAMAV_OBLIGATOIRE=1`.
@@ -275,3 +276,39 @@ puis `CLAMAV_HOST`, `CLAMAV_PORT` et, pour bloquer si l'antivirus ne répond pas
 - **PDF** : les tiers sont pseudonymisés au mieux (tableaux détectés, civilités, étiquettes « Client : »…, paie réduite
   aux totaux) ; un nom isolé au fil du texte peut subsister (la notice recommande CSV ou XLSX).
 - **Conformité** : registre, AIPD et liste des sous-traitants dans `docs/conformite/` (à valider par un juriste).
+
+## 11. Courriers d'honoraires établis (anciens clients)
+Un ancien client (`ACTUEL` ou `REACTIVER`) reçoit **rapport + planning + son courrier d'honoraires** une fois qu'un collaborateur
+a validé le dossier ; il peut répondre en ligne avec le coupon du courrier. **Ordre de mise en ligne** :
+1. **Migration** `supabase/migrations/20261216120000_chartes_honoraires.sql` (*SQL Editor*, ou `supabase db push`) : tables
+   `chartes_catalogue` et `chartes_honoraires` (RLS, droits `service_role` seulement) et ajout de `text/calendar` aux types du
+   bucket `rapports`. **La production en a besoin** : sans lui, l'agenda `.ics` du planning est refusé par le bucket (erreur
+   avalée : le planning part sans agenda). À appliquer **avant** le code : sans les tables, la génération du rapport d'un
+   ancien client et les routes `/api/admin/chartes` répondent en erreur.
+2. **Code** (déploiement Vercel de la branche).
+3. **Fonction e-mail** `envoyer-rapport` (elle joint le courrier confirmé et refuse un envoi tant qu'un dossier à valider ne l'est pas).
+4. **Import des courriers** : espace conseiller, onglet *Courriers d'honoraires* : les 25 .docx (ou un .zip) en plusieurs lots de
+   4 Mo au plus (limite Vercel) ; l'import est additif, rejouable (clé : la référence `DCK/HON-2027/n°NNN`) et rattache les
+   dossiers déjà déposés. Lire les **alertes** affichées par courrier (date d'effet contradictoire, honoraire actuel repris du
+   texte, formules A/B…) et saisir l'**e-mail** du client sur chaque courrier : un e-mail de session identique confirme le
+   courrier tout seul ; le NCC et le nom ne font que *suggérer* (le collaborateur confirme, ou choisit « aucune »).
+5. Contrôler : un dépôt d'ancien client reste « en cours » côté visiteur jusqu'à « Valider l'envoi » ; celui-ci répond 409
+   `charte_a_traiter` tant que le courrier n'est ni confirmé ni écarté.
+
+Les courriers contiennent des tarifs de clients : ils ne vont **jamais** dans Git (stockés dans le bucket privé `rapports`, sous
+`chartes/`, inaccessible aux visiteurs) et leur contenu n'est jamais écrit dans les journaux (la référence seulement). La purge
+à 30 jours supprime le rapport et le planning (`-planning.docx`, `-planning.ics`) mais **conserve** le rattachement et la
+réponse du client (`chartes_honoraires`, avec `rapport_id` vidé) jusqu'au 15 janvier 2027 et au-delà ; l'effacement demandé par
+le visiteur supprime aussi son rattachement.
+
+## 12. Honoraire 2027 calculé (clients sans courrier d'honoraires)
+Pour un client qui n'a **pas** de courrier d'honoraires confirmé (prospect, ancien client hors des 25 courriers), la page 5 du rapport
+affiche un honoraire calculé : **1 % du chiffre d'affaires, minimum 60 000 F CFA par an, sur devis au-delà de 200 M F CFA**
+(`backend/app/honoraires_calcules.py`). **Aucune migration, rien à déployer à part le code** (déploiement Vercel de la branche) :
+- `ca_exact` (chiffre d'affaires exact de l'an dernier) et `honoraire_actuel` (`{montant, periode: "M"|"A"}`, ancien client) sont facultatifs
+  et vivent dans le JSON du formulaire (`rapports.formulaire`) ; l'objet calculé est rangé dans `rapports.resume.honoraire_calcule` et
+  refait à chaque génération du rapport. Les dossiers déjà générés n'en ont pas (`honoraire_calcule: null` dans l'espace conseiller) :
+  ils l'auront à leur prochaine génération.
+- Un courrier **confirmé** garde sa page 5 inchangée (pas d'honoraire calculé). La règle de validation des anciens clients ne change pas.
+- Rien n'est chiffré (« sera calculé avec votre collaborateur ») si le chiffre d'affaires manque, si celui du client s'écarte de plus de
+  10 % de celui de ses documents, ou si le barème donne moins que l'honoraire actuel du client (motif `INFERIEUR_ACTUEL`).
