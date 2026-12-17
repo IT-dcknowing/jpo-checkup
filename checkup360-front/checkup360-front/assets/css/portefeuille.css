@@ -46,3 +46,74 @@
   .kpi h2{margin-top:12px}
   @page{size:A4;margin:14mm}
 }
+/* Fiche honoraires à imprimer : une page A4 par client (missions actuelles, applications Flow 2027), à remplir à la main. */
+.fh-pile{display:flex;flex-direction:column;align-items:center;gap:24px}
+.fh{page:fiche;width:194mm;min-height:281mm;padding:7mm 8mm;background:#fff;border:1px solid #E0E0E0;border-top:3mm solid #FFD700;box-shadow:inset 0 .8mm 0 #000;font:600 9pt/1.25 "Plus Jakarta Sans",Inter,sans-serif;color:#000;display:flex;flex-direction:column;gap:2mm;-webkit-print-color-adjust:exact;print-color-adjust:exact;box-sizing:border-box}
+.fh *{box-sizing:border-box}
+.fh small{display:block;font:700 5.6pt "Plus Jakarta Sans",sans-serif;text-transform:uppercase;letter-spacing:.04em;color:#525252}
+.fh-tete{display:flex;justify-content:space-between;align-items:flex-end;margin-top:1mm}
+.fh-tete img{width:44mm;height:auto}
+.fh-tete>div{text-align:right}
+.fh-micro{margin:0;font:700 6.6pt "Plus Jakarta Sans",sans-serif;text-transform:uppercase;color:#525252}
+.fh-tete h1{margin:0;font:800 19pt/1.15 Sora,sans-serif;letter-spacing:-.02em}
+.fh-sous{margin:0;font-size:7.4pt;color:#525252}
+.fh-client{display:flex;border:1px solid #000;border-radius:2.4mm;background:#FEF9E7;overflow:hidden;min-height:21mm}
+.fh-num{flex:0 0 22mm;background:#000;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.fh-num small{color:#FFD700}
+.fh-num b{font:800 17pt "JetBrains Mono",monospace}
+.fh-id{flex:1;padding:2mm 4mm;display:flex;flex-direction:column;gap:1.6mm}
+.fh-rs{display:flex;align-items:flex-end;gap:3mm;flex-wrap:wrap}
+.fh-rs small{flex-basis:100%}
+.fh-rs b{flex:1;font:800 13pt/1.1 Sora,sans-serif;text-transform:uppercase;border-bottom:.5px solid transparent;min-height:5mm}
+.fh-venu{display:inline-flex;white-space:nowrap;align-items:center;gap:1.6mm;font-weight:700;font-size:7.6pt}
+.fh-infos{display:grid;grid-template-columns:1fr 1.1fr 1fr .8fr .7fr;gap:3mm}
+.fh-infos>div{min-width:0}
+.fh-infos span{display:block;white-space:nowrap;overflow:hidden;border-bottom:.5px solid #9A9A9A;font-weight:700;font-size:7.6pt;min-height:4mm}
+.fh-case{flex:none;display:inline-block;width:3.4mm;height:3.4mm;border:.8px solid #000;border-radius:.6mm;background:#fff;position:relative}
+.fh-case.on::after{content:"";position:absolute;left:.9mm;top:.2mm;width:1.1mm;height:2mm;border:solid #000;border-width:0 1.3px 1.3px 0;transform:rotate(45deg)}
+.fh-venu .fh-case{width:4.2mm;height:4.2mm}
+.fh-band{display:flex;align-items:center;gap:3mm;background:#000;color:#fff;border-radius:1.8mm;padding:1.3mm 3mm 1.3mm 2mm}
+.fh-band b{font:800 10.5pt Sora,sans-serif;flex:1;white-space:nowrap}
+.fh-band small{white-space:nowrap;color:#FFD700;text-transform:none;font-size:6.8pt;letter-spacing:0;font-weight:600}
+.fh-n{background:#FFD700;color:#000;border-radius:1mm;padding:.4mm 2.5mm;font:800 8pt "JetBrains Mono",monospace}
+.fh-cols{display:grid;grid-template-columns:1fr 1fr;gap:6mm}
+.fh-leg,.fh-l{display:grid;grid-template-columns:4.4mm minmax(0,1fr) 10.5mm 25mm;align-items:center;column-gap:1mm}
+.fh-leg span{font:700 5.4pt "Plus Jakarta Sans",sans-serif;text-transform:uppercase;color:#525252}
+.fh-leg span:first-child{grid-column:2}
+.fh-grp h3{margin:1.4mm 0 .6mm;padding-bottom:.6mm;border-bottom:1.4px solid #F2C200;font:800 6.9pt Sora,sans-serif;text-transform:uppercase}
+.fh-l{height:5.05mm;border-bottom:.4px solid #E0E0E0}
+.fh-lib{font-size:7.1pt;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fh-per{display:inline-flex;align-items:center;gap:.5mm;font:700 5.2pt sans-serif;color:#525252}
+.fh-mini{display:inline-block;width:2.6mm;height:2.6mm;border:.5px solid #525252;background:#fff}
+.fh-mt{display:flex;align-items:flex-end;justify-content:flex-end;height:4.2mm;border:.5px solid #9A9A9A;border-radius:1mm;background:#FFFDF2;padding:0 1.2mm .5mm}
+.fh-mt i{font:600 5.6pt "Plus Jakarta Sans",sans-serif;font-style:normal;color:#525252}
+.fh-portail{border:.6px dashed #000;border-radius:1.6mm;padding:1.4mm 2.5mm;display:flex;justify-content:space-between;gap:4mm;min-height:9mm}
+.fh-portail span{font-size:5.8pt;color:#9A9A9A;font-weight:400;align-self:flex-end}
+.fh-tots{display:grid;grid-template-columns:1fr 1fr;gap:4mm}
+.fh-tot{display:flex;gap:3mm;align-items:stretch;background:#000;color:#fff;border-radius:2mm;padding:2mm 2mm 2mm 3mm;min-height:14mm}
+.fh-tot>div{display:flex;flex-direction:column;justify-content:space-between}
+.fh-tot b{font:800 9pt Sora,sans-serif;color:#FFD700;white-space:nowrap}
+.fh-tot small{color:#fff;text-transform:none;letter-spacing:0;font-weight:600;font-size:6pt}
+.fh-tot.or{background:#FFD700;color:#000}.fh-tot.or b,.fh-tot.or small{color:#000}
+.fh-tot-v{flex:1;background:#fff;border:.8px solid #fff;border-radius:1.4mm;display:flex;align-items:flex-end;justify-content:space-between;padding:0 1.4mm .8mm 2mm;color:#000}
+.fh-tot.or .fh-tot-v{border-color:#000}
+.fh-tot-v em{font:800 11pt "JetBrains Mono",monospace;font-style:normal;align-self:center}
+.fh-tot-v i{font:700 6pt "Plus Jakarta Sans",sans-serif;font-style:normal;color:#525252;margin-left:auto}
+.fh-apps{border-bottom:.8px solid #000}
+.fh-app{display:flex;align-items:center;gap:3mm;height:7.8mm;padding:0 1.5mm 0 2mm}
+.fh-app:nth-child(odd){background:#FFFDF2}
+.fh-app .fh-case{width:3.8mm;height:3.8mm}
+.fh-app>b{font:800 8pt Sora,sans-serif;white-space:nowrap}
+.fh-app .pill{font-size:8pt;padding:.6mm 2.5mm;border-radius:1.6mm;border-width:.8px}
+.fh-pt{width:3mm;height:3mm;border-radius:50%;background:#000;margin:0 .4mm}
+.fh-desc{flex:1;font-size:7pt;font-weight:400;color:#525252;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fh-ouvert{background:#FFD700;border-radius:1.8mm;padding:.5mm 2.4mm;font-size:5.9pt;font-weight:700;white-space:nowrap}
+.fh-app .fh-mt{flex:0 0 38mm;height:6.2mm}
+.fh-pied{margin-top:auto;display:flex;justify-content:space-between;border-top:.5px solid #E0E0E0;padding-top:1.4mm;font-size:7pt}
+.fh-pied span:last-child{font-size:6.4pt;color:#525252}
+@page fiche{size:A4;margin:8mm}
+@media print{
+  .fh-pile{gap:0;display:block}
+  .fh{border:0;width:auto;min-height:0;height:281mm;break-after:page;page-break-after:always;border-top:3mm solid #FFD700}
+  .fh:last-child{break-after:auto;page-break-after:auto}
+}

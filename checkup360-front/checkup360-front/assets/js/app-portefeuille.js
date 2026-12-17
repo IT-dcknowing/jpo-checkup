@@ -3,6 +3,7 @@
  * Accueil : chercher le client, cocher « Venu », compléter ce qui manque.
  * Conseiller : saisir avant l'arrivée les chiffres du bilan ou du grand livre, mener l'entretien, ouvrir la fiche KPI
  * d'une page (rentabilité, dépenses, TVA, FNE, conseils), puis l'offre 2027 et les honoraires.
+ * Fiches honoraires à imprimer : une page A4 par client, missions actuelles et applications Flow 2027 à cocher et chiffrer à la main.
  * Rendu Preact sans gabarit (fichier séparé : la CSP interdit les scripts en ligne).
  */
 (function () {
@@ -21,6 +22,24 @@
   var ENTRETIEN = [['commentaire', 'Collaboration avec le cabinet : ce qu’il en dit'], ['perspectives_2027', 'Ses projets pour 2027'],
     ['attentes', 'Ce qu’il attend de DC Knowing'], ['suite', 'Suite à donner (rendez-vous, devis, accès)']];
   var VERDICT = { rentable: 'Activité rentable', equilibre: 'Activité à l’équilibre', deficitaire: 'Activité déficitaire' };
+
+
+  // Fiche honoraires à imprimer : missions actuelles du cabinet (à cocher, montant à la main) puis applications Flow 2027.
+  var FH_GAUCHE = [
+    ['Comptabilité et assistance', ['Tenue de la comptabilité', 'Assistance comptable, révision',
+      'Situations intermédiaires', 'Portail client (accès en ligne)']],
+    ['États financiers (bilan annuel)', ['Bilan SYSCOHADA (actif, passif)', 'Compte de résultat', 'Tableau des flux de trésorerie (TFT)',
+      'Notes annexes', 'DSF et dépôt des états financiers', 'Visa de l’expert-comptable']],
+    ['Juridique', ['Secrétariat juridique (AGO annuelle)', 'Modifications statutaires', 'Création d’entreprise, formalités']]];
+  var FH_DROITE = [
+    ['Déclarations fiscales', ['TVA', 'ITS (impôt sur les salaires)', 'Retenues à la source', 'AIRSI',
+      'Acomptes d’impôt BIC / IS', 'Patente', 'Impôt foncier', 'TEE, impôt synthétique']],
+    ['Social et ressources humaines', ['Bulletins de paie (____ salariés)', 'Déclarations CNPS', 'FDFP (apprentissage, formation)',
+      'DISA (salaires de l’année)', 'Gestion RH (contrats, congés)']],
+    ['Conseil et accompagnement', ['Assistance aux contrôles fiscaux', 'Conseil fiscal et de gestion', 'Autre : ______________________']]];
+  var FH_APPS = [['comptaflow', 'Comptabilité à jour en ligne, états et accès client.'], ['sellflow', 'Ventes, achats, stock et factures normalisées DGI (FNE).'],
+    ['rhflow', 'Paie automatique, déclarations sociales (CNPS, ITS).'], ['legalflow', 'Vie juridique : statuts, assemblées, registres.'],
+    ['taskflow', 'Suivi des demandes et des tâches avec le cabinet.']];
 
   function jourIso() { var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
   function txt(v) { return v === null || v === undefined ? '' : String(v); }
@@ -206,10 +225,9 @@
       s.msg ? h('div', { class: 'pf-info no-print', role: 'status' }, s.msg) : null];
   };
 
-  App.prototype.renderListe = function () {
-    var self = this, s = this.state, auj = jourIso(), q = norm(s.q);
-    var collabs = Array.from(new Set(s.clients.map(function (c) { return c.collaborateur || ''; }).filter(Boolean))).sort();
-    var liste = s.clients.filter(function (c) {
+  App.prototype.filtres = function () {
+    var s = this.state, auj = jourIso(), q = norm(s.q);
+    return s.clients.filter(function (c) {
       if (q && norm(c.raison_sociale + ' ' + txt(c.telephone) + ' ' + txt(c.ncc)).indexOf(q) < 0) return false;
       if (s.collab && (c.collaborateur || '') !== s.collab) return false;
       if (s.filtre === 'venus') return c.venu;
@@ -217,6 +235,12 @@
       if (s.filtre === 'aujourdhui') return c.jour_prevu === auj || (c.venu_le || '').slice(0, 10) === auj;
       return true;
     });
+  };
+
+  App.prototype.renderListe = function () {
+    var self = this, s = this.state, auj = jourIso();
+    var collabs = Array.from(new Set(s.clients.map(function (c) { return c.collaborateur || ''; }).filter(Boolean))).sort();
+    var liste = this.filtres();
     var venus = s.clients.filter(function (c) { return c.venu; }).length;
     var prevus = s.clients.filter(function (c) { return c.jour_prevu === auj; }).length;
     var lecture = this.lecture();
@@ -226,7 +250,13 @@
       h('div', { class: 'pf-stats' },
         h('div', { class: 'pf-stat' }, h('b', null, s.clients.length), 'clients au portefeuille'),
         h('div', { class: 'pf-stat' }, h('b', null, venus), 'venus'),
-        h('div', { class: 'pf-stat' }, h('b', null, prevus), 'prévus aujourd’hui')),
+        h('div', { class: 'pf-stat' }, h('b', null, prevus), 'prévus aujourd’hui'),
+        h('span', { style: 'flex:1' }),
+        h('button', { type: 'button', class: 'btn btn-p btn-sm', style: 'align-self:center',
+          onClick: function () { self.setState({ etat: 'honoraires', impression: liste, msg: '', err: '' }); } },
+          'Fiches honoraires à imprimer (' + liste.length + ')'),
+        h('button', { type: 'button', class: 'btn btn-g btn-sm', style: 'align-self:center',
+          onClick: function () { self.setState({ etat: 'honoraires', impression: [null], msg: '', err: '' }); } }, 'Fiche vierge')),
       lecture ? null : h('div', { class: 'pf-filtres' },
         h('button', { type: 'button', class: 'btn btn-a btn-sm', onClick: function () { self.setState({ panneau: s.panneau === 'ajout' ? '' : 'ajout' }); } }, 'Ajouter un client'),
         h('label', { class: 'btn btn-g btn-sm' }, 'Importer le fichier de suivi (CSV)',
@@ -378,6 +408,77 @@
           + (o.a_completer.length ? ' Montants à confirmer par écrit : ' + o.a_completer.join(', ') + '.' : ''))));
   };
 
+
+  function fhMontant(unite) { return h('span', { class: 'fh-mt' }, h('i', null, unite || 'F CFA')); }
+  function fhPeriode() { return h('span', { class: 'fh-per' }, h('span', { class: 'fh-mini' }), 'M', h('span', { class: 'fh-mini' }), 'A'); }
+  function fhColonne(groupes) {
+    return h('div', { class: 'fh-col' },
+      h('div', { class: 'fh-leg' }, h('span', null, 'Mission'), h('span', null, 'Période'), h('span', null, 'Montant')),
+      groupes.map(function (g) {
+        return h('div', { class: 'fh-grp' }, h('h3', null, g[0]), g[1].map(function (m) {
+          return h('div', { class: 'fh-l' }, h('span', { class: 'fh-case' }), h('span', { class: 'fh-lib' }, m), fhPeriode(), fhMontant());
+        }));
+      }));
+  }
+  function fhTotal(label, sous, unite, valeur, or) {
+    return h('div', { class: 'fh-tot' + (or ? ' or' : '') }, h('div', null, h('b', null, label), h('small', null, sous)),
+      h('span', { class: 'fh-tot-v' }, valeur ? h('em', null, valeur) : null, h('i', null, unite)));
+  }
+  function fhDate(d) { return d && d.length === 10 ? d.slice(8, 10) + '/' + d.slice(5, 7) + '/' + d.slice(0, 4) : ''; }
+
+  function ficheHonoraires(c, apps, rang, nb) {
+    c = c || {};
+    var comptes = c.comptes_apps || {};
+    var hm = c.honoraires_mensuels;
+    var infos = [['Téléphone', c.telephone], ['Collaborateur', c.collaborateur], ['Interlocuteur', ''], ['NCC', c.ncc], ['Date', fhDate(c.jour_prevu)]];
+    var styles = { comptaflow: 'p-compta', sellflow: 'p-sell', rhflow: 'p-rh', legalflow: 'p-legal', taskflow: 'p-task' };
+    return h('article', { class: 'fh' },
+      h('header', { class: 'fh-tete' },
+        h('img', { src: 'assets/img/logo-dc-knowing.png', alt: 'DC Knowing' }),
+        h('div', null, h('p', { class: 'fh-micro' }, 'Journées Portes Ouvertes · 16 - 18 décembre 2026'), h('h1', null, 'Fiche honoraires'),
+          h('p', { class: 'fh-sous' }, 'Aujourd’hui avec DC Knowing · Perspective 2027 avec la Suite Flow'))),
+      h('section', { class: 'fh-client' },
+        h('div', { class: 'fh-num' }, h('small', null, 'N°'), h('b', null, txt(c.numero))),
+        h('div', { class: 'fh-id' },
+          h('div', { class: 'fh-rs' }, h('small', null, 'Client'), h('b', null, c.raison_sociale || '\u00a0'),
+            h('span', { class: 'fh-venu' }, h('span', { class: 'fh-case' + (c.venu ? ' on' : '') }), 'Venu à la JPO')),
+          h('div', { class: 'fh-infos' }, infos.map(function (x) { return h('div', null, h('small', null, x[0]), h('span', null, txt(x[1]) || '\u00a0')); })))),
+      h('div', { class: 'fh-band' }, h('span', { class: 'fh-n' }, '01'), h('b', null, 'Prestations actuelles du cabinet'),
+        h('small', null, 'Cochez ce que DC Knowing fait · M = mensuel, A = annuel · montants HT')),
+      h('div', { class: 'fh-cols' }, fhColonne(FH_GAUCHE), fhColonne(FH_DROITE)),
+      h('div', { class: 'fh-portail' }, h('small', null, 'Lien du portail client'), h('span', null, 'Remarques : périodicité, retards, pièces manquantes…')),
+      h('div', { class: 'fh-tots' },
+        fhTotal('Honoraire global mensuel', 'Total des missions cochées', 'F CFA / mois', hm !== null && hm !== undefined ? Number(hm).toLocaleString('fr-FR') : ''),
+        fhTotal('Honoraire global annuel', 'Mensuel x 12 + missions annuelles', 'F CFA / an')),
+      h('div', { class: 'fh-band' }, h('span', { class: 'fh-n' }, '02'), h('b', null, 'Perspective 2027 : en plus de ce que nous faisons'),
+        h('small', null, 'Cochez les applications Flow retenues · montant mensuel HT')),
+      h('div', { class: 'fh-apps' },
+        h('div', { class: 'fh-app' }, h('span', { class: 'fh-pt' }), h('b', null, 'Prestations actuelles du cabinet'),
+          h('span', { class: 'fh-desc' }, 'Report de l’honoraire global mensuel (partie 01)'), fhMontant('F CFA / mois')),
+        FH_APPS.map(function (a) {
+          return h('div', { class: 'fh-app' }, h('span', { class: 'fh-case' }), h('span', { class: 'pill ' + styles[a[0]] }, apps[a[0]] || a[0]),
+            h('span', { class: 'fh-desc' }, a[1]), comptes[a[0]] ? h('span', { class: 'fh-ouvert' }, 'Compte déjà ouvert') : null, fhMontant('F CFA / mois'));
+        }),
+        h('div', { class: 'fh-app' }, h('span', { class: 'fh-case' }), h('b', null, 'Autre : ____________________'),
+          h('span', { class: 'fh-desc' }, 'Application ou service complémentaire'), fhMontant('F CFA / mois'))),
+      h('div', { class: 'fh-tots' },
+        fhTotal('Honoraire 2027 mensuel', 'Actuel + applications cochées', 'F CFA / mois', '', true),
+        fhTotal('Honoraire 2027 annuel', 'Mensuel 2027 x 12 + annuelles', 'F CFA / an', '', true)),
+      h('footer', { class: 'fh-pied' }, h('span', null, 'Rempli par : ______________________   le ____ / ____ / 2026'),
+        h('span', null, 'DC Knowing · Document interne · Montants HT en F CFA' + (nb > 1 ? ' · Fiche ' + rang + ' / ' + nb : ''))));
+  }
+
+  App.prototype.renderHonoraires = function () {
+    var self = this, s = this.state, liste = s.impression || [null];
+    return h('div', null,
+      h('div', { class: 'pf-top no-print' },
+        h('button', { type: 'button', class: 'btn btn-g btn-sm', onClick: function () { self.setState({ etat: 'liste', impression: null }); } }, '← Liste'),
+        h('h1', null, liste[0] ? 'Fiches honoraires · ' + liste.length + ' client' + (liste.length > 1 ? 's' : '') : 'Fiche honoraires vierge'),
+        h('button', { type: 'button', class: 'btn btn-p btn-sm', onClick: function () { window.print(); } }, 'Imprimer / PDF')),
+      h('p', { class: 'pf-info no-print' }, 'Une page A4 par client. À l’impression, choisissez A4, marges par défaut et cochez « Graphiques d’arrière-plan » pour garder les couleurs.'),
+      h('div', { class: 'fh-pile' }, liste.map(function (c, i) { return ficheHonoraires(c, s.apps, i + 1, liste.length); })));
+  };
+
   App.prototype.render = function () {
     var s = this.state, corps;
     if (s.etat === 'chargement') corps = h('p', { class: 'muted' }, 'Chargement du portefeuille…');
@@ -386,6 +487,7 @@
       h('a', { class: 'btn btn-p', href: 'conseiller.html' }, 'Se connecter'));
     else if (s.etat === 'fiche' && s.sel) corps = this.renderFiche();
     else if (s.etat === 'kpi' && s.sel) corps = this.renderKpi();
+    else if (s.etat === 'honoraires') corps = this.renderHonoraires();
     else corps = h('div', null,
       h('div', { class: 'pf-top' }, h('h1', null, 'Portefeuille JPO'), h('a', { class: 'btn btn-g btn-sm', href: 'conseiller.html' }, 'Diagnostics et satisfaction')),
       this.messages(), this.renderListe());
