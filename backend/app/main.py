@@ -27,6 +27,7 @@ from starlette.concurrency import run_in_threadpool
 
 from . import analyse_prealable, antivirus, completion, evenement, ics, portefeuille, satisfaction
 from . import chartes_etablies as chartes
+from . import collaborateurs as collab
 from . import depot as validation_depot
 from .config import Settings, get_settings
 from .db import DATE, NON_TRAITABLES, Database, DocumentsIndisponibles, QuotaDepasse, a_valider, now_iso
@@ -198,6 +199,10 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
     async def _supabase_error(_: Request, exc: SupabaseError):
         log.error("Supabase : %s", exc)
         msg = str(exc).lower()
+        if any(t in msg for t in ("collaborateurs_jpo", "portefeuille_attributions")) and \
+                any(t in msg for t in ("does not exist", "schema cache", "could not find", "n'existe pas")):
+            return JSONResponse(status_code=503, content={"detail": "La base n'a pas encore les tables des collaborateurs du Parcours JPO : "
+                                "appliquer dans Supabase (SQL Editor) la migration 20261217140000_collaborateurs_jpo.sql, puis recharger la page."})
         if any(t in msg for t in ("portefeuille", "offre_tarifs", "honoraires")) and \
                 any(t in msg for t in ("does not exist", "schema cache", "could not find", "n'existe pas")):
             return JSONResponse(status_code=503, content={"detail": "La base n'a pas encore les tables du portefeuille JPO : appliquer dans "
@@ -247,11 +252,16 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
         user, _, fp = sujet.rpartition(":")
         acc = account(user)
         if not acc or not hmac.compare_digest(fp, fingerprint(acc)):
+            # Parcours JPO : un collaborateur connecté n'ouvre que la page client de ses entreprises (collaborateurs.acces_route)
+            if collaborateur := acces_collaborateur(request):
+                return collaborateur
             raise HTTPException(401, "Authentification requise", headers={"WWW-Authenticate": "Bearer"})
         return user
 
     def admin_ecriture(user: str = Depends(admin_email)) -> str:
         """Actions (export, envoi, relance, suivi) : rôle « conseiller » ; le rôle « lecture » consulte seulement."""
+        if collab.est_collaborateur(user):  # Parcours JPO : déjà limité à la page client de ses entreprises
+            return user
         if s.admin_accounts[user]["role"] != "conseiller":
             raise HTTPException(403, "Action réservée aux conseillers (votre compte est en lecture seule)")
         return user
@@ -1314,16 +1324,19 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
 
     @app.get("/api/admin/portefeuille")
     def admin_portefeuille(request: Request, user: str = Depends(admin_email)):
-        """Tout le portefeuille, trié par nom : la liste de l'accueil et des conseillers."""
+        """Tout le portefeuille, trié par nom : la liste de l'accueil et des conseillers (collaborateur : ses entreprises seulement)."""
         lignes = sb.select("portefeuille", {"select": "id,numero,raison_sociale,telephone,email_contact,ncc,collaborateur,notes_appel,"
                                             "comptes_apps,prestations,honoraires_mensuels,jour_prevu,venu,venu_le,venu_par,chiffres,offre,honoraires,effectif,maj_le",
                                             "order": "raison_sociale.asc"})
+        if collab.est_collaborateur(user):
+            miens = {a["portefeuille_id"]: a["statut"] for a in attributions_de(request.state.collaborateur["id"])}
+            lignes = [{**c, "statut_checkup": miens[c["id"]]} for c in lignes if c["id"] in miens]
         db.audit(None, user, "portefeuille_liste", client_ip(request))
         for c in lignes:
             c["a_chiffres"] = bool((c.pop("chiffres", None) or {}).get("ca"))
         return {"clients": lignes, "tarifs": list(pf_tarifs().values()), "applications": portefeuille.NOMS_APPS,
                 "descriptions_apps": portefeuille.DESC_APPS, "missions": portefeuille.missions_publiques(),
-                "prestations": portefeuille.PRESTATIONS, "role": s.admin_accounts[user]["role"]}
+                "prestations": portefeuille.PRESTATIONS, "role": role_de(user), "super_admin": est_super_admin(user)}
 
     @app.get("/api/admin/portefeuille.csv")
     def admin_portefeuille_csv(request: Request, user: str = Depends(admin_ecriture)):
@@ -1620,6 +1633,283 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
             lignes = []
         db.audit(None, user, f"fiche_description:{pid}", client_ip(request))
         return analyse_prealable.fiche_description(c, lignes, pf_tarifs())
+
+    # ------------------------------------------------------------------ Parcours JPO : collaborateurs du cabinet et leur portefeuille
+    # Le super admin crée les collaborateurs (collaborateurs.html) et leur attribue des entreprises ; chaque collaborateur se
+    # connecte (espace-collaborateur.html) et ne voit que les siennes. Rien ici ne touche la route standard : un collaborateur
+    # n'ouvre, dans /api/admin, que les routes de la page client de ses entreprises (admin_email -> acces_collaborateur).
+    def empreinte_collab(c: dict) -> str:
+        """Liée à l'empreinte du mot de passe et à jeton_version : nouveau mot de passe, désactivation ou ADMIN_TOKEN_VERSION
+        changé = sessions fermées."""
+        return account_fingerprint(s.secret_key, f"{c['mot_de_passe']}|{c['jeton_version']}", s.admin_token_version)
+
+    def collaborateur_session(request: Request) -> dict | None:
+        """Collaborateur connecté (cookie HttpOnly ck_collab), compte actif ; None sinon."""
+        if request.headers.get("authorization") is not None:
+            return None
+        jeton = request.cookies.get(collab.COOKIE, "")
+        if not jeton:
+            return None
+        if request.method != "GET" and request.headers.get("x-checkup") != "1":
+            raise HTTPException(403, "Requête refusée (en-tête de sécurité absent)")
+        cid, _, fp = (verify_token(s.secret_key, jeton, collab.JETON) or "").rpartition(":")
+        if not UUID.match(cid):
+            return None
+        c = sb.select_one("collaborateurs_jpo", {"id": f"eq.{cid}", "select": "id,identifiant,nom,actif,mot_de_passe,jeton_version"})
+        if not c or not c["actif"] or not hmac.compare_digest(fp, empreinte_collab(c)):
+            return None
+        return c
+
+    def attributions_de(cid: str) -> list[dict]:
+        return sb.select("portefeuille_attributions", {"select": "*", "collaborateur_id": f"eq.{cid}"})
+
+    def acces_collaborateur(request: Request) -> str | None:
+        route = request.scope.get("route")
+        ouverte, pid = collab.acces_route(request.method, getattr(route, "path", ""), request.path_params)
+        if not ouverte or not (c := collaborateur_session(request)):
+            return None
+        if pid:
+            a = sb.select_one("portefeuille_attributions", {"portefeuille_id": f"eq.{pid}", "collaborateur_id": f"eq.{c['id']}"})
+            if not a:
+                raise HTTPException(403, "Cette entreprise n'est pas dans votre portefeuille : demandez-la au super admin ou prenez-la "
+                                         "depuis votre espace si elle est libre.")
+            if a["statut"] == "a_faire" and request.method != "GET":  # première saisie : le check-up est commencé
+                sb.update("portefeuille_attributions", {"portefeuille_id": f"eq.{pid}"},
+                          {"statut": "en_cours", "commence_le": now_iso(), "maj_le": now_iso()})
+        request.state.collaborateur = c
+        return collab.acteur(c["identifiant"])
+
+    def role_de(user: str) -> str:
+        return "collaborateur" if collab.est_collaborateur(user) else s.admin_accounts[user]["role"]
+
+    def est_super_admin(user: str) -> bool:
+        if collab.est_collaborateur(user) or s.admin_accounts.get(user, {}).get("role") != "conseiller":
+            return False
+        return not s.jpo_super_admins or user in s.jpo_super_admins
+
+    def super_admin(user: str = Depends(admin_ecriture)) -> str:
+        if not est_super_admin(user):
+            raise HTTPException(403, "Réservé au super admin du Parcours JPO")
+        return user
+
+    def collaborateur_connecte(request: Request) -> dict:
+        c = collaborateur_session(request)
+        if not c:
+            raise HTTPException(401, "Connectez-vous à votre espace collaborateur", headers={"WWW-Authenticate": "Bearer"})
+        return c
+
+    def collab_ou_404(cid: str) -> dict:
+        c = sb.select_one("collaborateurs_jpo", {"id": f"eq.{cid}", "select": "id,identifiant,nom,actif,jeton_version"}) \
+            if UUID.match(cid) else None
+        if not c:
+            raise HTTPException(404, "Collaborateur introuvable")
+        return c
+
+    def collab_invalide(e: collab.Invalide) -> JSONResponse:
+        return JSONResponse(status_code=422, content={"detail": [str(e)]})
+
+    PF_RESUME = "id,numero,raison_sociale,telephone,ncc,secteur,collaborateur,jour_prevu,venu,effectif"
+
+    def vue_super_admin() -> dict:
+        collabs = sb.select("collaborateurs_jpo", {"select": collab.COLONNES, "order": "nom.asc"})
+        attribs = sb.select("portefeuille_attributions", {"select": "*"})
+        noms = {c["id"]: c["nom"] for c in collabs}
+        par_client = {a["portefeuille_id"]: a for a in attribs}
+        clients = []
+        for cl in sb.select("portefeuille", {"select": PF_RESUME, "order": "raison_sociale.asc"}):
+            a = par_client.get(cl["id"])
+            clients.append({**cl, "attribution": {"collaborateur_id": a["collaborateur_id"], "collaborateur": noms.get(a["collaborateur_id"]),
+                                                  "statut": a["statut"], "termine_le": a.get("termine_le")} if a else None})
+        return {"collaborateurs": [collab.vue_collaborateur(c, attribs) for c in collabs], "clients": clients,
+                "mot_de_passe_min": collab.MOT_DE_PASSE_MIN}
+
+    @app.get("/api/admin/jpo/collaborateurs")
+    def jpo_collaborateurs(request: Request, user: str = Depends(super_admin)):
+        """Super admin : collaborateurs, avancement, et portefeuille avec l'attribution de chaque entreprise."""
+        out = vue_super_admin()
+        db.audit(None, user, "jpo_collaborateurs_liste", client_ip(request))
+        return out
+
+    @app.get("/api/admin/jpo/mot-de-passe")
+    def jpo_mot_de_passe(user: str = Depends(super_admin)):
+        """Proposition de mot de passe solide (rien n'est enregistré)."""
+        return {"mot_de_passe": collab.mot_de_passe_genere()}
+
+    @app.post("/api/admin/jpo/collaborateurs")
+    def jpo_collaborateur_creer(payload: dict, request: Request, user: str = Depends(super_admin)):
+        """{identifiant, nom, mot_de_passe, noms_portefeuille?} : le mot de passe est haché aussitôt, jamais renvoyé."""
+        try:
+            ligne = collab.valider_creation(payload)
+        except collab.Invalide as e:
+            return collab_invalide(e)
+        if sb.select_one("collaborateurs_jpo", {"identifiant": f"eq.{ligne['identifiant']}", "select": "id"}):
+            raise HTTPException(409, "Cet identifiant est déjà pris")
+        c = sb.insert("collaborateurs_jpo", {**ligne, "cree_par": user, "maj_par": user})[0]
+        db.audit(None, user, f"jpo_collaborateur_creation:{c['id']}", client_ip(request))
+        return collab.vue_collaborateur(c, [])
+
+    @app.patch("/api/admin/jpo/collaborateurs/{cid}")
+    def jpo_collaborateur_modifier(cid: str, payload: dict, request: Request, user: str = Depends(super_admin)):
+        """{nom?, noms_portefeuille?, actif?, mot_de_passe?} : nouveau mot de passe ou désactivation ferment ses sessions."""
+        c = collab_ou_404(cid)
+        try:
+            valeurs = collab.valider_modification(payload, c["jeton_version"])
+        except collab.Invalide as e:
+            return collab_invalide(e)
+        c = sb.update("collaborateurs_jpo", {"id": f"eq.{cid}"}, {**valeurs, "maj_le": now_iso(), "maj_par": user})[0]
+        db.audit(None, user, f"jpo_collaborateur_maj:{cid}:" + ",".join(sorted(payload))[:60], client_ip(request))
+        return collab.vue_collaborateur(c, attributions_de(cid))
+
+    @app.delete("/api/admin/jpo/collaborateurs/{cid}")
+    def jpo_collaborateur_supprimer(cid: str, request: Request, user: str = Depends(super_admin)):
+        """Supprime le compte ; ses entreprises redeviennent libres (les fiches et analyses saisies restent sur chaque client)."""
+        collab_ou_404(cid)
+        liberees = len(attributions_de(cid))
+        sb.delete("portefeuille_attributions", {"collaborateur_id": f"eq.{cid}"})
+        sb.delete("collaborateurs_jpo", {"id": f"eq.{cid}"})
+        db.audit(None, user, f"jpo_collaborateur_suppression:{cid}", client_ip(request))
+        return {"ok": True, "entreprises_liberees": liberees}
+
+    @app.post("/api/admin/jpo/attributions")
+    def jpo_attribuer(payload: dict, request: Request, user: str = Depends(super_admin)):
+        """{portefeuille_ids: [...], collaborateur_id: "..." | null} : attribue (ou réattribue) les entreprises à ce collaborateur ;
+        null les rend libres. Le statut d'une entreprise déjà commencée est gardé quand elle change de collaborateur."""
+        try:
+            ids = collab.ids_entreprises(payload.get("portefeuille_ids"))
+        except collab.Invalide as e:
+            return collab_invalide(e)
+        cid = payload.get("collaborateur_id")
+        existants = {c["id"] for c in sb.select("portefeuille", {"select": "id", "id": f"in.({','.join(ids)})"})}
+        if inconnus := [x for x in ids if x not in existants]:
+            raise HTTPException(404, f"{len(inconnus)} entreprise(s) introuvable(s) dans le portefeuille")
+        if cid is None:
+            sb.delete("portefeuille_attributions", {"portefeuille_id": f"in.({','.join(ids)})"})
+            db.audit(None, user, f"jpo_attributions_retrait:{len(ids)}", client_ip(request))
+            return vue_super_admin()
+        c = collab_ou_404(str(cid))
+        if not c["actif"]:
+            raise HTTPException(409, "Ce collaborateur est désactivé : réactivez-le avant de lui attribuer des entreprises")
+        deja = {a["portefeuille_id"]: a for a in sb.select("portefeuille_attributions", {"select": "*", "portefeuille_id": f"in.({','.join(ids)})"})}
+        nouveaux = []
+        for pid in ids:
+            if pid in deja:
+                if deja[pid]["collaborateur_id"] != c["id"]:
+                    sb.update("portefeuille_attributions", {"portefeuille_id": f"eq.{pid}"},
+                              {"collaborateur_id": c["id"], "attribue_le": now_iso(), "attribue_par": user, "maj_le": now_iso()})
+            else:
+                nouveaux.append({"portefeuille_id": pid, "collaborateur_id": c["id"], "attribue_par": user})
+        if nouveaux:
+            sb.insert("portefeuille_attributions", nouveaux)
+        db.audit(None, user, f"jpo_attributions:{c['id']}:{len(ids)}", client_ip(request))
+        return vue_super_admin()
+
+    @app.post("/api/admin/jpo/attributions/pre-remplir")
+    def jpo_pre_remplir(request: Request, user: str = Depends(super_admin)):
+        """Attribue chaque entreprise libre au collaborateur dont le nom est écrit dans sa colonne « collaborateur » du portefeuille
+        (nom du compte ou un de ses « noms dans le portefeuille »). Les entreprises déjà attribuées ne bougent pas."""
+        attribuees = {a["portefeuille_id"] for a in sb.select("portefeuille_attributions", {"select": "portefeuille_id"})}
+        collabs = sb.select("collaborateurs_jpo", {"select": "id,nom,noms_portefeuille,actif"})
+        clients = sb.select("portefeuille", {"select": "id,collaborateur"})
+        paires = collab.correspondances(clients, collabs, attribuees)
+        if paires:
+            sb.insert("portefeuille_attributions", [{"portefeuille_id": p, "collaborateur_id": c, "attribue_par": user} for p, c in paires.items()])
+        db.audit(None, user, f"jpo_attributions_pre_remplies:{len(paires)}", client_ip(request))
+        return {**vue_super_admin(), "pre_remplies": len(paires)}
+
+    # ---- connexion et espace du collaborateur (cookie distinct de celui des conseillers)
+    @app.post("/api/admin/jpo/connexion")
+    def jpo_connexion(request: Request, payload: dict):
+        ip = client_ip(request)
+        identifiant = str(payload.get("identifiant") or "").strip().lower()[:120]
+        if not tentative(f"login-ip:{ip}", 10, 900) or not tentative(f"jpo-login:{identifiant}", 5, 900):
+            db.audit(None, collab.acteur(identifiant or "?"), "login_bloque", ip)
+            raise HTTPException(429, "Trop de tentatives : réessayez dans 15 minutes.")
+        mot_de_passe = str(payload.get("mot_de_passe") or "")
+        c = sb.select_one("collaborateurs_jpo", {"identifiant": f"eq.{identifiant}", "select": "id,identifiant,nom,actif,mot_de_passe,jeton_version"}) \
+            if collab.IDENTIFIANT.match(identifiant) else None
+        if c and c["actif"]:
+            ok = verify_password(mot_de_passe, c["mot_de_passe"])
+        else:
+            dummy_password_check(mot_de_passe)  # même temps de réponse : pas d'indice sur l'existence du compte
+            ok = False
+        if not ok:
+            db.audit(None, collab.acteur(identifiant or "?"), "login_echec", ip)
+            raise HTTPException(401, "Identifiant ou mot de passe incorrect")
+        sb.update("collaborateurs_jpo", {"id": f"eq.{c['id']}"}, {"derniere_connexion": now_iso()})
+        db.audit(None, collab.acteur(c["identifiant"]), "login", ip)
+        jeton = sign_token(s.secret_key, collab.JETON, f"{c['id']}:{empreinte_collab(c)}", s.jpo_collab_ttl)
+        resp = JSONResponse({"ok": True, "nom": c["nom"], "identifiant": c["identifiant"], "expire_dans_s": s.jpo_collab_ttl})
+        resp.set_cookie(collab.COOKIE, jeton, max_age=s.jpo_collab_ttl, path="/api/admin", httponly=True, secure=s.on_vercel, samesite="strict")
+        return resp
+
+    @app.post("/api/admin/jpo/deconnexion")
+    def jpo_deconnexion():
+        resp = JSONResponse({"ok": True})
+        resp.delete_cookie(collab.COOKIE, path="/api/admin", httponly=True, secure=s.on_vercel, samesite="strict")
+        return resp
+
+    def vue_espace(c: dict) -> dict:
+        attribs = attributions_de(c["id"])
+        toutes = {a["portefeuille_id"] for a in sb.select("portefeuille_attributions", {"select": "portefeuille_id"})}
+        clients = {cl["id"]: cl for cl in sb.select("portefeuille", {"select": PF_RESUME, "order": "raison_sociale.asc"})}
+        mes = [{**clients[a["portefeuille_id"]], "statut": a["statut"], "attribue_par_moi": a.get("attribue_par") == collab.acteur(c["identifiant"]),
+                "commence_le": a.get("commence_le"), "termine_le": a.get("termine_le")} for a in attribs if a["portefeuille_id"] in clients]
+        ordre = {k: i for i, k in enumerate(("en_cours", "a_faire", "termine"))}
+        mes.sort(key=lambda x: (ordre[x["statut"]], x.get("jour_prevu") or "9999", x["raison_sociale"]))
+        libres = [{k: cl[k] for k in ("id", "raison_sociale", "collaborateur", "jour_prevu", "venu")} for pid, cl in clients.items() if pid not in toutes]
+        return {"collaborateur": {"nom": c["nom"], "identifiant": c["identifiant"]}, "entreprises": mes, "libres": libres,
+                "compte": {k: sum(1 for x in mes if x["statut"] == k) for k in collab.STATUTS}}
+
+    @app.get("/api/admin/jpo/espace")
+    def jpo_espace(c: dict = Depends(collaborateur_connecte)):
+        """Espace du collaborateur : ses entreprises (en cours, à faire, terminées) et les entreprises encore libres."""
+        return vue_espace(c)
+
+    @app.post("/api/admin/jpo/espace/prendre")
+    def jpo_prendre(payload: dict, request: Request, c: dict = Depends(collaborateur_connecte)):
+        """{portefeuille_id} : le collaborateur prend une entreprise libre (refus si un autre l'a déjà)."""
+        pid = str(payload.get("portefeuille_id") or "")
+        pf_get(pid)
+        if sb.select_one("portefeuille_attributions", {"portefeuille_id": f"eq.{pid}", "select": "collaborateur_id"}):
+            raise HTTPException(409, "Cette entreprise vient d'être attribuée à un autre collaborateur")
+        try:
+            sb.insert("portefeuille_attributions", {"portefeuille_id": pid, "collaborateur_id": c["id"], "attribue_par": collab.acteur(c["identifiant"])})
+        except SupabaseError as e:
+            if e.status == 409:
+                raise HTTPException(409, "Cette entreprise vient d'être attribuée à un autre collaborateur") from e
+            raise
+        db.audit(None, collab.acteur(c["identifiant"]), f"jpo_prise:{pid}", client_ip(request))
+        return vue_espace(c)
+
+    @app.post("/api/admin/jpo/espace/{pid}/statut")
+    def jpo_statut(pid: str, payload: dict, request: Request, c: dict = Depends(collaborateur_connecte)):
+        """{statut: a_faire | en_cours | termine} sur une de ses entreprises (« termine » : il passe à la suivante)."""
+        statut = payload.get("statut")
+        if statut not in collab.STATUTS:
+            raise HTTPException(422, "statut : a_faire, en_cours ou termine")
+        a = sb.select_one("portefeuille_attributions", {"portefeuille_id": f"eq.{pid}", "collaborateur_id": f"eq.{c['id']}"}) \
+            if UUID.match(pid) else None
+        if not a:
+            raise HTTPException(404, "Cette entreprise n'est pas dans votre portefeuille")
+        v = {"statut": statut, "maj_le": now_iso(), "termine_le": now_iso() if statut == "termine" else None}
+        if statut != "a_faire" and not a.get("commence_le"):
+            v["commence_le"] = now_iso()
+        sb.update("portefeuille_attributions", {"portefeuille_id": f"eq.{pid}"}, v)
+        db.audit(None, collab.acteur(c["identifiant"]), f"jpo_statut:{pid}:{statut}", client_ip(request))
+        return vue_espace(c)
+
+    @app.post("/api/admin/jpo/espace/{pid}/rendre")
+    def jpo_rendre(pid: str, request: Request, c: dict = Depends(collaborateur_connecte)):
+        """Rend libre une entreprise qu'il avait prise lui-même (celles du super admin restent : le super admin les retire)."""
+        a = sb.select_one("portefeuille_attributions", {"portefeuille_id": f"eq.{pid}", "collaborateur_id": f"eq.{c['id']}"}) \
+            if UUID.match(pid) else None
+        if not a:
+            raise HTTPException(404, "Cette entreprise n'est pas dans votre portefeuille")
+        if a.get("attribue_par") != collab.acteur(c["identifiant"]):
+            raise HTTPException(403, "Entreprise attribuée par le super admin : demandez-lui de la retirer")
+        sb.delete("portefeuille_attributions", {"portefeuille_id": f"eq.{pid}"})
+        db.audit(None, collab.acteur(c["identifiant"]), f"jpo_rendue:{pid}", client_ip(request))
+        return vue_espace(c)
 
     # ------------------------------------------------------------------ front statique en local (sur Vercel : servi par le CDN)
     if s.front_dir and not s.on_vercel:

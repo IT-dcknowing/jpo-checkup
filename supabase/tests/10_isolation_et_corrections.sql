@@ -342,7 +342,33 @@ reset role;
 set role authenticated;
 select pg_temp.refus('select * from public.analyses_prealables', 'analyses illisibles pour un visiteur connecté');
 reset role;
+
+-- ---------------------------------------------------------------- collaborateurs du Parcours JPO et attributions : serveur uniquement
+set role service_role;
+insert into public.collaborateurs_jpo (identifiant, nom, mot_de_passe) values ('awa.k', 'Awa K.', 'scrypt$sel$empreinte');
+insert into public.portefeuille_attributions (portefeuille_id, collaborateur_id)
+  values ((select id from public.portefeuille where cle = 'ATELIERDEMO'), (select id from public.collaborateurs_jpo where identifiant = 'awa.k'));
+reset role;
+select pg_temp.ok((select statut = 'a_faire' from public.portefeuille_attributions), 'entreprise attribuée, à faire');
+select pg_temp.refus('insert into public.collaborateurs_jpo (identifiant, nom, mot_de_passe) values (''bob'', ''Bob'', ''motdepasse'')',
+  'mot de passe en clair refusé (empreinte scrypt seulement)');
+select pg_temp.refus('insert into public.collaborateurs_jpo (identifiant, nom, mot_de_passe) values (''Awa K'', ''Awa'', ''scrypt$a$b'')',
+  'identifiant en minuscules sans espace');
+select pg_temp.refus('insert into public.collaborateurs_jpo (identifiant, nom, mot_de_passe) values (''awa.k'', ''Awa bis'', ''scrypt$a$b'')',
+  'identifiant unique');
+select pg_temp.refus('update public.portefeuille_attributions set statut = ''fini''', 'statut inconnu refusé');
+set role anon;
+select pg_temp.refus('select * from public.collaborateurs_jpo', 'collaborateurs illisibles en anonyme');
+select pg_temp.refus('select * from public.portefeuille_attributions', 'attributions illisibles en anonyme');
+reset role;
+set role authenticated;
+select pg_temp.refus('select * from public.collaborateurs_jpo', 'collaborateurs illisibles pour un visiteur connecté');
+select pg_temp.refus('select * from public.portefeuille_attributions', 'attributions illisibles pour un visiteur connecté');
+reset role;
 delete from public.portefeuille where cle = 'ATELIERDEMO';
 select pg_temp.ok((select count(*) from public.analyses_prealables) = 0, 'analyses effacées avec la fiche du client');
+select pg_temp.ok((select count(*) from public.portefeuille_attributions) = 0, 'attribution effacée avec la fiche du client');
+delete from public.collaborateurs_jpo where identifiant = 'awa.k';
+select pg_temp.ok((select count(*) from public.collaborateurs_jpo) = 0, 'le serveur supprime un collaborateur');
 
 \echo 'Tous les tests SQL sont passés.'

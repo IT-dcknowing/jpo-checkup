@@ -205,6 +205,10 @@ class Settings:
         self.admin_token_ttl = _int("ADMIN_TOKEN_HOURS", 4) * 3600
         # Changer ADMIN_TOKEN_VERSION révoque d'un coup tous les jetons conseillers en cours
         self.admin_token_version = e("ADMIN_TOKEN_VERSION", "1").strip()
+        # Parcours JPO : super admins (création des collaborateurs, attributions). Vide = tous les comptes conseillers complets.
+        self.jpo_super_admins = {x.lower() for x in _csv("JPO_SUPER_ADMINS", [])}
+        # Durée d'une session de collaborateur du Parcours JPO (une journée de check-ups)
+        self.jpo_collab_ttl = _int("JPO_COLLABORATEUR_HEURES", 10) * 3600
         # Secret partagé API -> Edge Function envoyer-rapport (identifie le serveur sans tester la clé service_role)
         self.internal_secret = e("EDGE_INTERNAL_SECRET", "").strip()
         self.sentry_dsn = e("SENTRY_DSN", "").strip()

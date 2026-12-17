@@ -24,6 +24,7 @@ Presque tout le Parcours JPO est **déjà sur `main`** et déployé (voir l'hist
    2. `supabase/migrations/20261216180000_portefeuille_fiche_kpi.sql` (tables `portefeuille` et `offre_tarifs`)
    3. `supabase/migrations/20261217100000_portefeuille_honoraires.sql` (colonne `portefeuille.honoraires`)
    4. `supabase/migrations/20261217120000_analyses_prealables.sql` (table `analyses_prealables`)
+   5. `supabase/migrations/20261217140000_collaborateurs_jpo.sql` (tables `collaborateurs_jpo` et `portefeuille_attributions`, branche `espace-collaborateurs-jpo`, voir § 10)
 2. **Le portefeuille n'est pas importé.** Dans `portefeuille.html`, bouton d'import, fichier `portefeuille_import.csv` (il est dans les fichiers du projet, **pas dans Git** : il contient des données clients et le dépôt est public).
 3. On regarde l'onglet **Diagnostics** : c'est la route standard. Le Parcours JPO est sous l'onglet **Parcours JPO (nouvelle logique)**.
 
@@ -140,3 +141,60 @@ Rien de fonctionnel n'est retiré. Seulement :
 - Textes de l'interface en français, charte JPO (jaune, or, blanc, un peu de noir).
 - Ne pas renommer la clé `window.JPO_SECTIONS['analyse-balance']` ni l'identifiant `#analyse-balance` : l'analyse préalable s'y branche.
 - Montants non validés (CGA, prix des applications, taux) : champs à saisir, jamais de chiffre en dur.
+
+## 10. Espace collaborateurs (branche `espace-collaborateurs-jpo`)
+Demande du 17 décembre 2026 (13 h 14) : le super admin crée les collaborateurs du cabinet et leur attribue des entreprises du portefeuille ; chaque collaborateur se connecte, voit seulement ses entreprises, fait le check-up de chacune et passe à la suivante. **Tout reste dans le Parcours JPO** : la route standard (Diagnostics, Chartes d'honoraires, Satisfaction, `conseiller.html`, `api.js`) n'est pas modifiée.
+
+### Qui fait quoi
+- **Super admin** = un compte conseiller (`ADMIN_ACCOUNTS`, rôle `conseiller`). Si la variable `JPO_SUPER_ADMINS` (e-mails séparés par des virgules) est renseignée, seuls ces comptes sont super admin. Page `collaborateurs.html` (onglet « Collaborateurs » dans `portefeuille.html`) :
+  - créer un compte : nom, identifiant (minuscules, ex. `awa.kone`), mot de passe de 12 caractères au moins (bouton « Générer ») ; le mot de passe est montré une fois, puis seulement son empreinte scrypt est gardée ;
+  - nouveau mot de passe, désactiver ou réactiver, supprimer (ses entreprises redeviennent libres ; les fiches déjà saisies restent sur les clients) ;
+  - « Noms portefeuille » : les noms écrits pour ce collaborateur dans la colonne « Collaborateur » du portefeuille ;
+  - cocher des entreprises, puis « Attribuer » à un collaborateur ou « Remettre en libre » ; « Pré-remplir d'après la colonne Collaborateur » attribue chaque entreprise libre dont la colonne correspond à un seul collaborateur actif (les entreprises déjà attribuées ne bougent pas).
+- **Collaborateur** : page `espace-collaborateur.html` (identifiant + mot de passe). Il voit l'entreprise suivante (en cours d'abord, puis à faire), ses autres entreprises, les terminées, et la liste des entreprises libres qu'il peut **prendre**. « Ouvrir le check-up » ouvre la page client habituelle (`portefeuille.html#client/<id>` : fiche honoraires, analyse préalable, fiche de description) ; « Terminé, entreprise suivante » (sur la page client ou dans l'espace) marque l'entreprise terminée et ouvre la suivante. Le premier enregistrement fait passer l'entreprise de « à faire » à « en cours ». Il peut rendre une entreprise qu'il a prise lui-même, pas celles du super admin.
+
+### Sécurité
+- Session collaborateur dans un cookie HttpOnly à part (`ck_collab`, chemin `/api/admin`, SameSite strict, `Secure` sur Vercel), signé HMAC, durée `JPO_COLLABORATEUR_HEURES` (10 h par défaut). En-tête `X-Checkup: 1` exigé pour toute écriture (même règle que les conseillers).
+- Mot de passe haché (scrypt, comme les conseillers), jamais renvoyé ni journalisé ; limite de 5 essais par identifiant et 10 par adresse IP en 15 min. Nouveau mot de passe ou désactivation : ses sessions ouvertes sont fermées.
+- Un collaborateur n'atteint que : la liste du portefeuille (filtrée à ses entreprises), `/api/admin/portefeuille/{id}` et ses sous-routes **pour ses entreprises seulement** (403 sinon), l'analyse « vue » sans enregistrement, la fiche de description vierge, les tarifs, et `/api/admin/jpo/espace…`. Tout le reste (route standard, import, ajout de client, export, tarifs en écriture) répond 401. Le contrôle se fait par gabarit de route dans `acces_collaborateur` (`backend/app/main.py`) et `collaborateurs.acces_route` : une nouvelle sous-route de `/api/admin/portefeuille/{pid}/…` est donc ouverte au collaborateur pour ses seules entreprises, sans autre changement.
+- Si un navigateur a les deux cookies (conseiller et collaborateur), le compte conseiller l'emporte.
+
+### Fichiers
+- Migration `supabase/migrations/20261217140000_collaborateurs_jpo.sql` (à appliquer **après** `20261217120000`) ; tests SQL dans `supabase/tests/10_isolation_et_corrections.sql`.
+- Back : `backend/app/collaborateurs.py` (règles pures), section « Parcours JPO : collaborateurs » de `backend/app/main.py`, deux lignes dans `config.py` (`JPO_SUPER_ADMINS`, `JPO_COLLABORATEUR_HEURES`), tests `backend/tests/test_collaborateurs.py`, tables ajoutées à `backend/tests/fake_supabase.py`.
+- Front : `collaborateurs.html`, `espace-collaborateur.html`, `assets/js/api-collaborateurs.js` (appels, séparés d'`api.js`), `assets/js/jpo-entete.js`, `assets/js/app-collaborateurs.js`, `assets/js/app-espace-collaborateur.js`, `assets/css/collaborateurs.css` ; dans `app-portefeuille.js` : rôle `collaborateur` (outils d'administration masqués), onglets, bouton « Terminé, entreprise suivante » ; une balise `<script>` dans `portefeuille.html`.
+
+### Points d'entrée API
+| Méthode et chemin | Qui | Rôle |
+|---|---|---|
+| `GET /api/admin/jpo/collaborateurs` | super admin | collaborateurs, avancement, portefeuille avec l'attribution de chaque entreprise |
+| `GET /api/admin/jpo/mot-de-passe` | super admin | propose un mot de passe (rien n'est enregistré) |
+| `POST /api/admin/jpo/collaborateurs` | super admin | `{identifiant, nom, mot_de_passe, noms_portefeuille?}` |
+| `PATCH /api/admin/jpo/collaborateurs/{id}` | super admin | `{nom?, noms_portefeuille?, actif?, mot_de_passe?}` |
+| `DELETE /api/admin/jpo/collaborateurs/{id}` | super admin | supprime le compte, libère ses entreprises |
+| `POST /api/admin/jpo/attributions` | super admin | `{portefeuille_ids: [...], collaborateur_id \| null}` |
+| `POST /api/admin/jpo/attributions/pre-remplir` | super admin | pré-remplissage d'après la colonne « Collaborateur » |
+| `POST /api/admin/jpo/connexion` / `deconnexion` | collaborateur | ouvre ou ferme la session |
+| `GET /api/admin/jpo/espace` | collaborateur | ses entreprises, les libres, les compteurs |
+| `POST /api/admin/jpo/espace/prendre` | collaborateur | `{portefeuille_id}` d'une entreprise libre |
+| `POST /api/admin/jpo/espace/{id}/statut` | collaborateur | `{statut: a_faire \| en_cours \| termine}` |
+| `POST /api/admin/jpo/espace/{id}/rendre` | collaborateur | rend une entreprise qu'il avait prise |
+
+### Mise en service (équipe)
+1. Fusionner la branche (après `parcours-jpo-section-dediee`, dont elle part).
+2. Appliquer la migration `20261217140000_collaborateurs_jpo.sql` dans *Supabase > SQL Editor*. Sans elle, la page Collaborateurs affiche un message qui le demande ; le reste du Parcours JPO marche comme avant.
+3. Facultatif : `JPO_SUPER_ADMINS` (e-mails des super admins) et `JPO_COLLABORATEUR_HEURES` dans les variables Vercel.
+4. Se connecter en conseiller, onglet « Collaborateurs », créer les comptes et attribuer les entreprises ; remettre à chacun l'adresse `…/espace-collaborateur.html`, son identifiant et son mot de passe.
+
+### Ordre de fusion
+Cette branche part de `parcours-jpo-section-dediee` et la contient : la fusionner apporte aussi cette dernière. Essais faits le 17 décembre 2026 :
+- avec `origin/main` : sans conflit ;
+- avec `fiche-honoraires-sans-deja-ouvert` : sans conflit ;
+- avec `fiche-description-sources` : un seul conflit, `assets/js/fiche-description.js`, le même qu'entre `parcours-jpo-section-dediee` et `fiche-description-sources` (cette branche ne touche pas ce fichier) : garder la version de `fiche-description-sources`. Ses nouvelles routes (`…/analyse/montants`, fiche vierge) sont déjà ouvertes aux collaborateurs pour leurs entreprises.
+
+Ordre conseillé : `espace-collaborateurs-jpo` (ou `parcours-jpo-section-dediee` puis celle-ci), puis `fiche-honoraires-sans-deja-ouvert`, puis `fiche-description-sources`. Appliquer ensuite les migrations du § 2.
+
+### Pas encore fait
+- Le mode démo (`mock: true`) n'a pas de collaborateurs fictifs : ces pages demandent la vraie API.
+- Pas d'essai dans un vrai navigateur ni sur une vraie base : vérifié par les tests Python (faux Supabase), les tests SQL et un rendu des pages sous Node.
+- La seconde partie du message du 17 décembre (dans la description : où l'entreprise dépense et achète le plus, ce qui rapporte le plus, conseils comme ne pas toucher au fonds de commerce et séparer trésorerie de l'entreprise et trésorerie personnelle) n'est pas dans cette branche.

@@ -224,14 +224,29 @@
       var prix = {};
       d.tarifs.forEach(function (t) { prix[t.code] = txt(t.prix_mensuel); });
       var premier = self.state.etat === 'chargement' || self.state.etat === 'connexion';
-      self.setState({ clients: d.clients, tarifs: d.tarifs, apps: d.applications, prestations: d.prestations, role: d.role, prix: prix,
+      self.setState({ clients: d.clients, tarifs: d.tarifs, apps: d.applications, prestations: d.prestations, role: d.role, superAdmin: !!d.super_admin, prix: prix,
         missions: d.missions || MISSIONS_DEFAUT, descs: d.descriptions_apps || DESC_DEFAUT, err: premier ? '' : self.state.err,
         etat: premier ? 'liste' : self.state.etat });
       if (premier) self.route();
     }).catch(function (e) { self.echec(e); });
   };
 
-  App.prototype.lecture = function () { return this.state.role !== 'conseiller'; };
+  App.prototype.lecture = function () { return this.state.role !== 'conseiller' && !this.collaborateur(); };
+  // Collaborateur du cabinet (compte créé par le super admin) : il remplit les fiches de ses entreprises, sans les outils d'administration.
+  App.prototype.collaborateur = function () { return this.state.role === 'collaborateur'; };
+  // Collaborateur : enregistre, marque l'entreprise « terminée » et ouvre la suivante de son espace.
+  App.prototype.terminerSuivante = function () {
+    var self = this, J = window.CheckupAPI && window.CheckupAPI.jpo, id = this.state.sel && this.state.sel.id;
+    if (!J || !id) return;
+    this.enregistrer(function () {
+      self.setState({ occupe: true });
+      J.statut(id, 'termine').then(function (d) {
+        var suite = (d.entreprises || []).filter(function (x) { return x.statut !== 'termine'; })[0];
+        self.setState({ occupe: false, modifie: false });
+        if (suite) window.location.hash = 'client/' + suite.id; else window.location.href = 'espace-collaborateur.html';
+      }).catch(function (e) { self.echec(e); });
+    });
+  };
 
   App.prototype.basculerVenu = function (c) {
     var self = this, v = !c.venu;
@@ -417,7 +432,7 @@
           'Fiches honoraires à imprimer (' + liste.length + ')'),
         h('button', { type: 'button', class: 'btn btn-g btn-sm', style: 'align-self:center',
           onClick: function () { self.setState({ etat: 'honoraires', impression: [null], msg: '', err: '' }); } }, 'Fiche vierge')),
-      lecture ? null : h('div', { class: 'pf-filtres' },
+      lecture || this.collaborateur() ? null : h('div', { class: 'pf-filtres' },
         h('button', { type: 'button', class: 'btn btn-a btn-sm', onClick: function () { self.setState({ panneau: s.panneau === 'ajout' ? '' : 'ajout' }); } }, 'Ajouter un client'),
         h('label', { class: 'btn btn-g btn-sm' }, 'Importer le fichier de suivi (CSV)',
           h('input', { type: 'file', accept: '.csv,.tsv,.txt,text/csv', style: 'display:none', onChange: function (e) { self.importer(e); } })),
@@ -695,6 +710,8 @@
         h('button', { type: 'button', class: 'btn btn-g', disabled: s.occupe || s.modifie, title: s.modifie ? 'Enregistrez d’abord' : '', onClick: function () { self.imprimerKpi(); } }, 'Imprimer le check-up'),
         ro ? null : h('button', { type: 'button', class: 'btn btn-g', disabled: s.occupe, onClick: function () { self.basculerVenu(c); self.setState({ sel: Object.assign({}, c, { venu: !c.venu }) }); } },
           c.venu ? 'Annuler « Venu »' : 'Marquer « Venu »'),
+        this.collaborateur() ? h('button', { type: 'button', class: 'btn btn-a', disabled: s.occupe, onClick: function () { self.terminerSuivante(); } }, 'Terminé, entreprise suivante') : null,
+        this.collaborateur() ? h('a', { class: 'btn btn-g', href: 'espace-collaborateur.html' }, 'Mon espace') : null,
         s.modifie && !ro ? h('span', { class: 'pf-modifie' }, 'Modifications non enregistrées') : null));
   };
 
@@ -801,7 +818,7 @@
   };
 
   // ---------------------------------------------------------------- en-tête JPO et aiguillage
-  function entete() {
+  function entete(s) {
     return h('header', { class: 'pf-entete no-print' },
       h('a', { href: '#', class: 'pf-logo', 'aria-label': 'Parcours JPO' },
         h('img', { src: 'assets/img/logo-dc-knowing.png', alt: 'DC-KNOWING — The bespoke partner', style: 'height:34px;width:auto;display:block' }),
@@ -813,8 +830,13 @@
             h('path', { d: 'M8 13 C 90 4, 210 2, 294 6 C 297 8, 293 10, 288 10 C 200 11, 100 16, 10 20 C 4 20, 2 15, 8 13 Z', fill: '#000000' }),
             h('path', { d: 'M64 38 C 120 27, 190 21, 252 18 C 257 18, 257 21, 252 22 C 190 27, 128 34, 68 42 C 60 43, 58 40, 64 38 Z', fill: '#000000' })))),
       // Deux routes : « Parcours JPO » (nouvelle logique, cette page) et la route standard de l'espace conseiller.
+      // Collaborateur : seulement son espace et ses entreprises. Super admin : onglet « Collaborateurs » en plus.
+      s && s.role === 'collaborateur' ? h('nav', { class: 'pf-onglets', 'aria-label': 'Espace collaborateur' },
+        h('a', { class: 'tab', href: 'espace-collaborateur.html' }, 'Mon espace'),
+        h('a', { class: 'tab on', href: '#', 'aria-current': 'page' }, 'Mes entreprises')) :
       h('nav', { class: 'pf-onglets', 'aria-label': 'Espace conseiller' },
         h('a', { class: 'tab on', href: '#', 'aria-current': 'page' }, 'Parcours JPO ', h('span', { class: 'pf-nouv' }, 'nouvelle logique')),
+        s && s.superAdmin ? h('a', { class: 'tab', href: 'collaborateurs.html' }, 'Collaborateurs') : null,
         h('a', { class: 'tab', href: 'conseiller.html', title: 'Route standard : dépôts Check-up 360, rapports, chartes d’honoraires' }, 'Route standard : Diagnostics'),
         h('a', { class: 'tab', href: 'conseiller.html' }, 'Satisfaction')));
   }
@@ -829,14 +851,15 @@
         h('button', { type: 'button', class: 'btn btn-g btn-sm', onClick: function () { self.setState({ etat: 'honoraires', impression: [null], err: '' }); } }, 'Fiche honoraires vierge')) : null);
     else if (s.etat === 'connexion') corps = h('div', { class: 'card pf-sec', style: 'max-width:520px;margin:40px auto' },
       h('h2', null, 'Connexion requise'), h('p', null, 'Connectez-vous à l’espace conseiller, puis revenez sur cette page.'),
-      h('a', { class: 'btn btn-p', href: 'conseiller.html' }, 'Se connecter'));
+      h('a', { class: 'btn btn-p', href: 'conseiller.html' }, 'Se connecter'), ' ',
+      h('a', { class: 'btn btn-g', href: 'espace-collaborateur.html' }, 'Espace collaborateur'));
     else if (s.etat === 'client' && s.sel && s.form) corps = this.renderClient();
     else if (s.etat === 'honoraires') corps = this.renderHonoraires();
     else corps = h('div', null,
       h('div', { class: 'pf-top' }, h('h1', null, 'Parcours JPO : portefeuille clients'),
         h('span', { class: 'muted', style: 'font-size:13px' }, 'Cliquez sur le nom d’un client pour ouvrir sa page complète.')),
       this.messages(), this.renderListe());
-    return h('div', null, s.etat === 'honoraires' ? null : entete(), h('main', { class: 'pf' }, corps));
+    return h('div', null, s.etat === 'honoraires' ? null : entete(s), h('main', { class: 'pf' }, corps));
   };
 
   P.render(h(App), document.getElementById('app'));

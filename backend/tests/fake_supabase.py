@@ -34,7 +34,8 @@ def _match(row: dict, key: str, cond: str) -> bool:
     return ok != neg
 
 
-UNIQUES = {"chartes_catalogue": ("reference",), "chartes_honoraires": ("rapport_id",)}
+UNIQUES = {"chartes_catalogue": ("reference",), "chartes_honoraires": ("rapport_id",), "collaborateurs_jpo": ("identifiant",),
+           "portefeuille_attributions": ("portefeuille_id",)}
 
 
 class FakeSupabase:
@@ -43,7 +44,8 @@ class FakeSupabase:
     def __init__(self) -> None:
         self.tables: dict[str, list[dict]] = {k: [] for k in ("profiles", "rapports", "documents", "entretiens", "audit_logs", "compteurs",
                                                               "quotas", "satisfaction", "chartes_catalogue", "chartes_honoraires", "portefeuille",
-                                                              "offre_tarifs", "analyses_prealables")}
+                                                              "offre_tarifs", "analyses_prealables", "collaborateurs_jpo",
+                                                              "portefeuille_attributions")}
         self.tables["offre_tarifs"] = [{"code": c, "libelle": n, "description": "", "prix_mensuel": None, "maj_le": _now(), "maj_par": None}
                                        for c, n in (("comptaflow", "ComptaFlow"), ("sellflow", "SellFlow"), ("rhflow", "RH Flow"),
                                                     ("legalflow", "LegalFlow"), ("taskflow", "TaskFlow"))]
@@ -104,6 +106,10 @@ class FakeSupabase:
                     raise SupabaseError(409, f"duplicate key value violates unique constraint ({colonne})")
             if table == "analyses_prealables":
                 r.setdefault("cree_le", _now())
+            if table == "collaborateurs_jpo":
+                r = {"actif": True, "jeton_version": 1, "noms_portefeuille": [], "derniere_connexion": None, "cree_le": _now(), "maj_le": _now(), **r}
+            if table == "portefeuille_attributions":
+                r = {"statut": "a_faire", "attribue_le": _now(), "commence_le": None, "termine_le": None, "maj_le": _now(), **r}
             if table == "audit_logs":
                 r.setdefault("horodatage", _now())
             else:
@@ -122,6 +128,13 @@ class FakeSupabase:
     def delete(self, table, filters):
         rows = self._rows(table, filters)
         self.tables[table] = [r for r in self.tables[table] if r not in rows]
+        if table == "portefeuille":  # cascades du Parcours JPO
+            ids = {r["id"] for r in rows}
+            for t in ("analyses_prealables", "portefeuille_attributions"):
+                self.tables[t] = [x for x in self.tables[t] if x.get("portefeuille_id") not in ids]
+        if table == "collaborateurs_jpo":
+            ids = {r["id"] for r in rows}
+            self.tables["portefeuille_attributions"] = [x for x in self.tables["portefeuille_attributions"] if x["collaborateur_id"] not in ids]
         if table == "rapports":  # cascades
             ids = {r["id"] for r in rows}
             self.tables["documents"] = [d for d in self.tables["documents"] if d["rapport_id"] not in ids]
