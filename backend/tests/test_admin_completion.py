@@ -691,3 +691,65 @@ def test_synthese_sans_reponse_et_alerte_unitaire():
     assert not satisfaction.alerte({"note_globale": 3, "note_recommandation": 6}) and not satisfaction.alerte({})
     assert satisfaction.vue_dossier(None) is None and satisfaction.est_reponse({"type_client": "PROSPECT", "souhaite_rdv": False})
     assert satisfaction.a_rappeler({"cree_le": "pas une date", "accord_recontact": False}, None)["rappel_avant"] is None
+
+
+# ------------------------------------------------------------------ ajout direct dans le stockage (plus de 4,5 Mo)
+def envoyer_direct(client, h, job, *fichiers, deposer=True):
+    """Étapes 1 à 3 du navigateur : jetons signés, dépôt dans Storage (simulé), confirmation."""
+    r = client.post(url(job, "/documents/envoi"), json={"fichiers": [{"nom": n, "taille": len(d)} for n, d in fichiers]}, headers=h)
+    if r.status_code != 200:
+        return r
+    autorises = r.json()["fichiers"]
+    if deposer:
+        for a, (_, d) in zip(autorises, fichiers):
+            assert a["jeton"].startswith("jeton-envoi:documents/")
+            client.sb.storage["documents"][a["chemin"]] = d
+    return client.post(url(job, "/documents/confirmer"), json={"fichiers": [{"nom": a["nom"], "chemin": a["chemin"]} for a in autorises]},
+                       headers=h)
+
+
+def test_ajout_direct_d_un_gros_fichier(client, tok, h):
+    job = dossier(client, tok)
+    uid = client.sb.user_id(tok)
+    gros = b"%PDF-1.4 " + b"0" * (6 * 1024 * 1024)  # 6 Mo : au-delà des 4,5 Mo d'une requête Vercel
+    r = envoyer_direct(client, h, job, ("Bilan 2025.pdf", gros), ("balance.csv", CSV))
+    assert r.status_code == 200, r.text
+    vue = r.json()
+    assert [(d["nom"], d["ajoute_par"]) for d in vue["documents"]] == [("Bilan 2025.pdf", "cabinet"), ("balance.csv", "cabinet")]
+    docs = client.sb.tables["documents"]
+    assert all(d["chemin"].startswith(f"{uid}/cabinet-") and d["rapport_id"] == job for d in docs)
+    assert sorted(d["taille"] for d in docs) == sorted([len(gros), len(CSV)])
+    assert any(a.startswith("ajout_documents") for a in actions(client, job))
+    # une deuxième confirmation des mêmes chemins est refusée
+    chemins = [{"nom": "x.pdf", "chemin": docs[0]["chemin"]}]
+    assert client.post(url(job, "/documents/confirmer"), json={"fichiers": chemins}, headers=h).status_code == 422
+
+
+def test_ajout_direct_refus(client, tok, h):
+    job = dossier(client, tok)
+    s = client.settings
+    trop = b"a" * (s.max_upload_bytes + 1)
+    r = client.post(url(job, "/documents/envoi"), json={"fichiers": [{"nom": "gros.pdf", "taille": len(trop)}]}, headers=h)
+    assert r.status_code == 413 and "Mo maximum par fichier" in r.json()["detail"]
+    r = client.post(url(job, "/documents/envoi"), json={"fichiers": [{"nom": "notes.txt", "taille": 3}]}, headers=h)
+    assert r.status_code == 422
+    # fichier jamais arrivé dans le stockage
+    r = envoyer_direct(client, h, job, ("balance.csv", CSV), deposer=False)
+    assert r.status_code == 422 and client.sb.tables["documents"] == []
+    # chemin d'un autre client ou extension différente : refusé
+    autre = client.sb.add_user("autre@exemple.ci")
+    faux = f"{client.sb.user_id(autre)}/cabinet-00000000-0000-0000-0000-000000000000.csv"
+    client.sb.storage["documents"][faux] = CSV
+    r = client.post(url(job, "/documents/confirmer"), json={"fichiers": [{"nom": "b.csv", "chemin": faux}]}, headers=h)
+    assert r.status_code == 422 and faux in client.sb.storage["documents"]
+    # contenu actif : refusé et retiré du stockage
+    r = envoyer_direct(client, h, job, ("macro.pdf", b"%PDF-1.4 /JavaScript (alert)"))
+    assert r.status_code == 422 and client.sb.tables["documents"] == []
+    assert [c for c in client.sb.storage["documents"] if c != faux] == []
+
+
+def test_ajout_direct_reserve_aux_conseillers_en_ecriture(client, tok, h):
+    job = dossier(client, tok)
+    corps = {"fichiers": [{"nom": "b.csv", "taille": 3}]}
+    assert client.post(url(job, "/documents/envoi"), json=corps).status_code in (401, 403)
+    assert client.post(url(job, "/documents/confirmer"), json={"fichiers": []}).status_code in (401, 403)

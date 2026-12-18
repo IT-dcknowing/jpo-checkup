@@ -534,7 +534,35 @@
       detail: function (id) { return req('GET', '/admin/diagnostics/' + encodeURIComponent(id), null, { admin: true }); },
       /* Dossier à compléter : modifications tracées, documents ajoutés pour le client, génération puis validation de l'envoi */
       completer: function (id, body) { return req('PATCH', '/admin/diagnostics/' + encodeURIComponent(id) + '/reponses', body, { admin: true }); },
-      ajouterDocuments: function (id, files) { var fd = new FormData(); files.forEach(function (f) { fd.append('fichiers', f, f.name); }); return req('POST', '/admin/diagnostics/' + encodeURIComponent(id) + '/documents', fd, { admin: true }); },
+      /* Ajout de documents par un conseiller, comme le dépôt du visiteur : 1. l'API vérifie formats, tailles et nombre et remet
+         un jeton signé par fichier ; 2. chaque fichier part directement dans Supabase Storage (il ne traverse pas la fonction
+         Vercel, limitée à 4,5 Mo par requête) ; 3. l'API contrôle les fichiers déposés et les rattache au dossier. */
+      ajouterDocuments: function (id, files) {
+        var base = '/admin/diagnostics/' + encodeURIComponent(id) + '/documents';
+        if (cfg.mock || !cfg.supabaseUrl || !cfg.supabaseKey) { var fd = new FormData(); files.forEach(function (f) { fd.append('fichiers', f, f.name); }); return req('POST', base, fd, { admin: true }); }
+        var demande = files.map(function (f) { return { nom: f.name.slice(0, 200), taille: f.size }; });
+        return req('POST', base + '/envoi', { fichiers: demande }, { admin: true }).then(function (r) {
+          var autorises = r.fichiers || [];
+          return Promise.all(autorises.map(function (a, i) {
+            var f = files[i], fd = new FormData();
+            fd.append('cacheControl', '3600');
+            fd.append('', new Blob([f], { type: a.type }), f.name); /* type MIME fixé par le serveur, accepté par le bucket */
+            var cible = cfg.supabaseUrl.replace(/\/+$/, '') + '/storage/v1/object/upload/sign/documents/' + a.chemin.split('/').map(encodeURIComponent).join('/') + '?token=' + encodeURIComponent(a.jeton);
+            return fetch(cible, { method: 'PUT', headers: { apikey: cfg.supabaseKey, Authorization: 'Bearer ' + cfg.supabaseKey, 'x-upsert': 'false' } /* comme supabase-js sans session */, body: fd })
+              .catch(function (e) { throw frError(e, 'Envoi du fichier « ' + f.name + ' » impossible.'); })
+              .then(function (u) {
+                if (u.ok) return { nom: f.name.slice(0, 200), chemin: a.chemin };
+                return u.text().then(function (txt) {
+                  var d = {}; try { d = JSON.parse(txt); } catch (e) {}
+                  var st = Number(d.statusCode) || u.status;
+                  throw frError({ message: d.message || d.error || txt || '', status: st === 413 ? 413 : u.status }, 'Envoi du fichier « ' + f.name + ' » impossible (erreur ' + u.status + ').');
+                });
+              });
+          }));
+        }).then(function (deposes) {
+          return req('POST', base + '/confirmer', { fichiers: deposes }, { admin: true });
+        });
+      },
       generer: function (id) { return req('POST', '/admin/diagnostics/' + encodeURIComponent(id) + '/generer', null, { admin: true }); },
       validerEnvoi: function (id) { return req('POST', '/admin/diagnostics/' + encodeURIComponent(id) + '/valider-envoi', null, { admin: true }); },
       satisfaction: function (p) { return req('GET', '/admin/satisfaction' + qs(p), null, { admin: true }); },

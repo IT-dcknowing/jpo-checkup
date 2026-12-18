@@ -971,7 +971,10 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
         db.audit(job_id, user, "completion_reponses : " + ", ".join(c["champ"] for c in changements), client_ip(request))
         return vue_detail(job_id)
 
-    def ajouter_documents(job_id: str, user: str, recus: list[tuple[str, bytes]], ip: str) -> dict:
+    def ajouter_documents(job_id: str, user: str, recus: list[tuple[str, bytes]], ip: str,
+                          chemins: list[str] | None = None) -> dict:
+        """Rattache des fichiers au dossier du client après les contrôles du dépôt. `chemins` (un par fichier) : fichiers déjà
+        déposés dans Storage par le navigateur (envoi direct, voir admin_documents_envoi) ; ils sont retirés si l'ajout échoue."""
         job = any_job(job_id)
         etat_modifiable(job)
         if not recus:
@@ -998,12 +1001,15 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
                 antivirus.verifier(data, nom, ext, s.clamav_host, s.clamav_port, s.clamav_obligatoire)
             except antivirus.FichierRefuse as e:
                 raise HTTPException(422, str(e)) from e
-        lignes, deposes = [], []
+        lignes, deposes = [], list(chemins or [])
         try:  # rattachés au client propriétaire du dossier, dans son dossier de stockage
-            for nom, ext, data in fichiers:
-                chemin = f"{job['owner']}/{PREFIXE_CABINET}{uuid.uuid4()}{ext}"
-                sb.upload("documents", chemin, data, MIME[ext])
-                deposes.append(chemin)
+            for i, (nom, ext, data) in enumerate(fichiers):
+                if chemins:  # déjà déposé par le navigateur
+                    chemin = chemins[i]
+                else:
+                    chemin = f"{job['owner']}/{PREFIXE_CABINET}{uuid.uuid4()}{ext}"
+                    sb.upload("documents", chemin, data, MIME[ext])
+                    deposes.append(chemin)
                 lignes.append({"user_id": job["owner"], "nom_fichier": nom, "chemin": chemin, "taille": len(data), "type": MIME[ext],
                                "categorie": "autre", "rapport_id": job_id})
             db.create_documents(lignes)
@@ -1016,6 +1022,87 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
         enregistrer_completion(job, {}, job["saisie_manuelle"], len(existants) + len(lignes), True)
         db.audit(job_id, user, "ajout_documents : " + ", ".join(n for n, _, _ in fichiers), ip)
         return vue_detail(job_id)
+
+    def nom_assaini(brut: str) -> tuple[str, str]:
+        nom = re.sub(r"[\x00-\x1f\x7f/\\]", " ", str(brut or "")).strip()[:200]  # ni chemin, ni retour à la ligne
+        return nom, ("." + nom.rsplit(".", 1)[-1].lower() if "." in nom else "")
+
+    @app.post("/api/admin/diagnostics/{job_id}/documents/envoi")
+    def admin_documents_envoi(job_id: str, payload: dict, user: str = Depends(admin_ecriture)):
+        """Étape 1 de l'ajout par un conseiller (comme le dépôt du visiteur) : vérifie formats, tailles et nombre AVANT tout envoi
+        et remet un jeton d'envoi signé par fichier. Le navigateur dépose ensuite chaque fichier directement dans Storage :
+        le fichier ne traverse pas la fonction Vercel, dont le corps de requête est limité à 4,5 Mo (sinon : erreur 413)."""
+        job = any_job(job_id)
+        etat_modifiable(job)
+        demandes = payload.get("fichiers") if isinstance(payload, dict) else None
+        if not isinstance(demandes, list) or not demandes:
+            raise HTTPException(422, "Ajoutez au moins un fichier.")
+        existants = db.job_documents(job_id)
+        if len(existants) + len(demandes) > s.max_files:
+            raise HTTPException(422, f"Un dossier compte {s.max_files} fichiers au plus.")
+        total, out = sum(d["taille"] for d in existants), []
+        for f in demandes:
+            nom, ext = nom_assaini((f or {}).get("nom", "") if isinstance(f, dict) else "")
+            try:
+                taille = int((f or {}).get("taille", 0)) if isinstance(f, dict) else 0
+            except (TypeError, ValueError):
+                taille = 0
+            if ext not in ALLOWED_EXT:
+                raise HTTPException(422, f"Format non accepté pour « {nom or '?'} » (CSV, XLSX ou PDF).")
+            if taille <= 0:
+                raise HTTPException(422, f"« {nom} » est vide.")
+            if taille > s.max_upload_bytes:
+                raise HTTPException(413, f"« {nom} » : {s.max_upload_bytes // (1024 * 1024)} Mo maximum par fichier.")
+            total += taille
+            chemin = f"{job['owner']}/{PREFIXE_CABINET}{uuid.uuid4()}{ext}"
+            out.append({"nom": nom, "chemin": chemin, "jeton": sb.signed_upload("documents", chemin), "type": MIME[ext]})
+        if total > s.max_total_bytes:
+            raise HTTPException(413, f"{s.max_total_bytes // (1024 * 1024)} Mo maximum pour l'ensemble des fichiers du dossier.")
+        return {"fichiers": out}
+
+    @app.post("/api/admin/diagnostics/{job_id}/documents/confirmer")
+    def admin_documents_confirmer(job_id: str, payload: dict, request: Request, user: str = Depends(admin_ecriture)):
+        """Étape 2 : relit dans Storage les fichiers déposés à l'étape 1, applique les contrôles du dépôt (contenu actif, antivirus,
+        tailles) et les rattache au dossier. Un fichier refusé est retiré du stockage."""
+        job = any_job(job_id)
+        demandes = payload.get("fichiers") if isinstance(payload, dict) else None
+        if not isinstance(demandes, list) or not demandes or len(demandes) > s.max_files:
+            raise HTTPException(422, "Ajoutez au moins un fichier.")
+        modele = re.compile(re.escape(f"{job['owner']}/{PREFIXE_CABINET}")
+                            + r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(\.[a-z0-9]+)")
+        deja = {d.get("chemin") for d in db.job_documents(job_id)}
+        chemins, noms = [], []
+        for f in demandes:
+            f = f if isinstance(f, dict) else {}
+            chemin, (nom, ext) = str(f.get("chemin", "")), nom_assaini(f.get("nom", ""))
+            m = modele.fullmatch(chemin)
+            if not m or m.group(1) != ext or chemin in deja or chemin in chemins:
+                raise HTTPException(422, "Fichier introuvable ou déjà rattaché : ajoutez-le de nouveau.")
+            chemins.append(chemin)
+            noms.append(nom)
+        recus = []
+        try:
+            for nom, chemin in zip(noms, chemins):
+                try:
+                    recus.append((nom, sb.download("documents", chemin)))
+                except SupabaseError as e:
+                    if e.status in (400, 404):
+                        raise HTTPException(422, f"« {nom} » n'est pas arrivé dans le stockage : ajoutez-le de nouveau.") from None
+                    raise
+        except Exception:
+            try:
+                sb.remove("documents", chemins)
+            except SupabaseError:
+                log.exception("dossier %s : fichiers déposés non retirés après un échec", job_id)
+            raise
+        try:
+            return ajouter_documents(job_id, user, recus, client_ip(request), chemins)
+        except HTTPException:  # refus des contrôles (avant l'essai d'enregistrement) : rien ne reste dans le stockage
+            try:
+                sb.remove("documents", chemins)
+            except SupabaseError:
+                log.exception("dossier %s : fichiers refusés non retirés", job_id)
+            raise
 
     @app.post("/api/admin/diagnostics/{job_id}/documents")
     async def admin_documents(job_id: str, request: Request, user: str = Depends(admin_ecriture)):
