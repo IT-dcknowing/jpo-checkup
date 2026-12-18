@@ -34,7 +34,7 @@ COLONNES = {
 }
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 # clés rangées dans la colonne JSON « donnees ». `validation_requise` : marqueur « à valider avant envoi » (voir a_valider)
-DONNEES = ("resultat_ia", "alertes", "plan_action", "resume", "rappels", "analyse_ratios", "validation_requise")
+DONNEES = ("resultat_ia", "alertes", "plan_action", "resume", "rappels", "analyse_ratios", "validation_requise", "lecture_fichiers")
 STATUT_GLOBAL = {"ERREUR": "erreur", "ENVOYE": "envoye", "TERMINE": "genere", "A_COMPLETER": "a_completer", "VALIDE": "valide"}
 
 

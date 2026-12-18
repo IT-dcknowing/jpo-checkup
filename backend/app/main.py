@@ -26,6 +26,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
 from . import analyse_prealable, antivirus, completion, evenement, ics, portefeuille, satisfaction
+from . import saisie as saisie_mod
 from . import chartes_etablies as chartes
 from . import depot as validation_depot
 from .config import Settings, get_settings
@@ -51,7 +52,7 @@ ADMIN_COOKIE = "ck_admin"
 MSG_INTERROMPU = "Votre diagnostic n'a pas pu être produit automatiquement. Un conseiller DC-KNOWING vous rappelle très vite."
 MSG_A_COMPLETER = "Dossier enregistré : votre collaborateur DC-KNOWING le complète et vous envoie votre rapport"
 PREFIXE_CABINET = "cabinet-"  # fichiers ajoutés par un conseiller : « {user_id}/cabinet-{uuid}.ext » (les autres viennent du client)
-MSG_NON_MODIFIABLE = "Ce dossier ne peut plus être modifié (rapport déjà envoyé ou traitement en cours)."
+MSG_NON_MODIFIABLE = "Ce dossier ne peut pas être modifié pendant un traitement ou un envoi en cours : réessayez dans un instant."
 MSG_CHARTE_A_TRAITER = "Courrier d'honoraires à traiter : confirmez le courrier de ce client ou choisissez « aucune » avant l'envoi."
 TYPES_CLIENT = ("ACTUEL", "REACTIVER", "PROSPECT")
 MAX_IMPORT_CHARTES = 8 * 1024 * 1024  # corps de l'import des courriers (Vercel limite une requête à 4,5 Mo ; en local, plus large)
@@ -767,6 +768,7 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
                     "formulaire": {k: v for k, v in form.items() if k not in SANS_CONTACT},
                     "formulaire_origine": {k: v for k, v in origine.items() if k not in SANS_CONTACT} if origine else None,
                     "champs_completes": job["champs_completes"], "documents": [vue_document(d) for d in db.job_documents(job["id"])],
+                    "lecture_documents": lecture_documents(job),  # documents déjà lus (fichiers bruts éventuellement supprimés depuis)
                     "valide_par": job["valide_par"], "valide_le": job["valide_le"],
                     "satisfaction": satisfaction.vue_dossier(db.satisfaction_for(job["id"])),
                     "avertissements_ia": ((job["resultat_ia"] or {}).get("ia") or {}).get("meta", {}).get("warnings", []),
@@ -890,25 +892,49 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
         return _flag(job_id, user, request, rappel_effectue=True)
 
     # ------------------------------------------------------------------ compléter un dossier, le générer, le valider (conseillers)
+    # rapport généré (à valider, ou déjà envoyé) : le dossier reste modifiable et le rapport peut être régénéré ; seuls un traitement
+    # ou un envoi en cours (EN_ATTENTE... VALIDE) bloquent
+    MODIFIABLES = ("A_COMPLETER", "ERREUR", "TERMINE", "ENVOYE")
+
     def etat_modifiable(job: dict) -> None:
-        if job["statut"] not in ("A_COMPLETER", "ERREUR") and not a_valider(job):
+        if job["statut"] not in MODIFIABLES:
             raise HTTPException(409, MSG_NON_MODIFIABLE)
+
+    def deja_genere(job: dict) -> bool:
+        """Rapport déjà produit (à valider ou envoyé) : une modification le rend périmé."""
+        return job["statut"] in ("TERMINE", "ENVOYE")
+
+    def rouvrir_envoi(job: dict) -> dict:
+        """Rapport déjà envoyé puis régénéré : le nouveau rapport attend la validation d'un conseiller avant un nouvel envoi."""
+        return {"email_envoye_at": None, "valide_par": None, "valide_le": None} if job["email_envoye_at"] or job["valide_le"] else {}
+
+    def lecture_documents(job: dict) -> bool:
+        """Une lecture des documents existe (gardée même après la suppression des fichiers bruts), ou le résultat enregistré en vient."""
+        res = job["resultat_ia"] or {}
+        return bool(job["donnees"].get("lecture_fichiers")) or bool(res and res.get("modele") != saisie_mod.MODELE)
 
     def enregistrer_completion(job: dict, valeurs: dict, saisie: dict | None, nb_documents: int, donnees_modifiees: bool) -> None:
         """Écrit les `valeurs` du dossier et recalcule le mode des données et les éléments manquants. Chiffres ou documents
         modifiés : la lecture enregistrée (resultat_ia) est jetée, sinon la génération l'utiliserait telle quelle ; les
         fichiers d'origine ayant été supprimés après leur analyse, le rapport se refait sur les documents et chiffres présents.
         Rapport déjà généré (A_VALIDER) : il ne correspond plus aux réponses, le dossier repasse « à compléter »."""
-        perime = a_valider(job)
+        perime = deja_genere(job)
+        lu = lecture_documents(job)
         if donnees_modifiees:
-            valeurs["mode_donnees"] = validation_depot.mode_donnees(nb_documents, bool(saisie))
+            valeurs["mode_donnees"] = validation_depot.mode_donnees(nb_documents or int(lu), bool(saisie))
             if job["resultat_ia"]:
+                # la lecture des documents du visiteur est gardée à part (lecture_fichiers) : la régénération la reprend, même si les
+                # fichiers bruts ont été supprimés ; dossier plus ancien que cette règle : sa lecture enregistrée est sauvée ici
+                if lu and not job["donnees"].get("lecture_fichiers"):
+                    valeurs["lecture_fichiers"] = job["resultat_ia"]
                 valeurs["resultat_ia"] = None
+        if perime:
+            valeurs |= rouvrir_envoi(job)
         a_regenerer = perime or completion.REGENERER in job["elements_manquants"]
         # tant que le dossier attend un conseiller (A_COMPLETER, ou rapport périmé qui y revient), la liste suit le formulaire
         attente = job["statut"] == "A_COMPLETER" or perime
         valeurs["elements_manquants"] = completion.elements_manquants(nb_documents, bool(saisie),
-                                                                      bool(job["resultat_ia"]) and not donnees_modifiees, a_regenerer,
+                                                                      (bool(job["resultat_ia"]) and not donnees_modifiees) or lu, a_regenerer,
                                                                       (valeurs.get("form") or job["form"]) if attente else None)
         db.update_job(job["id"], **valeurs)
         if perime:
@@ -1133,11 +1159,11 @@ def create_app(settings: Settings | None = None, llm: LLMClient | None = None, s
         """Génère le rapport d'un dossier à compléter (ou en erreur) dans cette requête (jusqu'à ~5 min). Le traitement
         s'arrête au rapport prêt (A_VALIDER) : aucun e-mail ne part avant la validation d'un conseiller."""
         job = any_job(job_id)
-        if job["statut"] not in ("A_COMPLETER", "ERREUR"):
-            raise HTTPException(409, "Seuls les dossiers à compléter ou en erreur peuvent être générés.")
-        if not (db.job_documents(job_id) or job["saisie_manuelle"] or job["resultat_ia"]):  # resultat_ia : lecture déjà faite
+        etat_modifiable(job)  # à compléter, en erreur, ou rapport déjà généré (à valider ou envoyé) : régénération possible
+        if not (db.job_documents(job_id) or job["saisie_manuelle"] or job["resultat_ia"] or lecture_documents(job)):
             raise HTTPException(409, "Ajoutez des documents ou saisissez des chiffres avant de générer le rapport.")
-        db.update_job(job_id, erreur=None, erreur_publique=None, completed_at=None, elements_manquants=[], validation_requise=True)
+        db.update_job(job_id, erreur=None, erreur_publique=None, completed_at=None, elements_manquants=[], validation_requise=True,
+                      **rouvrir_envoi(job))
         db.log_event(job_id, "EN_ATTENTE", 5, {"etape": "EN_ATTENTE", "progression": 5, "niveau": "", "t": now_iso(),
                                                "message": "Génération lancée par un conseiller"})
         db.audit(job_id, user, "generation", client_ip(request))

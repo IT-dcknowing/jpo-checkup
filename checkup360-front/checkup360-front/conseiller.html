@@ -237,6 +237,7 @@
 <section class="card cmp" style="padding: 22px; display: flex; flex-direction: column; gap: 12px" aria-label="Documents">
 <div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px; align-items: center"><h2 class="micro" style="font-family: 'Plus Jakarta Sans', sans-serif">Documents du client</h2>
 <label class="btn btn-g btn-sm {{comp.docsCls}}" style="position: relative">Ajouter des documents<input type="file" multiple="{{true}}" accept=".csv,.xlsx,.pdf" onChange="{{comp.addDocs}}" disabled="{{comp.ro}}" style="position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%"></label></div>
+<sc-if value="{{comp.lectureSeule}}" hint-placeholder-val="{{false}}"><p class="hint">Les fichiers du client ont déjà été lus puis supprimés (24 h après le dépôt) : leur lecture est reprise à chaque génération.</p></sc-if>
 <sc-if value="{{comp.noDocs}}" hint-placeholder-val="{{true}}"><p class="hint">Aucun document pour l’instant. Balance, bilan, grand livre, déclarations ou attestations : CSV, XLSX ou PDF, 20 Mo maximum par fichier.</p></sc-if>
 <ul style="list-style: none; margin: 0; padding: 0; display: grid; gap: 8px"><sc-for list="{{comp.docs}}" as="x" hint-placeholder-count="2"><li style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 10px 12px; border: 1px solid #E0E0E0; border-radius: 12px; font-size: 14px"><b style="flex: 1; min-width: 180px; overflow: hidden; text-overflow: ellipsis">{{x.nom}}</b><span class="hint">{{x.taille}}</span><span class="bdg b-info">{{x.par}}</span></li></sc-for></ul>
 </section>
@@ -252,7 +253,7 @@
 <div style="max-width: 1100px; margin: 0 auto; padding: 12px 24px; display: flex; gap: 10px; flex-wrap: wrap; align-items: center; justify-content: flex-end">
 <sc-if value="{{comp.busyGen}}" hint-placeholder-val="{{false}}"><span class="hint" style="margin-right: auto"><span class="spin" style="display: inline-block; vertical-align: middle; margin-right: 8px"></span>Génération du rapport en cours : jusqu’à 5 minutes, ne fermez pas cette page.</span></sc-if>
 <button type="button" class="btn btn-g {{comp.saveCls}}" onClick="{{comp.save}}" disabled="{{comp.saveDis}}">Enregistrer les compléments</button>
-<sc-if value="{{comp.isComp}}" hint-placeholder-val="{{false}}"><button type="button" class="btn btn-a {{comp.genCls}}" onClick="{{comp.generer}}" disabled="{{comp.ro}}">Générer le rapport</button></sc-if>
+<sc-if value="{{comp.canGen}}" hint-placeholder-val="{{false}}"><button type="button" class="btn btn-a {{comp.genCls}}" onClick="{{comp.generer}}" disabled="{{comp.ro}}">{{comp.genL}}</button></sc-if>
 <sc-if value="{{comp.isVal}}" hint-placeholder-val="{{false}}">
 <sc-if value="{{comp.hasValWhy}}" hint-placeholder-val="{{false}}"><p class="hint e" id="comp-val-why" style="flex: 1 1 280px; margin-right: auto">{{comp.valWhy}}</p></sc-if>
 <button type="button" class="btn btn-g" onClick="{{comp.openReport}}">Relire le rapport</button>
@@ -518,6 +519,7 @@
 <sc-if value="{{sel.showEnvBtns}}" hint-placeholder-val="{{true}}"><button type="button" class="btn btn-a" onClick="{{openReport}}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"></path><circle cx="12" cy="12" r="3"></circle></svg>Ouvrir le rapport</button>
 <sc-if value="{{sel.hasPlanning}}" hint-placeholder-val="{{false}}"><button type="button" class="btn btn-g" onClick="{{openPlanning}}">Planning 2027</button></sc-if>
 <button type="button" class="btn btn-g {{resendCls}}" onClick="{{resend}}">Renvoyer l’e-mail</button>
+<button type="button" class="btn btn-g" onClick="{{openComp}}">Modifier et régénérer</button>
 <button type="button" class="btn btn-p" onClick="{{markDone}}" disabled="{{sel.entDone}}">{{sel.entBtn}}</button></sc-if>
 <sc-if value="{{sel.noScore}}" hint-placeholder-val="{{false}}"><button type="button" class="btn btn-g" onClick="{{closeSel}}">Fermer</button></sc-if>
 </div>

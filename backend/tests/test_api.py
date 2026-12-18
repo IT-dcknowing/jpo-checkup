@@ -81,8 +81,8 @@ def test_full_flow(client, tok):
     # l'IA ne reçoit pas les identifiants du visiteur
     prompt = client.llm.prompts[0]
     assert "Kouassi" not in prompt and "1234567A" not in prompt and "balance générale" in prompt and "Ventes" in prompt
-    # fichiers bruts supprimés du stockage après l'analyse
-    assert client.sb.storage["documents"] == {}
+    # fichiers bruts conservés après l'analyse (espace conseiller, régénération) ; la purge quotidienne les supprime après 24 h
+    assert len(client.sb.storage["documents"]) == 1
     # profil complété à partir du formulaire
     prof = client.sb.tables["profiles"][0]
     assert prof["nom"] == "Awa Kouassi" and prof["entreprise"] == "Société Kouassi & Fils SARL"

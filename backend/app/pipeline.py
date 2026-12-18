@@ -2,6 +2,7 @@
 Reprenable à chaque étape : le résultat de l'IA est enregistré dès qu'il existe."""
 from __future__ import annotations
 
+import copy
 import logging
 import re
 import tempfile
@@ -75,6 +76,27 @@ def build_data(form: DepotForm, ref: str, ia: dict, mode_donnees: str = "fichier
             },
         },
     }
+
+
+def combler(ia: dict, ancienne: dict) -> bool:
+    """Postes absents (ou non disponibles) de la lecture `ia`, repris de la lecture `ancienne` des documents. Renvoie True si un
+    poste a été repris. Les postes lus dans les fichiers présents ne sont jamais remplacés."""
+    repris = False
+    zones = [(ia.get("compte_resultat"), (ancienne or {}).get("compte_resultat"))]
+    for cote in ("actif", "passif", "detail"):
+        zones.append(((ia.get("bilan") or {}).setdefault(cote, {}) if isinstance(ia.get("bilan"), dict) else None,
+                      ((ancienne or {}).get("bilan") or {}).get(cote)))
+    for cible, source in zones:
+        if not isinstance(cible, dict) or not isinstance(source, dict):
+            continue
+        for cle, noeud in source.items():
+            if not isinstance(noeud, dict) or noeud.get("valeur") in (None, ND):
+                continue
+            actuel = cible.get(cle)
+            if not isinstance(actuel, dict) or actuel.get("valeur") in (None, ND):
+                cible[cle] = copy.deepcopy(noeud)
+                repris = True
+    return repris
 
 
 def fr_conf(x: float) -> str:
@@ -159,6 +181,17 @@ class Pipeline:
             return job["resultat_ia"]
         chiffres = job["saisie_manuelle"] if job["mode_donnees"] in ("saisie", "mixte") else None  # montants tapés par le visiteur
         fichiers = self.db.job_documents(job_id)
+        # lecture des documents déjà faite (bilan, balance... du visiteur) : jamais perdue quand un conseiller modifie le dossier,
+        # même une fois les fichiers bruts supprimés (24 h) ; les documents présents l'emportent, elle comble leurs manques
+        precedente = (job.get("donnees") or {}).get("lecture_fichiers")
+        if not fichiers and precedente:
+            self._log(job_id, "LECTURE", 3, "Lecture de vos documents déjà faite : elle est reprise telle quelle")
+            saved = copy.deepcopy(precedente)
+            if chiffres:
+                saisie.completer_avec_saisie(saved, chiffres)
+                self._log(job_id, "MAPPING_IA", 44, "Vos chiffres déclarés complètent la lecture de vos documents")
+            self.db.update_job(job_id, resultat_ia=saved, lecture_partielle=bool(saved.get("partielle")), modele_ia=saved.get("modele"))
+            return saved
         if not fichiers and not chiffres:
             raise DocumentsNonReconnus("aucun fichier ni chiffre saisi à analyser")
         if not fichiers:  # saisie seule : ni lecture de fichier ni appel IA
@@ -229,11 +262,16 @@ class Pipeline:
             self._log(job_id, "MAPPING_IA", 45, "Documents partiels : le rapport porte sur les parties disponibles (note indicative)")
         saved = {"ia": ext_.ia, "couverture_pct": ext_.couverture_pct, "confiance": ext_.confiance_globale,
                  "partielle": ext_.lecture_partielle, "modele": ext_.modele}
+        if precedente and combler(saved["ia"], precedente.get("ia") or {}):
+            saved["couverture_pct"] = saisie.couverture_pct(saved["ia"])
+            self._log(job_id, "MAPPING_IA", 45, "Lecture précédente de vos documents reprise pour les postes absents des fichiers")
+        lecture = copy.deepcopy(saved)  # lecture des documents seule, gardée pour les régénérations
         if chiffres:  # mode mixte : les montants saisis l'emportent sur ceux lus dans les fichiers
             saisie.completer_avec_saisie(saved, chiffres)
             self._log(job_id, "MAPPING_IA", 44, "Vos chiffres déclarés complètent la lecture de vos documents")
-        self.db.update_job(job_id, resultat_ia=saved, lecture_partielle=bool(ext_.lecture_partielle), modele_ia=ext_.modele)
-        self._purge_uploads(job_id)
+        # fichiers bruts CONSERVÉS (visibles dans l'espace conseiller, relus à une régénération) jusqu'à la purge (RETENTION_RAW_HOURS)
+        self.db.update_job(job_id, resultat_ia=saved, lecture_fichiers=lecture, lecture_partielle=bool(ext_.lecture_partielle),
+                           modele_ia=ext_.modele)
         return saved
 
     def _avis_donne(self, job_id: str, type_client: str) -> bool:

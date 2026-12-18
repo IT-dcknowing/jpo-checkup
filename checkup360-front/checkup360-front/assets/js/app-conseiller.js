@@ -256,7 +256,7 @@ class Component extends DCLogic {
     this.setState((st) => ({ view: 'completer', selId: null, chx: { ...st.chx, openId: null, err: null, errId: null }, comp: { id, loading: true, ref: j.ref, nom: j.nom, statut: j.statut, d: null, o: null, champs: [], docs: [], manquants: j.manquants || [], busy: null, avis: null, valide: null, charte: j.charte || null, honoraire: j.honoraire || null, caErr: '', haErr: '' } }));
     if (j.charte) this.chCatalogue();
     window.scrollTo({ top: 0 });
-    const done = (det) => { const d = this.brouillon(det); this.setState((st) => ({ comp: { ...st.comp, loading: false, d, o: this.clone(d), champs: det.champs_completes || [], docs: det.documents || [], manquants: det.elements_manquants || [], statut: det.statut || st.comp.statut, avis: det.satisfaction || null, valide: det.valide_par || null, charte: det.charte !== undefined ? det.charte : st.comp.charte, honoraire: det.honoraire_calcule !== undefined ? this.honNorm(det.honoraire_calcule, this.caDetail(det)) : st.comp.honoraire } })); };
+    const done = (det) => { const d = this.brouillon(det); this.setState((st) => ({ comp: { ...st.comp, loading: false, d, o: this.clone(d), champs: det.champs_completes || [], docs: det.documents || [], lu: !!det.lecture_documents, manquants: det.elements_manquants || [], statut: det.statut || st.comp.statut, avis: det.satisfaction || null, valide: det.valide_par || null, charte: det.charte !== undefined ? det.charte : st.comp.charte, honoraire: det.honoraire_calcule !== undefined ? this.honNorm(det.honoraire_calcule, this.caDetail(det)) : st.comp.honoraire } })); };
     if (MOCK) { done(this.detailDemo(j)); return; }
     API.admin.detail(id).then(done).catch((err) => { this.toast('bad', 'Dossier indisponible', err.message); this.setState({ view: 'liste', comp: null }); });
   }
@@ -264,7 +264,7 @@ class Component extends DCLogic {
   /* Mise à jour de l'état du dossier à partir d'une vue détail renvoyée par le serveur */
   appliqueDetail(det, extra) {
     const d = this.brouillon(det);
-    this.setState((st) => ({ comp: { ...st.comp, d, o: this.clone(d), champs: det.champs_completes || [], docs: det.documents || [], manquants: det.elements_manquants || [], statut: det.statut || st.comp.statut, avis: det.satisfaction || st.comp.avis, valide: det.valide_par || null, busy: null, charte: det.charte !== undefined ? det.charte : st.comp.charte, honoraire: det.honoraire_calcule !== undefined ? this.honNorm(det.honoraire_calcule, this.caDetail(det)) : st.comp.honoraire, caErr: '', haErr: '', ...(extra || {}) }, jobs: st.jobs.map((j) => (j.id === st.comp.id ? { ...j, ...this.patchDetail(det, j) } : j)) }));
+    this.setState((st) => ({ comp: { ...st.comp, d, o: this.clone(d), champs: det.champs_completes || [], docs: det.documents || [], lu: !!det.lecture_documents, manquants: det.elements_manquants || [], statut: det.statut || st.comp.statut, avis: det.satisfaction || st.comp.avis, valide: det.valide_par || null, busy: null, charte: det.charte !== undefined ? det.charte : st.comp.charte, honoraire: det.honoraire_calcule !== undefined ? this.honNorm(det.honoraire_calcule, this.caDetail(det)) : st.comp.honoraire, caErr: '', haErr: '', ...(extra || {}) }, jobs: st.jobs.map((j) => (j.id === st.comp.id ? { ...j, ...this.patchDetail(det, j) } : j)) }));
   }
   setD(p, v, bascule) {
     this.setState((s) => {
@@ -314,11 +314,12 @@ class Component extends DCLogic {
       this.toast('ok', 'Documents ajoutés', list.length + ' fichier(s) rattaché(s) au dossier.');
       return;
     }
-    API.admin.ajouterDocuments(c.id, list).then((det) => { this.setState((st) => ({ comp: { ...st.comp, docs: det.documents || [], manquants: det.elements_manquants || [], statut: det.statut || st.comp.statut, busy: null } })); this.toast('ok', 'Documents ajoutés', list.length + ' fichier(s) rattaché(s) au dossier.'); this.load(); })
+    API.admin.ajouterDocuments(c.id, list).then((det) => { this.setState((st) => ({ comp: { ...st.comp, docs: det.documents || [], lu: !!det.lecture_documents, manquants: det.elements_manquants || [], statut: det.statut || st.comp.statut, busy: null } })); this.toast('ok', 'Documents ajoutés', list.length + ' fichier(s) rattaché(s) au dossier.'); this.load(); })
       .catch((err) => { this.setState((st) => ({ comp: { ...st.comp, busy: null } })); this.toast('bad', 'Ajout impossible', err.message); });
   }
   generer() {
     const c = this.state.comp;
+    if (c.statut === 'ENVOYE' && !window.confirm('Ce rapport a déjà été envoyé au client. Le générer à nouveau ? Il faudra ensuite le relire et valider un nouvel envoi.')) return;
     this.saveComp(true).then(() => {
       this.setState((st) => ({ comp: { ...st.comp, busy: 'gen' } }));
       if (MOCK) {
@@ -754,8 +755,10 @@ class Component extends DCLogic {
     const blocage = this.chBlocage(c.charte);
     return { loading: false, nom: c.nom, ref: c.ref, ro, lecture: API.admin.role() === 'lecture', sections, oblBlocs, chb: this.chBlock(c.id, c.statut, c.charte, 'c'), hon: this.honBlock(c.honoraire, 'c', c.statut), valDis: ro || !!blocage, valWhy: blocage, hasValWhy: !!blocage, valDesc: blocage ? 'comp-val-why' : '', chiffresGroups, dirty, saveDis: !dirty || ro || !!c.busy,
       isComp: c.statut === 'A_COMPLETER' || c.statut === 'ERREUR', isVal: c.statut === 'A_VALIDER', isEnv: c.statut === 'ENVOYE', stL: this.STL[c.statut] || c.statut,
+      canGen: ['A_COMPLETER', 'ERREUR', 'A_VALIDER', 'ENVOYE'].includes(c.statut), genL: c.statut === 'A_COMPLETER' || c.statut === 'ERREUR' ? 'Générer le rapport' : 'Générer à nouveau',
+      lectureSeule: (c.docs || []).length === 0 && !!c.lu,
       manquants: (c.manquants || []).map((t, i) => ({ k: i, t })), hasManquants: (c.manquants || []).length > 0,
-      docs: (c.docs || []).map((x) => ({ k: x.id, nom: x.nom, taille: taille(x.taille), par: x.ajoute_par === 'cabinet' ? 'Ajouté par le cabinet' : 'Déposé par le client' })), noDocs: (c.docs || []).length === 0,
+      docs: (c.docs || []).map((x) => ({ k: x.id, nom: x.nom, taille: taille(x.taille), par: x.ajoute_par === 'cabinet' ? 'Ajouté par le cabinet' : 'Déposé par le client' })), noDocs: (c.docs || []).length === 0 && !c.lu,
       addDocs: (e) => { this.addDocs(e.target.files); e.target.value = ''; },
       champs: (c.champs || []).slice().reverse().map((x, i) => ({ k: i, l: this.libelle(x.champ), ancienne: this.valeurChamp(x.champ, x.ancienne), nouvelle: this.valeurChamp(x.champ, x.nouvelle), meta: [x.par, when(x.le)].filter(Boolean).join(' · '), detail: x.ancienne != null || x.nouvelle != null })), hasChamps: (c.champs || []).length > 0,
       avisLignes, hasAvis: avisLignes.length > 0, avisT: av && av.type === 'attentes' ? 'Attentes du prospect' : 'Avis du client',

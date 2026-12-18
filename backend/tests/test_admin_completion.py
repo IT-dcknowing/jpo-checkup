@@ -211,7 +211,8 @@ def test_generer_depuis_des_documents_ajoutes_par_le_cabinet(client, tok, h):
     assert r.status_code == 200, r.text
     assert generer(client, h, job).json()["statut"] == "A_VALIDER"
     assert client.llm.prompts and rapports_envoyes(client) == []
-    assert client.sb.storage["documents"] == {}  # fichiers bruts supprimés après l'analyse, comme au dépôt
+    assert len(client.sb.storage["documents"]) == 1  # fichiers bruts conservés (purge après 24 h)
+    assert ligne_admin_documents(client, h, job) == ["balance.csv"]
 
 
 # ------------------------------------------------------------------ corriger les réponses
@@ -333,12 +334,12 @@ def test_correction_d_un_dossier_en_erreur(client, tok, h):
     assert generer(client, h, job).json()["statut"] == "A_VALIDER"
 
 
-@pytest.mark.parametrize("etape", ["EN_ATTENTE", "LECTURE", "ENVOYE", "VALIDE"])
+@pytest.mark.parametrize("etape", ["EN_ATTENTE", "LECTURE", "VALIDE"])
 def test_correction_refusee_hors_des_etats_modifiables(client, tok, h, etape):
     job = dossier(client, tok)
     client.sb.tables["rapports"][0].update(etape=etape)
     r = corriger(client, h, job, {"commune": "Plateau"})
-    assert r.status_code == 409 and "ne peut plus être modifié" in r.json()["detail"]
+    assert r.status_code == 409 and "ne peut pas être modifié" in r.json()["detail"]
     assert televerser(client, h, job, ("b.csv", CSV, "text/csv")).status_code == 409
 
 
@@ -753,3 +754,24 @@ def test_ajout_direct_reserve_aux_conseillers_en_ecriture(client, tok, h):
     corps = {"fichiers": [{"nom": "b.csv", "taille": 3}]}
     assert client.post(url(job, "/documents/envoi"), json=corps).status_code in (401, 403)
     assert client.post(url(job, "/documents/confirmer"), json={"fichiers": []}).status_code in (401, 403)
+
+
+def ligne_admin_documents(client, h, job):
+    return [d["nom"] for d in client.get(f"/api/admin/diagnostics/{job}", headers=h).json()["documents"]]
+
+
+def test_documents_du_visiteur_visibles_et_dossier_envoye_regenerable(client, tok, h):
+    """Bilan déposé par le visiteur : visible dans l'espace conseiller après l'analyse ; un rapport déjà envoyé se modifie et se
+    régénère, avec la lecture des documents, même une fois les fichiers bruts supprimés."""
+    job = dossier(client, tok)
+    televerser(client, h, job, ("balance.csv", CSV, "text/csv"))
+    assert generer(client, h, job).json()["statut"] == "A_VALIDER"
+    client.post(f"/api/admin/diagnostics/{job}/valider-envoi", headers=h)
+    row = client.sb.tables["rapports"][0]
+    row.update(etape="ENVOYE", statut="envoye", envoye_le=row.get("envoye_le") or "2026-12-18T10:00:00+00:00")
+    client.sb.tables["documents"].clear()  # purge des fichiers bruts (24 h)
+    client.sb.storage["documents"].clear()
+    vue = corriger(client, h, job, saisie={"N": {"CA": 90_000_000}}).json()
+    assert vue["statut"] == "A_COMPLETER" and vue["mode_donnees"] == "mixte"
+    vue = generer(client, h, job).json()
+    assert vue["statut"] == "A_VALIDER", vue
